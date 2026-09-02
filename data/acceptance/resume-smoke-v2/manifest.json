@@ -1,0 +1,32 @@
+{
+  "dataset_id": "resume-smoke-v2",
+  "dataset_version": "1.0.0",
+  "schema_version": "competition-acceptance-manifest/1.0.0",
+  "as_of_date": "2026-08-30",
+  "generated_on": "2026-08-30",
+  "data_nature": "pdf_resume_extracted",
+  "purpose": "Resume extraction smoke evaluation",
+  "counts": {
+    "jd_cases": 0,
+    "resume_cases": 100,
+    "matching_cases": 0
+  },
+  "files": [
+    {
+      "path": "taxonomy.json",
+      "records": 1
+    },
+    {
+      "path": "inputs/resume_cases.jsonl",
+      "records": 100
+    },
+    {
+      "path": "inputs/jd_cases.jsonl",
+      "records": 0
+    },
+    {
+      "path": "inputs/matching_cases.jsonl",
+      "records": 0
+    }
+  ]
+}

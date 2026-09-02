@@ -1,0 +1,4176 @@
+{
+  "dataset_id": "resume-smoke-v2",
+  "normalization": "Unicode NFKC + casefold + punctuation/space removal + exact frozen alias",
+  "schema_version": "frozen-taxonomy/1.1.0",
+  "concepts": {
+    "education": [
+      {
+        "aliases": [
+          "associate degree",
+          "Associate of Arts",
+          "Associate of Science",
+          "专科"
+        ],
+        "id": "degree_associate",
+        "label": "大专"
+      },
+      {
+        "aliases": [
+          "bachelor degree",
+          "Bachelor of Science",
+          "Bachelor of Arts",
+          "Bachelor's degree",
+          "全日制本科",
+          "理学学士",
+          "工学学士",
+          "金融学学士",
+          "运动康复学士",
+          "学士"
+        ],
+        "id": "degree_bachelor",
+        "label": "本科"
+      },
+      {
+        "aliases": [
+          "doctoral degree",
+          "Doctor of Philosophy",
+          "PhD",
+          "Ph.D.",
+          "博士研究生"
+        ],
+        "id": "degree_doctor",
+        "label": "博士"
+      },
+      {
+        "aliases": [
+          "master degree",
+          "Master of Science",
+          "Master of Arts",
+          "Master's degree",
+          "理学硕士",
+          "工学硕士",
+          "专业硕士",
+          "管理学硕士",
+          "经济学硕士",
+          "金融学硕士",
+          "生物医学工程硕士",
+          "信息系统管理硕士",
+          "信息通信技术创新硕士",
+          "电子信息硕士在读",
+          "Master's in Accounting",
+          "研究生"
+        ],
+        "id": "degree_master",
+        "label": "硕士"
+      }
+    ],
+    "field": [
+      {
+        "aliases": [
+          "AI",
+          "artificial intelligence"
+        ],
+        "id": "artificial_intelligence",
+        "label": "人工智能"
+      },
+      {
+        "id": "backend_development",
+        "label": "后端开发",
+        "aliases": [
+          "Backend Development",
+          "后端开发"
+        ]
+      },
+      {
+        "aliases": [
+          "data analytics",
+          "数据工程"
+        ],
+        "id": "data_analytics",
+        "label": "数据与分析"
+      },
+      {
+        "id": "data_science",
+        "label": "数据科学",
+        "aliases": [
+          "Data Science",
+          "数据科学"
+        ]
+      },
+      {
+        "id": "design_creative",
+        "label": "产品与视觉设计",
+        "aliases": [
+          "Design"
+        ]
+      },
+      {
+        "id": "embedded_systems",
+        "label": "嵌入式系统",
+        "aliases": [
+          "Embedded Systems",
+          "嵌入式开发"
+        ]
+      },
+      {
+        "id": "finance_business",
+        "label": "金融与商业分析",
+        "aliases": [
+          "Business Analytics"
+        ]
+      },
+      {
+        "id": "frontend_development",
+        "label": "前端开发",
+        "aliases": [
+          "Frontend Development",
+          "前端开发"
+        ]
+      },
+      {
+        "aliases": [
+          "hardware electronics",
+          "嵌入式硬件"
+        ],
+        "id": "hardware_electronics",
+        "label": "硬件与电子"
+      },
+      {
+        "aliases": [
+          "IT operations",
+          "云平台运维"
+        ],
+        "id": "it_operations_support",
+        "label": "IT运维与技术支持"
+      },
+      {
+        "id": "machine_learning_ai",
+        "label": "机器学习与算法",
+        "aliases": [
+          "Machine Learning Engineering",
+          "机器学习工程",
+          "算法研发"
+        ]
+      },
+      {
+        "id": "marketing_operations",
+        "label": "市场与内容运营",
+        "aliases": [
+          "Marketing Operations",
+          "新媒体运营"
+        ]
+      },
+      {
+        "aliases": [
+          "product management",
+          "产品"
+        ],
+        "id": "product_management",
+        "label": "产品管理"
+      },
+      {
+        "id": "quality_testing",
+        "label": "软件测试与质量",
+        "aliases": [
+          "Quality Assurance",
+          "Software Testing",
+          "软件测试"
+        ]
+      },
+      {
+        "id": "scientific_research",
+        "label": "科研与实验研究",
+        "aliases": [
+          "Research",
+          "科研"
+        ]
+      },
+      {
+        "aliases": [
+          "software development",
+          "软件工程"
+        ],
+        "id": "software_development",
+        "label": "软件开发"
+      },
+      {
+        "id": "supply_chain_logistics",
+        "label": "供应链与物流",
+        "aliases": [
+          "Logistics",
+          "Supply Chain",
+          "供应链",
+          "物流管理"
+        ]
+      }
+    ],
+    "level": [
+      {
+        "aliases": [
+          "expert",
+          "主任"
+        ],
+        "id": "expert",
+        "label": "专家"
+      },
+      {
+        "aliases": [
+          "intermediate",
+          "工程师"
+        ],
+        "id": "intermediate",
+        "label": "中级"
+      },
+      {
+        "aliases": [
+          "internship",
+          "实习生"
+        ],
+        "id": "intern",
+        "label": "实习"
+      },
+      {
+        "aliases": [
+          "junior",
+          "助理"
+        ],
+        "id": "junior",
+        "label": "初级"
+      },
+      {
+        "aliases": [
+          "senior",
+          "资深"
+        ],
+        "id": "senior",
+        "label": "高级"
+      }
+    ],
+    "match_level": [
+      {
+        "aliases": [
+          "excellent",
+          "优秀匹配"
+        ],
+        "id": "excellent",
+        "label": "高度匹配"
+      },
+      {
+        "aliases": [
+          "fair",
+          "部分匹配"
+        ],
+        "id": "fair",
+        "label": "一般匹配"
+      },
+      {
+        "aliases": [
+          "good",
+          "良好匹配"
+        ],
+        "id": "good",
+        "label": "较好匹配"
+      },
+      {
+        "aliases": [
+          "poor",
+          "不匹配"
+        ],
+        "id": "poor",
+        "label": "低匹配"
+      }
+    ],
+    "project": [
+      {
+        "id": "project_agent_assistant",
+        "label": "智能体助手系统",
+        "aliases": [
+          "Agent应用",
+          "AI Assistant",
+          "AI对话系统",
+          "代码智能体",
+          "本地代码智能体",
+          "Agent Harness",
+          "Agent Application",
+          "AI Dialogue System",
+          "Coding Agent CLI",
+          "Nico·本地代码智能体 Harness",
+          "同人/原创写作资料辅助Agent",
+          "Long-Horizon Agent Harness",
+          "智能对话助手"
+        ]
+      },
+      {
+        "id": "project_ai_content_generation",
+        "label": "AIGC内容生成项目",
+        "aliases": [
+          "AI Content Generation",
+          "AIGC",
+          "AI Video Generation",
+          "AI视频生成",
+          "AIGC内容",
+          "AI视频生成"
+        ]
+      },
+      {
+        "id": "project_ai_interviewer",
+        "label": "AI面试系统",
+        "aliases": [
+          "AI Interview Platform",
+          "AI面试官平台",
+          "智能面试辅助系统"
+        ]
+      },
+      {
+        "id": "project_ai_product_prototype",
+        "label": "AI产品原型",
+        "aliases": [
+          "AI Product Prototype",
+          "AI Product",
+          "AI Insight Engine",
+          "AI产品",
+          "AI产品MVP",
+          "AI产品原型"
+        ]
+      },
+      {
+        "aliases": [
+          "Cloud Platform",
+          "容器平台"
+        ],
+        "id": "project_cloud_platform",
+        "label": "多云交付平台"
+      },
+      {
+        "id": "project_content_growth",
+        "label": "内容增长运营项目",
+        "aliases": [
+          "Content Growth",
+          "New Media Operations",
+          "Campus Marketing",
+          "IP Account Operations",
+          "新媒体运营",
+          "校园营销",
+          "内容增长",
+          "账号冷启动"
+        ]
+      },
+      {
+        "id": "project_data_analysis",
+        "label": "数据分析项目",
+        "aliases": [
+          "Data Analysis Project",
+          "Data Analysis",
+          "SPSS Data Analysis",
+          "数据分析",
+          "用户行为数据分析",
+          "数据分析项目"
+        ]
+      },
+      {
+        "aliases": [
+          "Lakehouse Platform",
+          "数据湖项目"
+        ],
+        "id": "project_data_lake",
+        "label": "实时湖仓平台"
+      },
+      {
+        "aliases": [
+          "Data Product Project",
+          "数据中台产品项目"
+        ],
+        "id": "project_data_product",
+        "label": "经营分析数据产品"
+      },
+      {
+        "id": "project_distributed_scheduler",
+        "label": "分布式任务调度系统",
+        "aliases": [
+          "Distributed Task Scheduler",
+          "Distributed Scheduling Platform",
+          "分布式任务调度系统"
+        ]
+      },
+      {
+        "aliases": [
+          "Edge Gateway",
+          "IoT网关"
+        ],
+        "id": "project_edge_gateway",
+        "label": "工业物联网边缘网关"
+      },
+      {
+        "id": "project_embedded_terminal",
+        "label": "嵌入式智能终端",
+        "aliases": [
+          "Embedded Smart Terminal",
+          "ESP32-S3 Smart Terminal",
+          "多功能智能终端"
+        ]
+      },
+      {
+        "id": "project_financial_modeling",
+        "label": "金融建模分析项目",
+        "aliases": [
+          "Financial Modeling",
+          "金融时序预测"
+        ]
+      },
+      {
+        "id": "project_iot_smart_home",
+        "label": "物联网智能家居系统",
+        "aliases": [
+          "IoT Smart Home",
+          "物联网智能家居控制系统"
+        ]
+      },
+      {
+        "id": "project_knowledge_graph",
+        "label": "知识图谱系统",
+        "aliases": [
+          "Knowledge Graph System",
+          "Knowledge Graph QA System",
+          "知识图谱"
+        ]
+      },
+      {
+        "id": "project_low_code_platform",
+        "label": "低代码平台",
+        "aliases": [
+          "Low-code Platform",
+          "低代码平台",
+          "低代码营销页面搭建平台"
+        ]
+      },
+      {
+        "aliases": [
+          "ML Platform",
+          "MLOps平台"
+        ],
+        "id": "project_model_platform",
+        "label": "模型训练部署平台"
+      },
+      {
+        "id": "project_offline_warehouse",
+        "label": "离线数据仓库",
+        "aliases": [
+          "Offline Data Warehouse",
+          "电商离线数据仓库",
+          "离线数据仓库"
+        ]
+      },
+      {
+        "aliases": [
+          "Order Platform",
+          "订单服务改造"
+        ],
+        "id": "project_order_platform",
+        "label": "高并发订单平台"
+      },
+      {
+        "aliases": [
+          "Python API服务",
+          "Python Service"
+        ],
+        "id": "project_python_service",
+        "label": "企业知识服务后端"
+      },
+      {
+        "aliases": [
+          "RAG Assistant",
+          "RAG QA Platform",
+          "Graph RAG System",
+          "RAG问答平台",
+          "知识库问答系统",
+          "中医领域知识检索增强问答系统",
+          "MedGraphRAG",
+          "EviMask-MedCoT",
+          "可追溯RAG项目"
+        ],
+        "id": "project_rag_assistant",
+        "label": "可追溯RAG助手"
+      },
+      {
+        "id": "project_realtime_cv",
+        "label": "实时计算机视觉系统",
+        "aliases": [
+          "Real-time Computer Vision",
+          "PanoSeg",
+          "Real-time Visual Inspection",
+          "实时视觉检测",
+          "PanoSeg 全景视频实时语义分割",
+          "实时语义分割",
+          "视觉检测系统"
+        ]
+      },
+      {
+        "aliases": [
+          "Reliability Program",
+          "SRE治理项目"
+        ],
+        "id": "project_reliability",
+        "label": "核心服务可靠性治理"
+      },
+      {
+        "aliases": [
+          "SaaS Console Project",
+          "Web管理台"
+        ],
+        "id": "project_saas_console",
+        "label": "SaaS运营控制台"
+      },
+      {
+        "aliases": [
+          "Security Operations Center",
+          "SOC平台"
+        ],
+        "id": "project_security_center",
+        "label": "安全运营中心"
+      },
+      {
+        "id": "project_supply_chain_digitization",
+        "label": "供应链数字化项目",
+        "aliases": [
+          "Supply Chain Digitalization",
+          "仓储业务数字化",
+          "供应链数字化"
+        ]
+      },
+      {
+        "aliases": [
+          "Vision Inspection Project",
+          "Machine Vision Defect Detection",
+          "机器视觉缺陷检测",
+          "多模态焊接缺陷识别与归因",
+          "茶脉智诊",
+          "工业视觉质检项目"
+        ],
+        "id": "project_vision_inspection",
+        "label": "视觉质检系统"
+      },
+      {
+        "id": "project_text_deepfake_detection",
+        "label": "文本Deepfake诈骗识别项目",
+        "aliases": [
+          "文本级Deepfake诈骗识别",
+          "Deepfake文本诈骗识别",
+          "面向文本级Deepfake挑战的多模态特征融合诈骗识别模型"
+        ]
+      },
+      {
+        "id": "project_uav_control",
+        "label": "无人机飞控与仿真项目",
+        "aliases": [
+          "无人机整机开发",
+          "无人机路径规划与控制仿真",
+          "飞控系统开发",
+          "UAV Control Project"
+        ]
+      },
+      {
+        "id": "project_agent_evaluation",
+        "label": "智能体评测与可靠性项目",
+        "aliases": [
+          "Agent评测平台",
+          "智能体评测平台",
+          "Agent回归评测工具"
+        ]
+      }
+    ],
+    "responsibility": [
+      {
+        "aliases": [
+          "Agent Reliability Validation",
+          "Agent可靠性验证"
+        ],
+        "id": "resp_agent_reliability",
+        "label": "验证智能体在长链路任务中的可靠性"
+      },
+      {
+        "aliases": [
+          "Agent Workflow Orchestration",
+          "Agent工作流编排"
+        ],
+        "id": "resp_agent_workflow",
+        "label": "编排大模型智能体工作流"
+      },
+      {
+        "aliases": [
+          "Backend API Development",
+          "开发后端API"
+        ],
+        "id": "resp_backend_api",
+        "label": "设计并实现后端接口"
+      },
+      {
+        "id": "resp_business_analysis",
+        "label": "商业分析",
+        "aliases": [
+          "Business Analysis",
+          "商业分析"
+        ]
+      },
+      {
+        "aliases": [
+          "Cluster Operations",
+          "Kubernetes集群运维"
+        ],
+        "id": "resp_cluster_operations",
+        "label": "维护容器集群与发布平台"
+      },
+      {
+        "aliases": [
+          "Code Quality",
+          "代码评审和质量保障"
+        ],
+        "id": "resp_code_quality",
+        "label": "保障代码质量与可维护性"
+      },
+      {
+        "id": "resp_content_operations",
+        "label": "内容运营",
+        "aliases": [
+          "Content Operations",
+          "内容运营",
+          "账号运营"
+        ]
+      },
+      {
+        "aliases": [
+          "Computer Vision Modeling",
+          "视觉算法研发"
+        ],
+        "id": "resp_cv_model",
+        "label": "开发计算机视觉模型"
+      },
+      {
+        "id": "resp_data_analysis",
+        "label": "执行数据分析",
+        "aliases": [
+          "Data Analysis Responsibility",
+          "数据分析工作"
+        ]
+      },
+      {
+        "aliases": [
+          "Data Modeling",
+          "数据建模"
+        ],
+        "id": "resp_data_modeling",
+        "label": "设计数据模型与数仓分层"
+      },
+      {
+        "aliases": [
+          "Data Pipeline Engineering",
+          "开发数据流水线"
+        ],
+        "id": "resp_data_pipeline",
+        "label": "建设批流数据管道"
+      },
+      {
+        "aliases": [
+          "Data Quality Management",
+          "数据质量治理"
+        ],
+        "id": "resp_data_quality",
+        "label": "治理并监控数据质量"
+      },
+      {
+        "aliases": [
+          "Dataset Engineering",
+          "视觉数据集治理"
+        ],
+        "id": "resp_dataset",
+        "label": "建设并治理视觉训练数据集"
+      },
+      {
+        "aliases": [
+          "Embedded Debugging",
+          "嵌入式调试"
+        ],
+        "id": "resp_embedded_debugging",
+        "label": "定位嵌入式系统故障"
+      },
+      {
+        "id": "resp_embedded_driver",
+        "label": "嵌入式驱动开发",
+        "aliases": [
+          "Embedded Driver Development",
+          "外设驱动开发",
+          "驱动开发"
+        ]
+      },
+      {
+        "aliases": [
+          "Agent Evaluation Platform",
+          "Agent评测平台建设"
+        ],
+        "id": "resp_eval_platform",
+        "label": "建设可复现的智能体评测平台"
+      },
+      {
+        "id": "resp_feature_engineering",
+        "label": "特征工程",
+        "aliases": [
+          "Feature Engineering",
+          "特征工程"
+        ]
+      },
+      {
+        "aliases": [
+          "Firmware Development",
+          "固件开发"
+        ],
+        "id": "resp_firmware",
+        "label": "开发并维护嵌入式固件"
+      },
+      {
+        "aliases": [
+          "Frontend Architecture",
+          "前端架构建设"
+        ],
+        "id": "resp_frontend_architecture",
+        "label": "维护前端工程架构与状态流"
+      },
+      {
+        "aliases": [
+          "Frontend UI Development",
+          "开发Web交互界面"
+        ],
+        "id": "resp_frontend_ui",
+        "label": "实现可访问的前端交互界面"
+      },
+      {
+        "aliases": [
+          "Agent Guardrails",
+          "Agent护栏和降级设计"
+        ],
+        "id": "resp_guardrail",
+        "label": "设计智能体安全护栏与失败降级"
+      },
+      {
+        "id": "resp_hardware_design",
+        "label": "硬件电路设计",
+        "aliases": [
+          "Hardware Design",
+          "PCB绘制",
+          "电路设计"
+        ]
+      },
+      {
+        "aliases": [
+          "Hardware Software Integration",
+          "软硬件集成"
+        ],
+        "id": "resp_hardware_integration",
+        "label": "完成软硬件联调与协议集成"
+      },
+      {
+        "aliases": [
+          "Incident Management",
+          "事故应急处置"
+        ],
+        "id": "resp_incident_response",
+        "label": "组织故障响应与复盘"
+      },
+      {
+        "aliases": [
+          "Inference Optimization",
+          "推理加速优化"
+        ],
+        "id": "resp_inference_optimization",
+        "label": "优化视觉模型推理性能"
+      },
+      {
+        "aliases": [
+          "Infrastructure as Code",
+          "基础设施即代码建设"
+        ],
+        "id": "resp_infrastructure_as_code",
+        "label": "以代码管理基础设施"
+      },
+      {
+        "id": "resp_knowledge_graph",
+        "label": "知识图谱构建",
+        "aliases": [
+          "Knowledge Graph Construction",
+          "知识图谱构建"
+        ]
+      },
+      {
+        "aliases": [
+          "LLM Evaluation",
+          "LLM效果评估"
+        ],
+        "id": "resp_llm_evaluation",
+        "label": "评测大模型输出质量"
+      },
+      {
+        "id": "resp_llm_finetuning",
+        "label": "大模型微调",
+        "aliases": [
+          "LLM Fine-tuning",
+          "LoRA微调",
+          "模型微调"
+        ]
+      },
+      {
+        "id": "resp_marketing_campaign",
+        "label": "营销活动策划",
+        "aliases": [
+          "Campaign Planning",
+          "活动策划",
+          "营销策划"
+        ]
+      },
+      {
+        "aliases": [
+          "Metric Analysis",
+          "指标体系与效果分析"
+        ],
+        "id": "resp_metric_analysis",
+        "label": "设计指标并验证产品效果"
+      },
+      {
+        "aliases": [
+          "Model Deployment",
+          "模型工程化部署"
+        ],
+        "id": "resp_model_deployment",
+        "label": "完成模型部署与服务化"
+      },
+      {
+        "id": "resp_model_evaluation",
+        "label": "模型评估",
+        "aliases": [
+          "Model Evaluation",
+          "性能评估",
+          "模型评估"
+        ]
+      },
+      {
+        "aliases": [
+          "Model Monitoring",
+          "模型监控"
+        ],
+        "id": "resp_model_monitoring",
+        "label": "监控模型效果与漂移"
+      },
+      {
+        "aliases": [
+          "Model Training",
+          "模型训练评估"
+        ],
+        "id": "resp_model_training",
+        "label": "训练并评估机器学习模型"
+      },
+      {
+        "aliases": [
+          "Observability Engineering",
+          "可观测性平台建设"
+        ],
+        "id": "resp_observability",
+        "label": "建设指标日志链路观测体系"
+      },
+      {
+        "id": "resp_product_design",
+        "label": "产品设计",
+        "aliases": [
+          "Product Design",
+          "产品设计",
+          "功能规划"
+        ]
+      },
+      {
+        "id": "resp_product_prototyping",
+        "label": "原型设计",
+        "aliases": [
+          "Prototyping",
+          "原型设计",
+          "高保真原型"
+        ]
+      },
+      {
+        "aliases": [
+          "Product Requirements",
+          "数据产品需求管理"
+        ],
+        "id": "resp_product_requirements",
+        "label": "调研并定义数据产品需求"
+      },
+      {
+        "aliases": [
+          "Product Roadmap Planning",
+          "产品路线规划"
+        ],
+        "id": "resp_product_roadmap",
+        "label": "规划并推进产品路线图"
+      },
+      {
+        "aliases": [
+          "RAG System Development",
+          "检索增强应用开发"
+        ],
+        "id": "resp_rag_system",
+        "label": "建设可追溯的RAG系统"
+      },
+      {
+        "aliases": [
+          "Service Reliability",
+          "可靠性工程"
+        ],
+        "id": "resp_reliability",
+        "label": "提升线上服务可靠性"
+      },
+      {
+        "id": "resp_retrieval_optimization",
+        "label": "检索优化",
+        "aliases": [
+          "RAG调优",
+          "Retrieval Optimization",
+          "检索优化"
+        ]
+      },
+      {
+        "aliases": [
+          "Security Assessment",
+          "网络安全评估"
+        ],
+        "id": "resp_security_assessment",
+        "label": "执行安全评估与风险分析"
+      },
+      {
+        "aliases": [
+          "Security Monitoring",
+          "安全运营监控"
+        ],
+        "id": "resp_security_monitoring",
+        "label": "监测并响应安全事件"
+      },
+      {
+        "aliases": [
+          "SLO Management",
+          "SLO治理"
+        ],
+        "id": "resp_slo",
+        "label": "制定并跟踪服务等级目标"
+      },
+      {
+        "id": "resp_supply_chain_planning",
+        "label": "供应链计划与采购",
+        "aliases": [
+          "采购寻源"
+        ]
+      },
+      {
+        "aliases": [
+          "System Design",
+          "服务架构设计"
+        ],
+        "id": "resp_system_design",
+        "label": "参与服务架构与系统设计"
+      },
+      {
+        "id": "resp_test_automation",
+        "label": "测试自动化",
+        "aliases": [
+          "Test Automation",
+          "UI自动化",
+          "接口自动化",
+          "自动化测试"
+        ]
+      },
+      {
+        "id": "resp_user_research",
+        "label": "用户研究",
+        "aliases": [
+          "User Research",
+          "用户研究",
+          "用户访谈"
+        ]
+      },
+      {
+        "aliases": [
+          "Vulnerability Remediation",
+          "漏洞治理"
+        ],
+        "id": "resp_vulnerability_remediation",
+        "label": "推动漏洞修复与验证"
+      },
+      {
+        "aliases": [
+          "Web Quality",
+          "前端性能和质量保障"
+        ],
+        "id": "resp_web_quality",
+        "label": "保障Web性能与测试质量"
+      }
+    ],
+    "role": [
+      {
+        "id": "role_agent_engineer",
+        "label": "Agent开发工程师",
+        "aliases": [
+          "Agent Engineer",
+          "Agent开发工程师",
+          "AI Agent应用开发"
+        ]
+      },
+      {
+        "aliases": [
+          "Agent可靠性工程师",
+          "AI Agent Reliability Engineer"
+        ],
+        "id": "role_ai_agent_reliability",
+        "label": "AI智能体可靠性工程师"
+      },
+      {
+        "id": "role_ai_application_engineer",
+        "label": "AI应用开发工程师",
+        "aliases": [
+          "AI Application Engineer",
+          "AI应用工程师",
+          "AI应用开发实习生",
+          "AI应用开发工程师"
+        ]
+      },
+      {
+        "id": "role_ai_product_manager",
+        "label": "AI产品经理",
+        "aliases": [
+          "AI Product Manager",
+          "AI产品经理"
+        ]
+      },
+      {
+        "id": "role_algorithm_engineer",
+        "label": "算法工程师",
+        "aliases": [
+          "Algorithm Engineer",
+          "算法实习生",
+          "算法工程师"
+        ]
+      },
+      {
+        "id": "role_business_analyst",
+        "label": "商业分析师",
+        "aliases": [
+          "Business Analyst",
+          "商业分析实习生",
+          "战略分析实习生",
+          "商业分析师"
+        ]
+      },
+      {
+        "aliases": [
+          "Cloud Native Engineer",
+          "Kubernetes平台工程师"
+        ],
+        "id": "role_cloud_native_engineer",
+        "label": "云原生工程师"
+      },
+      {
+        "id": "role_content_operations",
+        "label": "内容运营专员",
+        "aliases": [
+          "Content Operations Specialist",
+          "内容运营实习生",
+          "新媒体运营",
+          "社群运营",
+          "内容运营岗位"
+        ]
+      },
+      {
+        "aliases": [
+          "Computer Vision Engineer",
+          "CV算法工程师"
+        ],
+        "id": "role_cv_engineer",
+        "label": "计算机视觉工程师"
+      },
+      {
+        "id": "role_data_analyst",
+        "label": "数据分析师",
+        "aliases": [
+          "Data Analyst",
+          "数据运营实习生",
+          "行业数据研究",
+          "数据分析实习生",
+          "数据分析师"
+        ]
+      },
+      {
+        "aliases": [
+          "Data Engineer",
+          "大数据开发工程师"
+        ],
+        "id": "role_data_engineer",
+        "label": "数据工程师"
+      },
+      {
+        "aliases": [
+          "Data Product Manager",
+          "数据平台产品经理"
+        ],
+        "id": "role_data_product_manager",
+        "label": "数据产品经理"
+      },
+      {
+        "id": "role_data_scientist",
+        "label": "数据科学家",
+        "aliases": [
+          "Data Scientist",
+          "区域研究中心实习生",
+          "数据科学实习生"
+        ]
+      },
+      {
+        "id": "role_embedded_software_engineer",
+        "label": "嵌入式软件工程师",
+        "aliases": [
+          "Embedded Software Engineer",
+          "MCU实习生",
+          "嵌入式软件实习生"
+        ]
+      },
+      {
+        "aliases": [
+          "Frontend Engineer",
+          "Web前端工程师",
+          "前端开发实习生"
+        ],
+        "id": "role_frontend_engineer",
+        "label": "前端开发工程师"
+      },
+      {
+        "id": "role_hardware_engineer",
+        "label": "硬件工程师",
+        "aliases": [
+          "Hardware Engineer",
+          "电源工程师",
+          "硬件工程师"
+        ]
+      },
+      {
+        "aliases": [
+          "IoT Embedded Engineer",
+          "嵌入式IoT工程师"
+        ],
+        "id": "role_iot_embedded_engineer",
+        "label": "物联网嵌入式工程师"
+      },
+      {
+        "aliases": [
+          "Java Backend Engineer",
+          "Java后端工程师",
+          "Java后端开发实习生"
+        ],
+        "id": "role_java_backend",
+        "label": "Java后端开发工程师"
+      },
+      {
+        "aliases": [
+          "Generative AI Engineer",
+          "LLM应用工程师"
+        ],
+        "id": "role_llm_app_engineer",
+        "label": "大模型应用工程师"
+      },
+      {
+        "aliases": [
+          "Machine Learning Engineer",
+          "ML工程师"
+        ],
+        "id": "role_ml_engineer",
+        "label": "机器学习工程师"
+      },
+      {
+        "id": "role_product_manager",
+        "label": "产品经理",
+        "aliases": [
+          "Product Manager",
+          "产品实习生",
+          "策略产品实习生",
+          "无人驾驶工具链产品实习生",
+          "联合创始人&首席产品官(CPO)",
+          "产品经理"
+        ]
+      },
+      {
+        "id": "role_product_operations",
+        "label": "产品运营",
+        "aliases": [
+          "Product Operations",
+          "产品运营",
+          "内容及活动运营",
+          "公会运营",
+          "项目运营",
+          "用户体验运营"
+        ]
+      },
+      {
+        "aliases": [
+          "Python Backend Engineer",
+          "Python后端工程师"
+        ],
+        "id": "role_python_backend",
+        "label": "Python后端开发工程师"
+      },
+      {
+        "id": "role_quant_analyst",
+        "label": "量化分析",
+        "aliases": [
+          "Quantitative Analyst",
+          "量化分析实习生"
+        ]
+      },
+      {
+        "aliases": [
+          "Cybersecurity Engineer",
+          "信息安全工程师"
+        ],
+        "id": "role_security_engineer",
+        "label": "网络安全工程师"
+      },
+      {
+        "id": "role_software_test_engineer",
+        "label": "软件测试工程师",
+        "aliases": [
+          "Software Test Engineer",
+          "测试工程师",
+          "软件测试实习生"
+        ]
+      },
+      {
+        "aliases": [
+          "Site Reliability Engineer",
+          "SRE工程师"
+        ],
+        "id": "role_sre",
+        "label": "站点可靠性工程师"
+      },
+      {
+        "id": "role_supply_chain_planning",
+        "label": "供应链计划",
+        "aliases": [
+          "Supply Chain Planning",
+          "供应链计划",
+          "需求计划"
+        ]
+      },
+      {
+        "id": "role_supply_chain_procurement",
+        "label": "供应链采购",
+        "aliases": [
+          "Supply Chain Procurement",
+          "供应链发展实习生",
+          "供应链专员",
+          "全球采购实习生",
+          "国际供应链实习生",
+          "供应链实习生",
+          "供应链采购",
+          "战略采购",
+          "采购"
+        ]
+      },
+      {
+        "id": "role_user_operations",
+        "label": "用户运营",
+        "aliases": [
+          "User Operations",
+          "用户运营",
+          "用户增长",
+          "用户增长运营",
+          "商家运营",
+          "用户运营实习"
+        ]
+      },
+      {
+        "id": "role_visual_designer",
+        "label": "视觉设计师",
+        "aliases": [
+          "Visual Designer",
+          "视觉设计",
+          "视觉设计师"
+        ]
+      }
+    ],
+    "scenario": [
+      {
+        "aliases": [
+          "Production AI Agent",
+          "企业Agent生产系统"
+        ],
+        "id": "scenario_agent_production",
+        "label": "生产级AI智能体"
+      },
+      {
+        "id": "scenario_ai_assistant",
+        "label": "AI智能助手",
+        "aliases": [
+          "AI Assistant Scenario",
+          "智能对话助手场景"
+        ]
+      },
+      {
+        "id": "scenario_ai_interview",
+        "label": "智能面试",
+        "aliases": [
+          "AI Interview",
+          "智能面试"
+        ]
+      },
+      {
+        "aliases": [
+          "Autonomous Driving Perception",
+          "自动驾驶视觉"
+        ],
+        "id": "scenario_autonomous_driving",
+        "label": "自动驾驶感知"
+      },
+      {
+        "aliases": [
+          "BI决策场景",
+          "Business Intelligence Decision Scenario"
+        ],
+        "id": "scenario_business_intelligence",
+        "label": "商业智能决策"
+      },
+      {
+        "aliases": [
+          "Cloud-native Security",
+          "容器云安全"
+        ],
+        "id": "scenario_cloud_security",
+        "label": "云原生安全"
+      },
+      {
+        "aliases": [
+          "Customer Service Agent",
+          "客服Agent"
+        ],
+        "id": "scenario_customer_agent",
+        "label": "智能客服智能体"
+      },
+      {
+        "aliases": [
+          "Analytics Dashboard",
+          "BI看板"
+        ],
+        "id": "scenario_data_dashboard",
+        "label": "数据分析看板"
+      },
+      {
+        "id": "scenario_data_platform",
+        "label": "数据平台",
+        "aliases": [
+          "Data Platform",
+          "数据平台场景"
+        ]
+      },
+      {
+        "aliases": [
+          "Enterprise Data Product Scenario",
+          "企业数据产品场景"
+        ],
+        "id": "scenario_data_product",
+        "label": "企业数据产品"
+      },
+      {
+        "aliases": [
+          "Enterprise Data Warehouse",
+          "离线数仓"
+        ],
+        "id": "scenario_data_warehouse",
+        "label": "企业数据仓库"
+      },
+      {
+        "aliases": [
+          "Disaster Recovery",
+          "灾备演练"
+        ],
+        "id": "scenario_disaster_recovery",
+        "label": "容灾与故障演练"
+      },
+      {
+        "id": "scenario_education_ai",
+        "label": "教育AI",
+        "aliases": [
+          "AI教育",
+          "Education AI",
+          "智能教育"
+        ]
+      },
+      {
+        "id": "scenario_embedded_device",
+        "label": "嵌入式智能设备",
+        "aliases": [
+          "Embedded Device",
+          "嵌入式设备"
+        ]
+      },
+      {
+        "aliases": [
+          "Enterprise Knowledge QA",
+          "企业知识问答场景"
+        ],
+        "id": "scenario_enterprise_knowledge",
+        "label": "企业知识问答"
+      },
+      {
+        "aliases": [
+          "Enterprise Application",
+          "企业SaaS"
+        ],
+        "id": "scenario_enterprise_service",
+        "label": "企业级业务系统"
+      },
+      {
+        "aliases": [
+          "Finance Cybersecurity",
+          "金融网络安全"
+        ],
+        "id": "scenario_finance_security",
+        "label": "互联网金融安全"
+      },
+      {
+        "id": "scenario_financial_analytics",
+        "label": "金融分析",
+        "aliases": [
+          "Financial Analytics",
+          "金融分析场景"
+        ]
+      },
+      {
+        "aliases": [
+          "Fintech Transaction",
+          "支付交易平台"
+        ],
+        "id": "scenario_fintech_transaction",
+        "label": "金融交易系统"
+      },
+      {
+        "id": "scenario_healthcare_ai",
+        "label": "医疗AI",
+        "aliases": [
+          "Healthcare AI",
+          "医疗AI"
+        ]
+      },
+      {
+        "aliases": [
+          "High Concurrency Service",
+          "高并发后端"
+        ],
+        "id": "scenario_high_concurrency_service",
+        "label": "高并发互联网服务"
+      },
+      {
+        "aliases": [
+          "Industrial AI",
+          "工业AI"
+        ],
+        "id": "scenario_industrial_ai",
+        "label": "工业智能质检"
+      },
+      {
+        "id": "scenario_industrial_data",
+        "label": "工业数据分析",
+        "aliases": [
+          "Industrial Analytics",
+          "工业数据分析"
+        ]
+      },
+      {
+        "aliases": [
+          "Industrial IoT",
+          "工业IoT"
+        ],
+        "id": "scenario_industrial_iot",
+        "label": "工业物联网"
+      },
+      {
+        "aliases": [
+          "Large Kubernetes Cluster",
+          "生产Kubernetes集群"
+        ],
+        "id": "scenario_large_cluster",
+        "label": "大规模容器集群"
+      },
+      {
+        "id": "scenario_marketing_growth",
+        "label": "营销增长",
+        "aliases": [
+          "Growth Marketing",
+          "营销增长"
+        ]
+      },
+      {
+        "aliases": [
+          "Multi-cloud Platform",
+          "混合云平台"
+        ],
+        "id": "scenario_multicloud",
+        "label": "多云基础设施平台"
+      },
+      {
+        "aliases": [
+          "Production Online Service",
+          "生产在线系统"
+        ],
+        "id": "scenario_online_service",
+        "label": "核心在线服务"
+      },
+      {
+        "aliases": [
+          "Real-time Analytics",
+          "实时分析"
+        ],
+        "id": "scenario_realtime_analytics",
+        "label": "实时数据分析平台"
+      },
+      {
+        "aliases": [
+          "Recommendation System",
+          "推荐平台"
+        ],
+        "id": "scenario_recommendation",
+        "label": "智能推荐系统"
+      },
+      {
+        "aliases": [
+          "SaaS Console",
+          "SaaS控制台"
+        ],
+        "id": "scenario_saas_console",
+        "label": "企业SaaS管理台"
+      },
+      {
+        "aliases": [
+          "Smart Device",
+          "智能硬件"
+        ],
+        "id": "scenario_smart_device",
+        "label": "智能终端设备"
+      },
+      {
+        "id": "scenario_smart_home",
+        "label": "智能家居",
+        "aliases": [
+          "Smart Home",
+          "智能家居场景"
+        ]
+      },
+      {
+        "id": "scenario_social_media_operations",
+        "label": "社交媒体运营",
+        "aliases": [
+          "Social Media Operations",
+          "新媒体运营场景",
+          "社媒运营"
+        ]
+      },
+      {
+        "id": "scenario_supply_chain",
+        "label": "供应链运营",
+        "aliases": [
+          "Supply Chain Operations",
+          "供应链运营"
+        ]
+      },
+      {
+        "aliases": [
+          "Visual Inspection Scenario",
+          "机器视觉检测场景"
+        ],
+        "id": "scenario_visual_inspection",
+        "label": "机器视觉检测"
+      }
+    ],
+    "skill": [
+      {
+        "id": "skill_ab_testing",
+        "label": "A/B测试",
+        "aliases": [
+          "A/B Test",
+          "A/BTest",
+          "A/B测试",
+          "ABTest"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_after_effects",
+        "label": "After Effects",
+        "aliases": [
+          "Adobe AE",
+          "After Effects"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Agent Evaluation",
+          "AI Agent评估"
+        ],
+        "category": "data_ai",
+        "id": "skill_agent_evaluation",
+        "label": "智能体评测"
+      },
+      {
+        "aliases": [
+          "AI Guardrails",
+          "模型护栏"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_ai_guardrails",
+        "label": "AI安全护栏"
+      },
+      {
+        "aliases": [
+          "Apache Airflow"
+        ],
+        "category": "data_ai",
+        "id": "skill_airflow",
+        "label": "Airflow"
+      },
+      {
+        "id": "skill_ant_design",
+        "label": "Ant Design",
+        "aliases": [
+          "Ant Design"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_anthropic_api",
+        "label": "Anthropic API",
+        "aliases": [
+          "Anthropic API",
+          "Anthropic类型配置"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_asyncio",
+        "label": "asyncio",
+        "aliases": [
+          "asyncio",
+          "AsyncIO"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_aws_redshift",
+        "label": "Amazon Redshift",
+        "aliases": [
+          "AWS Redshift",
+          "Redshift"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_axure",
+        "label": "Axure",
+        "aliases": [
+          "Axure"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_azure",
+        "label": "Microsoft Azure",
+        "aliases": [
+          "Azure",
+          "Microsoft Azure"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_bge_m3",
+        "label": "BGE-M3",
+        "aliases": [
+          "BGE M3",
+          "BGE-M3"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "BI",
+          "Business Intelligence"
+        ],
+        "category": "data_ai",
+        "id": "skill_bi",
+        "label": "商业智能"
+      },
+      {
+        "id": "skill_bigquery",
+        "label": "BigQuery",
+        "aliases": [
+          "BigQuery"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_blender",
+        "label": "Blender",
+        "aliases": [
+          "Blender"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_bm25",
+        "label": "BM25",
+        "aliases": [
+          "BM25"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_bullmq",
+        "label": "BullMQ",
+        "aliases": [
+          "BullMQ"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "aliases": [
+          "C语言技术"
+        ],
+        "category": "software_development",
+        "id": "skill_c",
+        "label": "C语言"
+      },
+      {
+        "id": "skill_canva",
+        "label": "Canva",
+        "aliases": [
+          "Canva",
+          "可画"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_causal_inference",
+        "label": "因果推断",
+        "aliases": [
+          "Causal Inference",
+          "因果推断"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Chaos Engineering"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_chaos_engineering",
+        "label": "混沌工程"
+      },
+      {
+        "id": "skill_charles",
+        "label": "Charles",
+        "aliases": [
+          "Charles"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_chroma",
+        "label": "Chroma",
+        "aliases": [
+          "Chroma",
+          "ChromaDB"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_ci_cd",
+        "label": "CI/CD",
+        "aliases": [
+          "CI CD",
+          "CI/CD",
+          "Cl/CD"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_claude_code",
+        "label": "Claude Code",
+        "aliases": [
+          "Claude Code",
+          "ClaudeCode"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Cloud Security"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_cloud_security",
+        "label": "云安全"
+      },
+      {
+        "id": "skill_codex",
+        "label": "Codex",
+        "aliases": [
+          "Codex"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_comfyui",
+        "label": "ComfyUI",
+        "aliases": [
+          "ComfyUI"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Computer Vision",
+          "CV"
+        ],
+        "category": "data_ai",
+        "id": "skill_computer_vision",
+        "label": "计算机视觉"
+      },
+      {
+        "id": "skill_confluence",
+        "label": "Confluence",
+        "aliases": [
+          "Confluence"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_cot",
+        "label": "Chain-of-Thought",
+        "aliases": [
+          "Chain-of-Thought",
+          "CoT"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_coze",
+        "label": "Coze",
+        "aliases": [
+          "Coze",
+          "coze"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "CPP"
+        ],
+        "category": "software_development",
+        "id": "skill_cpp",
+        "label": "C++"
+      },
+      {
+        "aliases": [
+          "英伟达CUDA"
+        ],
+        "category": "hardware_automation",
+        "id": "skill_cuda",
+        "label": "CUDA"
+      },
+      {
+        "id": "skill_cypher",
+        "label": "Cypher",
+        "aliases": [
+          "Cypher"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Cypress测试"
+        ],
+        "category": "digital_tools",
+        "id": "skill_cypress",
+        "label": "Cypress"
+      },
+      {
+        "aliases": [
+          "Data Analysis",
+          "数据可视化"
+        ],
+        "category": "data_ai",
+        "id": "skill_data_analysis",
+        "label": "数据分析"
+      },
+      {
+        "aliases": [
+          "Data Warehouse",
+          "数仓"
+        ],
+        "category": "data_ai",
+        "id": "skill_data_warehouse",
+        "label": "数据仓库"
+      },
+      {
+        "id": "skill_databricks",
+        "label": "Databricks",
+        "aliases": [
+          "Databricks"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_datax",
+        "label": "DataX",
+        "aliases": [
+          "DataX"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "data build tool"
+        ],
+        "category": "data_ai",
+        "id": "skill_dbt",
+        "label": "dbt"
+      },
+      {
+        "id": "skill_ddd",
+        "label": "DDD",
+        "aliases": [
+          "DDD",
+          "Domain-Driven Design"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_deep_learning",
+        "label": "深度学习",
+        "aliases": [
+          "Deep Learning",
+          "深度学习"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_dify",
+        "label": "Dify",
+        "aliases": [
+          "Dify",
+          "dify"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Docker容器"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_docker",
+        "label": "Docker"
+      },
+      {
+        "id": "skill_docker_compose",
+        "label": "Docker Compose",
+        "aliases": [
+          "Docker Compose",
+          "DockerCompose"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_dspy",
+        "label": "DSPy",
+        "aliases": [
+          "DSPy",
+          "Dspy"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_eda",
+        "label": "探索性数据分析",
+        "aliases": [
+          "EDA",
+          "探索性数据分析"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_efficientnet",
+        "label": "EfficientNet",
+        "aliases": [
+          "EfficientNet"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Embedded Linux"
+        ],
+        "category": "hardware_automation",
+        "id": "skill_embedded_linux",
+        "label": "嵌入式Linux"
+      },
+      {
+        "aliases": [
+          "SPI I2C UART",
+          "SPI/I2C/UART"
+        ],
+        "category": "hardware_automation",
+        "id": "skill_embedded_protocols",
+        "label": "嵌入式通信协议"
+      },
+      {
+        "id": "skill_erp",
+        "label": "ERP",
+        "aliases": [
+          "ERP"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_esp32",
+        "label": "ESP32",
+        "aliases": [
+          "ESP32",
+          "ESP32-S3"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_etcd",
+        "label": "etcd",
+        "aliases": [
+          "etcd"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "aliases": [
+          "数据抽取转换加载"
+        ],
+        "category": "data_ai",
+        "id": "skill_etl",
+        "label": "ETL"
+      },
+      {
+        "id": "skill_excel",
+        "label": "Excel",
+        "aliases": [
+          "Excel",
+          "Microsoft Excel",
+          "VLOOKUP",
+          "SUMIFS",
+          "数据透视表",
+          "PivotTable",
+          "Excel数据透视表"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Fast API"
+        ],
+        "category": "software_development",
+        "id": "skill_fastapi",
+        "label": "FastAPI"
+      },
+      {
+        "aliases": [
+          "Fault Injection"
+        ],
+        "category": "quality_safety",
+        "id": "skill_fault_injection",
+        "label": "故障注入"
+      },
+      {
+        "id": "skill_figma",
+        "label": "Figma",
+        "aliases": [
+          "Figma",
+          "figma"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_flume",
+        "label": "Flume",
+        "aliases": [
+          "Flume"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_fmea",
+        "label": "FMEA",
+        "aliases": [
+          "FMEA"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_fpga",
+        "label": "FPGA",
+        "aliases": [
+          "FPGA"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_freertos",
+        "label": "FreeRTOS",
+        "aliases": [
+          "FreeRTOS"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "aliases": [
+          "Web自动化测试"
+        ],
+        "category": "quality_safety",
+        "id": "skill_frontend_testing",
+        "label": "前端测试"
+      },
+      {
+        "id": "skill_function_calling",
+        "label": "Function Calling",
+        "aliases": [
+          "Function Calling",
+          "FunctionCalling",
+          "ToolCalling"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_gat",
+        "label": "GAT",
+        "aliases": [
+          "GAT",
+          "Graph Attention Network"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_gcp",
+        "label": "Google Cloud Platform",
+        "aliases": [
+          "GCP",
+          "Google Cloud Platform"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "aliases": [
+          "版本控制Git"
+        ],
+        "category": "digital_tools",
+        "id": "skill_git",
+        "label": "Git"
+      },
+      {
+        "aliases": [
+          "Golang"
+        ],
+        "category": "software_development",
+        "id": "skill_go",
+        "label": "Go"
+      },
+      {
+        "id": "skill_gpr",
+        "label": "Gaussian Process Regression",
+        "aliases": [
+          "Gaussian Process Regression",
+          "GPR"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Grafana看板"
+        ],
+        "category": "digital_tools",
+        "id": "skill_grafana",
+        "label": "Grafana"
+      },
+      {
+        "id": "skill_grpc",
+        "label": "gRPC",
+        "aliases": [
+          "gRPC"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_grpo",
+        "label": "GRPO",
+        "aliases": [
+          "GRPO"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_hadoop",
+        "label": "Hadoop",
+        "aliases": [
+          "Hadoop"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_hive",
+        "label": "Hive",
+        "aliases": [
+          "Hive"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_hnsw",
+        "label": "HNSW",
+        "aliases": [
+          "HNSW"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "HTML/CSS",
+          "HTML5 CSS3"
+        ],
+        "category": "software_development",
+        "id": "skill_html_css",
+        "label": "HTML与CSS"
+      },
+      {
+        "id": "skill_huggingface_transformers",
+        "label": "Hugging Face Transformers",
+        "aliases": [
+          "Hugging Face Transformers"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_illustrator",
+        "label": "Illustrator",
+        "aliases": [
+          "Adobe Illustrator",
+          "Illustrator"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Incident Response",
+          "事故响应"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_incident_response",
+        "label": "故障应急"
+      },
+      {
+        "aliases": [
+          "Java语言",
+          "JDK"
+        ],
+        "category": "software_development",
+        "id": "skill_java",
+        "label": "Java"
+      },
+      {
+        "id": "skill_jira",
+        "label": "Jira",
+        "aliases": [
+          "Jira",
+          "JIRA"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_jmeter",
+        "label": "JMeter",
+        "aliases": [
+          "JMeter",
+          "Jmeter"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_json_schema",
+        "label": "JSON Schema",
+        "aliases": [
+          "JSON Schema"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_jwt",
+        "label": "JWT",
+        "aliases": [
+          "JWT"
+        ],
+        "category": "cybersecurity_privacy"
+      },
+      {
+        "aliases": [
+          "Apache Kafka"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_kafka",
+        "label": "Kafka"
+      },
+      {
+        "aliases": [
+          "K8s",
+          "容器编排"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_kubernetes",
+        "label": "Kubernetes"
+      },
+      {
+        "id": "skill_langchain",
+        "label": "LangChain",
+        "aliases": [
+          "LangChain"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Lang Graph"
+        ],
+        "category": "software_development",
+        "id": "skill_langgraph",
+        "label": "LangGraph"
+      },
+      {
+        "id": "skill_latex",
+        "label": "LaTeX",
+        "aliases": [
+          "LaTeX",
+          "latex"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_lightgbm",
+        "label": "LightGBM",
+        "aliases": [
+          "LightGBM"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Linux系统"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_linux",
+        "label": "Linux"
+      },
+      {
+        "id": "skill_llama_factory",
+        "label": "LlamaFactory",
+        "aliases": [
+          "LlamaFactory"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Large Language Model",
+          "LLM"
+        ],
+        "category": "data_ai",
+        "id": "skill_llm",
+        "label": "大语言模型"
+      },
+      {
+        "id": "skill_logistic_regression",
+        "label": "逻辑回归",
+        "aliases": [
+          "Logistic Regression",
+          "逻辑回归"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_lora",
+        "label": "LoRA",
+        "aliases": [
+          "LoRA",
+          "LORA"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_lstm",
+        "label": "LSTM",
+        "aliases": [
+          "FNN/LSTM",
+          "LSTM"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_lvgl",
+        "label": "LVGL",
+        "aliases": [
+          "LVGL"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "aliases": [
+          "Machine Learning",
+          "ML"
+        ],
+        "category": "data_ai",
+        "id": "skill_machine_learning",
+        "label": "机器学习"
+      },
+      {
+        "id": "skill_matlab",
+        "label": "MATLAB",
+        "aliases": [
+          "MATLAB",
+          "Matlab"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_matplotlib",
+        "label": "Matplotlib",
+        "aliases": [
+          "Matplotlib"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_maven",
+        "label": "Maven",
+        "aliases": [
+          "Maven"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_mcp",
+        "label": "MCP",
+        "aliases": [
+          "MCP",
+          "Model Context Protocol"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "MCU",
+          "单片机"
+        ],
+        "category": "hardware_automation",
+        "id": "skill_mcu",
+        "label": "微控制器"
+      },
+      {
+        "id": "skill_micrometer",
+        "label": "Micrometer",
+        "aliases": [
+          "Micrometer"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_midjourney",
+        "label": "Midjourney",
+        "aliases": [
+          "Midjourney"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_milvus",
+        "label": "Milvus",
+        "aliases": [
+          "Milvus"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "ML Flow"
+        ],
+        "category": "data_ai",
+        "id": "skill_mlflow",
+        "label": "MLflow"
+      },
+      {
+        "aliases": [
+          "Model Serving",
+          "模型服务化"
+        ],
+        "category": "data_ai",
+        "id": "skill_model_deployment",
+        "label": "模型部署"
+      },
+      {
+        "id": "skill_mongodb",
+        "label": "MongoDB",
+        "aliases": [
+          "MongoDB"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "MQTT协议"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_mqtt",
+        "label": "MQTT"
+      },
+      {
+        "aliases": [
+          "MySQL数据库"
+        ],
+        "category": "digital_tools",
+        "id": "skill_mysql",
+        "label": "MySQL"
+      },
+      {
+        "id": "skill_n8n",
+        "label": "n8n",
+        "aliases": [
+          "n8n",
+          "n8nWorkflow"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_nacos",
+        "label": "Nacos",
+        "aliases": [
+          "Nacos"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_neo4j",
+        "label": "Neo4j",
+        "aliases": [
+          "Neo4j"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_ner",
+        "label": "命名实体识别",
+        "aliases": [
+          "NER",
+          "命名实体识别"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Network Security"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_network_security",
+        "label": "网络安全"
+      },
+      {
+        "id": "skill_nginx",
+        "label": "Nginx",
+        "aliases": [
+          "Nginx"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_nlp",
+        "label": "自然语言处理",
+        "aliases": [
+          "NLP",
+          "自然语言处理"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_numpy",
+        "label": "NumPy",
+        "aliases": [
+          "NumPy"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_ollama",
+        "label": "Ollama",
+        "aliases": [
+          "Ollama"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "开放神经网络交换"
+        ],
+        "category": "data_ai",
+        "id": "skill_onnx",
+        "label": "ONNX"
+      },
+      {
+        "id": "skill_onnx_runtime",
+        "label": "ONNX Runtime",
+        "aliases": [
+          "ONNX Runtime"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_opc_ua",
+        "label": "OPC UA",
+        "aliases": [
+          "OPC UA"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_openai_api",
+        "label": "OpenAI API",
+        "aliases": [
+          "OpenAI API",
+          "OpenAI兼容协议",
+          "OpenAI兼容API",
+          "OpenAI-compatible API"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Open CV"
+        ],
+        "category": "data_ai",
+        "id": "skill_opencv",
+        "label": "OpenCV"
+      },
+      {
+        "aliases": [
+          "Open Telemetry",
+          "OTel"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_opentelemetry",
+        "label": "OpenTelemetry"
+      },
+      {
+        "aliases": [
+          "OWASP Top 10"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_owasp",
+        "label": "OWASP"
+      },
+      {
+        "id": "skill_pandas",
+        "label": "Pandas",
+        "aliases": [
+          "Pandas"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_pcb",
+        "label": "PCB",
+        "aliases": [
+          "PCB",
+          "PCBA"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_photoshop",
+        "label": "Photoshop",
+        "aliases": [
+          "Adobe Photoshop",
+          "Photoshop",
+          "PS"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "PHP语言"
+        ],
+        "category": "software_development",
+        "id": "skill_php",
+        "label": "PHP"
+      },
+      {
+        "id": "skill_pid",
+        "label": "PID",
+        "aliases": [
+          "PID",
+          "PID控制"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_plc",
+        "label": "PLC",
+        "aliases": [
+          "PLC",
+          "Siemens PLC"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "aliases": [
+          "Postgres",
+          "PostgreSQL数据库"
+        ],
+        "category": "digital_tools",
+        "id": "skill_postgresql",
+        "label": "PostgreSQL"
+      },
+      {
+        "id": "skill_postman",
+        "label": "Postman",
+        "aliases": [
+          "Postman"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_power_bi",
+        "label": "Power BI",
+        "aliases": [
+          "Power BI",
+          "PowerBI"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_premiere_pro",
+        "label": "Premiere Pro",
+        "aliases": [
+          "Adobe PR",
+          "PR",
+          "Premiere Pro"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "Requirements Analysis",
+          "产品需求分析",
+          "PRD",
+          "PRD撰写",
+          "PRD文档",
+          "需求文档撰写"
+        ],
+        "category": "business_finance",
+        "id": "skill_product_requirements",
+        "label": "需求分析"
+      },
+      {
+        "aliases": [
+          "Product Roadmap"
+        ],
+        "category": "management_leadership",
+        "id": "skill_product_roadmap",
+        "label": "产品路线图"
+      },
+      {
+        "aliases": [
+          "Prometheus监控"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_prometheus",
+        "label": "Prometheus"
+      },
+      {
+        "aliases": [
+          "Prompt Engineering",
+          "Prompt工程",
+          "Prompt设计",
+          "提示工程"
+        ],
+        "category": "data_ai",
+        "id": "skill_prompt_engineering",
+        "label": "提示词工程"
+      },
+      {
+        "id": "skill_pytest",
+        "label": "Pytest",
+        "aliases": [
+          "Pytest",
+          "pytest"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "aliases": [
+          "Python语言"
+        ],
+        "category": "software_development",
+        "id": "skill_python",
+        "label": "Python"
+      },
+      {
+        "aliases": [
+          "Torch框架"
+        ],
+        "category": "data_ai",
+        "id": "skill_pytorch",
+        "label": "PyTorch"
+      },
+      {
+        "id": "skill_qdrant",
+        "label": "Qdrant",
+        "aliases": [
+          "Qdrant"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_r_language",
+        "label": "R语言",
+        "aliases": [
+          "R Language",
+          "R",
+          "R语言"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_rabbitmq",
+        "label": "RabbitMQ",
+        "aliases": [
+          "RabbitMQ"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "aliases": [
+          "RAG",
+          "Retrieval Augmented Generation"
+        ],
+        "category": "data_ai",
+        "id": "skill_rag",
+        "label": "检索增强生成"
+      },
+      {
+        "id": "skill_ragflow",
+        "label": "RAGFlow",
+        "aliases": [
+          "RAGFlow"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_random_forest",
+        "label": "随机森林",
+        "aliases": [
+          "Random Forest",
+          "随机森林"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_rbac",
+        "label": "RBAC",
+        "aliases": [
+          "RBAC"
+        ],
+        "category": "cybersecurity_privacy"
+      },
+      {
+        "aliases": [
+          "React.js",
+          "ReactJS"
+        ],
+        "category": "software_development",
+        "id": "skill_react",
+        "label": "React"
+      },
+      {
+        "id": "skill_react_router",
+        "label": "React Router",
+        "aliases": [
+          "React Router"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_reactor",
+        "label": "Reactor",
+        "aliases": [
+          "Reactor"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Redis缓存"
+        ],
+        "category": "digital_tools",
+        "id": "skill_redis",
+        "label": "Redis"
+      },
+      {
+        "id": "skill_redisson",
+        "label": "Redisson",
+        "aliases": [
+          "Redisson"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_requests",
+        "label": "Requests",
+        "aliases": [
+          "Requests"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_rerank",
+        "label": "重排序",
+        "aliases": [
+          "Rerank",
+          "Reranker",
+          "重排序"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "RESTful API",
+          "REST接口"
+        ],
+        "category": "software_development",
+        "id": "skill_rest_api",
+        "label": "REST API"
+      },
+      {
+        "id": "skill_rocketmq",
+        "label": "RocketMQ",
+        "aliases": [
+          "RocketMQ"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_rrf",
+        "label": "RRF",
+        "aliases": [
+          "Reciprocal Rank Fusion",
+          "RRF"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "RTOS"
+        ],
+        "category": "hardware_automation",
+        "id": "skill_rtos",
+        "label": "实时操作系统"
+      },
+      {
+        "id": "skill_sap",
+        "label": "SAP",
+        "aliases": [
+          "SAP"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_scikit_learn",
+        "label": "scikit-learn",
+        "aliases": [
+          "scikit learn",
+          "scikit-learn",
+          "sickitlearn",
+          "sklearn"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_seaborn",
+        "label": "Seaborn",
+        "aliases": [
+          "Seaborn"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_selenium",
+        "label": "Selenium",
+        "aliases": [
+          "Selenium"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_sft",
+        "label": "SFT",
+        "aliases": [
+          "SFT",
+          "Supervised Fine-Tuning"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_shap",
+        "label": "SHAP",
+        "aliases": [
+          "SHAP",
+          "Shapley解释"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_shardingsphere",
+        "label": "ShardingSphere",
+        "aliases": [
+          "ShardingSphere"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "安全信息与事件管理"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_siem",
+        "label": "SIEM"
+      },
+      {
+        "id": "skill_simulink",
+        "label": "Simulink",
+        "aliases": [
+          "Simulink",
+          "MATLAB/Simulink"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "服务等级目标"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_slo",
+        "label": "SLO"
+      },
+      {
+        "id": "skill_snowflake",
+        "label": "Snowflake",
+        "aliases": [
+          "Snowflake"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "SOAP Web Service"
+        ],
+        "category": "software_development",
+        "id": "skill_soap",
+        "label": "SOAP"
+      },
+      {
+        "id": "skill_spacy",
+        "label": "spaCy",
+        "aliases": [
+          "spaCy"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Apache Spark"
+        ],
+        "category": "data_ai",
+        "id": "skill_spark",
+        "label": "Spark"
+      },
+      {
+        "id": "skill_spark_sql",
+        "label": "Spark SQL",
+        "aliases": [
+          "Spark SQL"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_spring_ai",
+        "label": "Spring AI",
+        "aliases": [
+          "Spring AI"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Spring Boot框架",
+          "SpringBoot",
+          "Springboot"
+        ],
+        "category": "software_development",
+        "id": "skill_spring_boot",
+        "label": "Spring Boot"
+      },
+      {
+        "id": "skill_spring_cloud_alibaba",
+        "label": "Spring Cloud Alibaba",
+        "aliases": [
+          "Spring Cloud Alibaba"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_spring_cloud_gateway",
+        "label": "Spring Cloud Gateway",
+        "aliases": [
+          "Spring Cloud Gateway"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_spss",
+        "label": "SPSS",
+        "aliases": [
+          "SPSS",
+          "spss"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "结构化查询语言"
+        ],
+        "category": "data_ai",
+        "id": "skill_sql",
+        "label": "SQL"
+      },
+      {
+        "id": "skill_sqlalchemy",
+        "label": "SQLAlchemy",
+        "aliases": [
+          "SQLAIchemy",
+          "SQLAlchemy"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_sse",
+        "label": "SSE",
+        "aliases": [
+          "Server-Sent Events",
+          "SSE"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_starlette",
+        "label": "Starlette",
+        "aliases": [
+          "Starlette"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_stata",
+        "label": "Stata",
+        "aliases": [
+          "Stata",
+          "stata"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_stm32",
+        "label": "STM32",
+        "aliases": [
+          "STM32",
+          "STM32F103",
+          "STM32G474"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_streamlit",
+        "label": "Streamlit",
+        "aliases": [
+          "Streamlit"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Apache Struts"
+        ],
+        "category": "software_development",
+        "id": "skill_struts",
+        "label": "Struts"
+      },
+      {
+        "id": "skill_svm",
+        "label": "SVM",
+        "aliases": [
+          "SVM",
+          "支持向量机"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_tableau",
+        "label": "Tableau",
+        "aliases": [
+          "Tableau",
+          "tableau"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_tensorflow",
+        "label": "TensorFlow",
+        "aliases": [
+          "TensorFlow",
+          "TensorFlow.js"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "Tensor RT"
+        ],
+        "category": "data_ai",
+        "id": "skill_tensorrt",
+        "label": "TensorRT"
+      },
+      {
+        "aliases": [
+          "IaC",
+          "基础设施即代码"
+        ],
+        "category": "infrastructure_network",
+        "id": "skill_terraform",
+        "label": "Terraform"
+      },
+      {
+        "id": "skill_testing_library",
+        "label": "Testing Library",
+        "aliases": [
+          "Testing Library",
+          "TestingLibrary"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_threejs",
+        "label": "Three.js",
+        "aliases": [
+          "Three.js",
+          "ThreeJS"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_time_series",
+        "label": "时间序列分析",
+        "aliases": [
+          "Time Series",
+          "时间序列"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_transformer",
+        "label": "Transformer",
+        "aliases": [
+          "Transformer",
+          "Transformers"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_triton_inference_server",
+        "label": "Triton Inference Server",
+        "aliases": [
+          "Triton Inference Server"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "aliases": [
+          "TS",
+          "Type Script"
+        ],
+        "category": "software_development",
+        "id": "skill_typescript",
+        "label": "TypeScript"
+      },
+      {
+        "aliases": [
+          "Unit Testing"
+        ],
+        "category": "quality_safety",
+        "id": "skill_unit_testing",
+        "label": "单元测试"
+      },
+      {
+        "aliases": [
+          "Vector Database",
+          "向量检索库"
+        ],
+        "category": "data_ai",
+        "id": "skill_vector_database",
+        "label": "向量数据库"
+      },
+      {
+        "id": "skill_verilog",
+        "label": "Verilog",
+        "aliases": [
+          "Verilog",
+          "VerilogHDL"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "aliases": [
+          "Vite构建工具"
+        ],
+        "category": "digital_tools",
+        "id": "skill_vite",
+        "label": "Vite"
+      },
+      {
+        "id": "skill_vitest",
+        "label": "Vitest",
+        "aliases": [
+          "Vitest"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_vue",
+        "label": "Vue",
+        "aliases": [
+          "Vue",
+          "Vue3"
+        ],
+        "category": "software_development"
+      },
+      {
+        "aliases": [
+          "Vulnerability Assessment",
+          "渗透测试"
+        ],
+        "category": "cybersecurity_privacy",
+        "id": "skill_vulnerability_testing",
+        "label": "漏洞测试"
+      },
+      {
+        "id": "skill_websocket",
+        "label": "WebSocket",
+        "aliases": [
+          "Web Socket",
+          "WebSocket"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_wifi",
+        "label": "Wi-Fi",
+        "aliases": [
+          "Wi-Fi",
+          "WiFi"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_wms",
+        "label": "WMS",
+        "aliases": [
+          "WMS",
+          "仓储管理系统"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_xgboost",
+        "label": "XGBoost",
+        "aliases": [
+          "XGBoost"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_xmind",
+        "label": "XMind",
+        "aliases": [
+          "XMind",
+          "xmind"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "aliases": [
+          "可扩展标记语言"
+        ],
+        "category": "software_development",
+        "id": "skill_xml",
+        "label": "XML"
+      },
+      {
+        "id": "skill_xxl_job",
+        "label": "XXL-Job",
+        "aliases": [
+          "XXL-Job"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_yolo",
+        "label": "YOLO",
+        "aliases": [
+          "YOLO",
+          "YOLOv5",
+          "YOLOv8",
+          "YOLOv8x",
+          "YOLOv11",
+          "YOLOv5-lite"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_zigbee",
+        "label": "ZigBee",
+        "aliases": [
+          "ZigBee"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_zookeeper",
+        "label": "Zookeeper",
+        "aliases": [
+          "Zookeeper"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_zustand",
+        "label": "Zustand",
+        "aliases": [
+          "Zustand"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_numerical_algorithms",
+        "label": "数值算法",
+        "aliases": [
+          "Numerical Algorithms",
+          "数值计算算法"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_hadamard_finite_part_integral",
+        "label": "Hadamard有限部分超奇异积分",
+        "aliases": [
+          "Hadamard finite-part hypersingular integral",
+          "Hadamard有限部超奇异积分"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_periodic_cubic_spline",
+        "label": "周期三次样条",
+        "aliases": [
+          "Periodic Cubic Spline",
+          "周期三次样条插值"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_clausen_function",
+        "label": "Clausen函数",
+        "aliases": [
+          "Clausen Function"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_hermite_interpolation",
+        "label": "Hermite插值",
+        "aliases": [
+          "Hermite Interpolation",
+          "埃尔米特插值"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_taylor_expansion",
+        "label": "Taylor展开",
+        "aliases": [
+          "Taylor Expansion",
+          "泰勒展开"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_shapiro_wilk",
+        "label": "Shapiro-Wilk正态性检验",
+        "aliases": [
+          "Shapiro-Wilk Test",
+          "Shapiro Wilk检验",
+          "Shapiro-Wilk检验"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_independent_t_test",
+        "label": "独立样本t检验",
+        "aliases": [
+          "Independent Samples t-test",
+          "Independent t-test",
+          "独立样本T检验"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_paired_t_test",
+        "label": "配对样本t检验",
+        "aliases": [
+          "Paired t-test",
+          "配对样本T检验"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_modernbert",
+        "label": "ModernBERT",
+        "aliases": [
+          "ModernBERT",
+          "modernbert"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_gan",
+        "label": "生成对抗网络",
+        "aliases": [
+          "GAN",
+          "Generative Adversarial Network",
+          "生成对抗网络"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_tsne",
+        "label": "t-SNE",
+        "aliases": [
+          "t-SNE",
+          "tSNE",
+          "t-distributed Stochastic Neighbor Embedding"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_auc_roc",
+        "label": "AUC-ROC",
+        "aliases": [
+          "ROC-AUC",
+          "AUROC",
+          "AUC ROC"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_agent",
+        "label": "AI Agent",
+        "aliases": [
+          "AI Agent",
+          "智能体开发",
+          "Agent开发"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_multi_agent",
+        "label": "Multi-Agent",
+        "aliases": [
+          "Multi-Agent",
+          "Multi Agent",
+          "多智能体",
+          "多Agent协作"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_react_agent",
+        "label": "ReAct智能体推理",
+        "aliases": [
+          "ReAct推理",
+          "ReAct Agent",
+          "Reasoning and Acting",
+          "ReAct智能体"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_plan_and_execute",
+        "label": "Plan-and-Execute",
+        "aliases": [
+          "Plan-and-Execute",
+          "Plan and Execute"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_vllm",
+        "label": "vLLM",
+        "aliases": [
+          "vLLM"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_deepspeed",
+        "label": "DeepSpeed",
+        "aliases": [
+          "DeepSpeed"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_flashattention",
+        "label": "FlashAttention",
+        "aliases": [
+          "FlashAttention",
+          "Flash Attention"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_awq",
+        "label": "AWQ",
+        "aliases": [
+          "AWQ"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_qwen",
+        "label": "Qwen",
+        "aliases": [
+          "Qwen",
+          "通义千问"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_deepseek",
+        "label": "DeepSeek",
+        "aliases": [
+          "DeepSeek"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_gemini",
+        "label": "Gemini",
+        "aliases": [
+          "Gemini"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_chatgpt",
+        "label": "ChatGPT",
+        "aliases": [
+          "ChatGPT"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_faiss",
+        "label": "FAISS",
+        "aliases": [
+          "FAISS",
+          "Faiss"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_flask",
+        "label": "Flask",
+        "aliases": [
+          "Flask"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_sqlite",
+        "label": "SQLite",
+        "aliases": [
+          "SQLite"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_pydantic",
+        "label": "Pydantic",
+        "aliases": [
+          "Pydantic"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_echarts",
+        "label": "ECharts",
+        "aliases": [
+          "ECharts",
+          "Apache ECharts"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_uni_app",
+        "label": "uni-app",
+        "aliases": [
+          "uni-app",
+          "UniApp",
+          "uniapp"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_dubbo",
+        "label": "Dubbo",
+        "aliases": [
+          "Dubbo",
+          "Apache Dubbo"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_caffeine",
+        "label": "Caffeine",
+        "aliases": [
+          "Caffeine Cache",
+          "Caffeine"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_mybatis_plus",
+        "label": "MyBatis-Plus",
+        "aliases": [
+          "MyBatis-Plus",
+          "MybatisPlus",
+          "MyBatis Plus"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_lua",
+        "label": "Lua",
+        "aliases": [
+          "Lua"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_ros",
+        "label": "ROS",
+        "aliases": [
+          "ROS",
+          "Robot Operating System"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_gazebo",
+        "label": "Gazebo",
+        "aliases": [
+          "Gazebo"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_rviz",
+        "label": "RViz",
+        "aliases": [
+          "RViz"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_keil",
+        "label": "Keil",
+        "aliases": [
+          "Keil",
+          "Keil MDK",
+          "KeilMDK",
+          "keiluVision"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_px4",
+        "label": "PX4",
+        "aliases": [
+          "PX4",
+          "PX4 Autopilot"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_eigen",
+        "label": "Eigen",
+        "aliases": [
+          "Eigen"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_sophus",
+        "label": "Sophus",
+        "aliases": [
+          "Sophus"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_mpc",
+        "label": "模型预测控制",
+        "aliases": [
+          "MPC",
+          "Model Predictive Control",
+          "模型预测控制"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_qt",
+        "label": "Qt",
+        "aliases": [
+          "Qt"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_stm32cubemx",
+        "label": "STM32CubeMX",
+        "aliases": [
+          "STM32CubeMX",
+          "STM32 CubeMX"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_solidworks",
+        "label": "SolidWorks",
+        "aliases": [
+          "SolidWorks"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_onenet",
+        "label": "OneNet",
+        "aliases": [
+          "OneNet",
+          "OneNET"
+        ],
+        "category": "hardware_automation"
+      },
+      {
+        "id": "skill_arima",
+        "label": "ARIMA",
+        "aliases": [
+          "ARIMA",
+          "ARIMAX"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_prophet",
+        "label": "Prophet",
+        "aliases": [
+          "Prophet",
+          "Facebook Prophet"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_pca",
+        "label": "PCA",
+        "aliases": [
+          "PCA",
+          "Principal Component Analysis",
+          "主成分分析"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_swin_transformer",
+        "label": "Swin Transformer",
+        "aliases": [
+          "Swin Transformer",
+          "Swin-Unet",
+          "Swin UNet"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_vif",
+        "label": "VIF",
+        "aliases": [
+          "VIF",
+          "Variance Inflation Factor",
+          "方差膨胀因子"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_doe",
+        "label": "DOE实验设计",
+        "aliases": [
+          "DOE",
+          "Design of Experiments",
+          "DOE实验设计"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_microsoft_office",
+        "label": "Microsoft Office",
+        "aliases": [
+          "Microsoft Office",
+          "Word",
+          "Office办公软件",
+          "Office"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_visio",
+        "label": "Visio",
+        "aliases": [
+          "Microsoft Visio",
+          "Visio"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_lucidchart",
+        "label": "Lucidchart",
+        "aliases": [
+          "Lucidchart"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_javascript",
+        "label": "JavaScript",
+        "aliases": [
+          "JavaScript",
+          "JS"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_webpack",
+        "label": "Webpack",
+        "aliases": [
+          "Webpack"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_gulp",
+        "label": "Gulp",
+        "aliases": [
+          "Gulp"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_bootstrap",
+        "label": "Bootstrap",
+        "aliases": [
+          "Bootstrap"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_mybatis",
+        "label": "MyBatis",
+        "aliases": [
+          "MyBatis"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_jvm",
+        "label": "JVM",
+        "aliases": [
+          "JVM",
+          "Java Virtual Machine"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_juc",
+        "label": "JUC并发编程",
+        "aliases": [
+          "JUC",
+          "Java Util Concurrent",
+          "JUC并发编程"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_mvcc",
+        "label": "MVCC",
+        "aliases": [
+          "MVCC",
+          "Multi-Version Concurrency Control"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_optuna",
+        "label": "Optuna",
+        "aliases": [
+          "Optuna"
+        ],
+        "category": "data_ai"
+      },
+      {
+        "id": "skill_ruff",
+        "label": "Ruff",
+        "aliases": [
+          "Ruff"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_mypy",
+        "label": "Mypy",
+        "aliases": [
+          "Mypy",
+          "mypy"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_google_test",
+        "label": "GoogleTest",
+        "aliases": [
+          "GoogleTest",
+          "Google Test",
+          "gtest"
+        ],
+        "category": "quality_safety"
+      },
+      {
+        "id": "skill_cmake",
+        "label": "CMake",
+        "aliases": [
+          "CMake"
+        ],
+        "category": "software_development"
+      },
+      {
+        "id": "skill_ubuntu",
+        "label": "Ubuntu",
+        "aliases": [
+          "Ubuntu"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_wsl",
+        "label": "WSL",
+        "aliases": [
+          "WSL",
+          "Windows Subsystem for Linux"
+        ],
+        "category": "infrastructure_network"
+      },
+      {
+        "id": "skill_claude",
+        "label": "Claude",
+        "aliases": [
+          "Claude",
+          "Anthropic Claude"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_capcut",
+        "label": "剪映",
+        "aliases": [
+          "剪映",
+          "CapCut"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_powerpoint",
+        "label": "PowerPoint",
+        "aliases": [
+          "PowerPoint",
+          "Microsoft PowerPoint",
+          "PPT制作",
+          "PPT设计",
+          "PPT制作"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_mockitt",
+        "label": "墨刀",
+        "aliases": [
+          "墨刀",
+          "Mockitt"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_sora",
+        "label": "Sora",
+        "aliases": [
+          "Sora"
+        ],
+        "category": "digital_tools"
+      },
+      {
+        "id": "skill_seedance",
+        "label": "Seedance",
+        "aliases": [
+          "Seedance",
+          "Seedance2.0"
+        ],
+        "category": "digital_tools"
+      }
+    ]
+  }
+}

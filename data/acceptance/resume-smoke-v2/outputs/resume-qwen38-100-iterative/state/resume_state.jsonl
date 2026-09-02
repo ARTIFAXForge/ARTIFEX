@@ -1,0 +1,73 @@
+{"case_id": "resume_001", "elapsed_seconds": 141.241, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_002", "elapsed_seconds": 143.207, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_004", "elapsed_seconds": 135.157, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_003", "elapsed_seconds": 137.78, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_005", "elapsed_seconds": 623.447, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_006", "elapsed_seconds": 917.18, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_008", "elapsed_seconds": 909.89, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_007", "elapsed_seconds": 915.637, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_009", "elapsed_seconds": 913.953, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_012", "elapsed_seconds": 908.855, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_010", "elapsed_seconds": 925.135, "error": "LLM 简历抽取超时：完整调用超过 916 秒", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_011", "elapsed_seconds": 920.098, "error": "LLM 简历抽取超时：完整调用超过 916 秒", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_013", "elapsed_seconds": 326.728, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_016", "elapsed_seconds": 17.216, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_015", "elapsed_seconds": 33.071, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_017", "elapsed_seconds": 25.935, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_019", "elapsed_seconds": 15.014, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_018", "elapsed_seconds": 26.446, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_020", "elapsed_seconds": 18.877, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_021", "elapsed_seconds": 21.105, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_022", "elapsed_seconds": 22.703, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_023", "elapsed_seconds": 24.246, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_024", "elapsed_seconds": 20.308, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_025", "elapsed_seconds": 18.12, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_026", "elapsed_seconds": 15.161, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_027", "elapsed_seconds": 15.901, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_028", "elapsed_seconds": 15.903, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_029", "elapsed_seconds": 16.468, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_030", "elapsed_seconds": 15.317, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_031", "elapsed_seconds": 15.43, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_032", "elapsed_seconds": 16.305, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_033", "elapsed_seconds": 22.016, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_034", "elapsed_seconds": 22.688, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_035", "elapsed_seconds": 21.027, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_036", "elapsed_seconds": 18.581, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_037", "elapsed_seconds": 18.4, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_038", "elapsed_seconds": 20.224, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_039", "elapsed_seconds": 21.006, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_040", "elapsed_seconds": 22.84, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_041", "elapsed_seconds": 23.522, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_042", "elapsed_seconds": 20.77, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_043", "elapsed_seconds": 19.944, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_044", "elapsed_seconds": 18.014, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_045", "elapsed_seconds": 17.974, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_046", "elapsed_seconds": 19.34, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_047", "elapsed_seconds": 19.789, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_048", "elapsed_seconds": 24.954, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_049", "elapsed_seconds": 24.547, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_050", "elapsed_seconds": 28.695, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_051", "elapsed_seconds": 23.44, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_052", "elapsed_seconds": 21.064, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_053", "elapsed_seconds": 22.123, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_054", "elapsed_seconds": 22.242, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_055", "elapsed_seconds": 23.067, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_056", "elapsed_seconds": 18.227, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_057", "elapsed_seconds": 30.191, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_058", "elapsed_seconds": 28.37, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_014", "elapsed_seconds": 338.616, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_059", "elapsed_seconds": 35.519, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_060", "elapsed_seconds": 31.779, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_061", "elapsed_seconds": 46.186, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_062", "elapsed_seconds": 50.628, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_063", "elapsed_seconds": 63.231, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_064", "elapsed_seconds": 54.847, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_065", "elapsed_seconds": 41.956, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_066", "elapsed_seconds": 35.945, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_067", "elapsed_seconds": 18.198, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_068", "elapsed_seconds": 19.786, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_069", "elapsed_seconds": 17.763, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_070", "elapsed_seconds": 18.377, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_071", "elapsed_seconds": 19.431, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_072", "elapsed_seconds": 18.135, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
+{"case_id": "resume_073", "elapsed_seconds": 20.95, "error": "LLM 简历抽取失败：APIConnectionError: Connection error.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}
