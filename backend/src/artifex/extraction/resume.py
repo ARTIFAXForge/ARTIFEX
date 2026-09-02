@@ -284,6 +284,7 @@ class ResumeExtractor:
         *,
         hallucination_guard: bool = True,
         normalization_catalog: Mapping[str, list[Mapping[str, Any]]] | None = None,
+        as_of_date: date | None = None,
     ) -> ResumeExtractionOutcome:
         candidate_map = {
             candidate.candidate_skill_id: candidate for candidate in skill_candidates
@@ -365,6 +366,7 @@ class ResumeExtractor:
                 for segment in cleaning_result.segments
             },
             pipeline_version=self.pipeline_version,
+            as_of_date=as_of_date,
         )
         result = result.model_copy(
             update={
@@ -394,12 +396,14 @@ def _fuse_extraction(
     section_by_segment_id: dict[str, ResumeSection],
     *,
     pipeline_version: str = "v1_legacy",
+    as_of_date: date | None = None,
 ) -> ResumeExtractionResult:
     months_calculator = (
         calculate_eligible_experience_months
         if pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION
         else calculate_experience_months
     )
+    as_of = as_of_date or date.today()
     source_work_experiences = list(output.work_experiences)
     if not source_work_experiences:
         source_work_experiences = [
@@ -431,7 +435,7 @@ def _fuse_extraction(
             # repair pass; explicit date-bearing work blocks remain eligible.
             item["experience_type"] = "internship"
         eligible_work_experiences.append(item)
-    total_months = months_calculator(eligible_work_experiences)
+    total_months = months_calculator(eligible_work_experiences, today=as_of)
     skills: list[ResumeExtractedSkill] = []
     for decision in output.skill_decisions:
         candidate = candidates[decision.candidate_skill_id]
@@ -447,6 +451,7 @@ def _fuse_extraction(
         rule_months = months_calculator(
             output.work_experiences,
             evidence_segment_ids=set(decision.evidence_segment_ids),
+            today=as_of,
         )
         experience_months = rule_months or decision.experience_months
         skills.append(
@@ -476,6 +481,7 @@ def _fuse_extraction(
         rule_months = months_calculator(
             output.work_experiences,
             evidence_segment_ids=set(discovered.evidence_segment_ids),
+            today=as_of,
         )
         skills.append(
             ResumeExtractedSkill(
@@ -529,7 +535,13 @@ def calculate_experience_months(
             experience.get("start_date") or experience.get("start"), current
         )
         end = _parse_month(experience.get("end_date") or experience.get("end"), current)
-        if start is None or end is None or end < start:
+        if start is None:
+            continue
+        if end is None:
+            # Models frequently leave end_date null for an ongoing role that the
+            # resume states as "至今"; an explicit start with no end is current.
+            end = current.replace(day=1)
+        if end < start:
             continue
         intervals.append(
             (start.year * 12 + start.month - 1, end.year * 12 + end.month - 1)

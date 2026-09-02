@@ -41,7 +41,11 @@ def calculate_eligible_experience_months(experiences: Iterable[Mapping[str, Any]
         if classify_experience_block(item) not in {"employment","internship"}: continue
         if evidence_segment_ids is not None and not set(item.get("evidence_segment_ids") or []).intersection(evidence_segment_ids): continue
         start=_parse_month(item.get("start_date") or item.get("start"),current); end=_parse_month(item.get("end_date") or item.get("end"),current)
-        if start is not None and end is not None and end>=start: intervals.append((start,end))
+        if start is None: continue
+        if end is None:
+            # 与 v1 口径一致：显式开始日期缺失结束时间视为"至今"，避免在途实习被计为 0 年。
+            end=current.year*12+current.month-1
+        if end>=start: intervals.append((start,end))
     merged=[]
     for start,end in sorted(intervals):
         if not merged or start>merged[-1][1]+1: merged.append([start,end])

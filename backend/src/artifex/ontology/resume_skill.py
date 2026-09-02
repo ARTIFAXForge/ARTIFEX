@@ -257,7 +257,11 @@ def _contains_term(text: str, term: str) -> bool:
     parts = [re.escape(part) for part in _WHITESPACE.split(normalized_term) if part]
     if not parts:
         return False
-    pattern = r"(?<![\w])" + r"\s*".join(parts) + r"(?![\w])"
+    # Chinese resumes glue acronyms and Chinese aliases directly to CJK text
+    # ("熟悉RAG的检索", "精通检索增强生成技术").  CJK characters are ``\w`` in
+    # Python ``re``, so a ``\w`` boundary would reject those mentions.  Only
+    # ASCII alphanumerics indicate a longer technical token (GitLab vs Git).
+    pattern = r"(?<![A-Za-z0-9_])" + r"\s*".join(parts) + r"(?![A-Za-z0-9_])"
     return re.search(pattern, normalized_text) is not None
 
 

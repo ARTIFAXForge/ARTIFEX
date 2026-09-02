@@ -38,15 +38,17 @@ original title/name, and do not merge unrelated items. Use a catalog concept_id
 only when the item's own title, description, or evidence directly supports it;
 otherwise preserve the original name and omit the ID.
 
-Education: populate explicitly stated degrees/programs and institutions. For
-acceptance resumes, a university undergraduate program (本科/大学本科 or a
-current university program with no higher degree stated) is degree_bachelor;
-an explicitly stated master's program is degree_master. Do not omit an
-education entry merely because OCR is noisy or the degree label is on a nearby
-line. When an education block is explicitly present, do not omit it merely
-because the OCR is noisy. Work years must be supported by
-explicit start and end dates; overlapping eligible employment/internship
-intervals are merged and project or student-activity intervals are excluded.
+Education: populate explicitly stated degrees/programs and institutions. Record
+a degree concept only when the resume explicitly states a degree word (本科/学士
+is degree_bachelor; 硕士/研究生 is degree_master; 博士 is degree_doctor). A
+current in-progress university program with no explicit degree word must NOT
+produce a degree concept: keep the education entry with school, program, and
+dates, but omit the degree field. Do not omit an education entry merely because
+OCR is noisy or the degree label is on a nearby line. Work years must be
+supported by explicit start and end dates; an explicit start with a missing or
+null end date is an ongoing role ("至今"). Overlapping eligible
+employment/internship intervals are merged and project or student-activity
+intervals are excluded.
 
 Evidence: every entity must cite the segment that states its fact. IDs must be
 real, and an episode's claims must use only that episode's evidence. Never use a

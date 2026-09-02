@@ -16,7 +16,7 @@ import argparse
 import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -46,6 +46,31 @@ RAW_DIR_NAME = "raw"
 PHASES = ("jd", "resume", "matching")
 _MATCH_LEVEL_BY_COUNT = {0: "poor", 1: "fair", 2: "good", 3: "excellent", 4: "excellent"}
 _MATCH_SCORE_BY_COUNT = {0: 0.2, 1: 0.4, 2: 0.6, 3: 0.8, 4: 1.0}
+# Code-level recall aliases for recurring corpus surface forms that the frozen
+# taxonomy alias list omits.  Applied after taxonomy load so taxonomy.json and
+# its sha256 stay untouched; the LLM still judges every recalled candidate.
+_RECALL_EXTRA_SKILL_ALIASES: dict[str, tuple[str, ...]] = {
+    "skill_powerpoint": ("PPT",),
+    "skill_qwen": ("Qwen2", "Qwen2.5", "Qwen3"),
+}
+
+
+def _apply_extra_skill_aliases(taxonomy_payload: dict[str, Any]) -> None:
+    concepts = taxonomy_payload.get("concepts")
+    if not isinstance(concepts, Mapping):
+        return
+    skills = concepts.get("skill")
+    if not isinstance(skills, list):
+        return
+    for entry in skills:
+        if not isinstance(entry, Mapping):
+            continue
+        extra = _RECALL_EXTRA_SKILL_ALIASES.get(str(entry.get("id") or ""))
+        if extra:
+            entry["aliases"] = [
+                *(entry.get("aliases") or []),
+                *(alias for alias in extra if alias not in (entry.get("aliases") or [])),
+            ]
 
 
 def _normalize(value: str) -> str:
@@ -706,6 +731,7 @@ async def _run_resume_phase(
     retry_failed: bool,
     segment_id_mode: str,
     pipeline_version: str,
+    as_of_date: date | None = None,
 ) -> None:
     runtime = create_llm_runtime(profile)
     extractor = ResumeExtractor(runtime, profile, pipeline_version=pipeline_version)
@@ -726,10 +752,21 @@ async def _run_resume_phase(
                             prepared.cleaning,
                             candidates,
                             normalization_catalog=normalization_catalog,
+                            as_of_date=as_of_date,
                         )
                         break
                     except Exception as error:
-                        if "APIConnectionError" not in str(error) or attempt == 3:
+                        message = str(error)
+                        transient = any(
+                            token in message
+                            for token in (
+                                "APIConnectionError",
+                                "APITimeoutError",
+                                "APIStatusError",
+                                "超时",
+                            )
+                        )
+                        if not transient or attempt == 3:
                             raise
                         await asyncio.sleep(2 * (attempt + 1))
                 if outcome is None:
@@ -945,6 +982,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     run_dir.mkdir(parents=True, exist_ok=True)
     taxonomy_payload = json.loads((dataset_dir / "taxonomy.json").read_text(encoding="utf-8"))
     manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
+    _apply_extra_skill_aliases(taxonomy_payload)
     projector = TaxonomyProjector(taxonomy_payload)
     catalog = _resume_catalog(taxonomy_payload)
     normalization_catalog = _resume_normalization_catalog(taxonomy_payload)
@@ -968,6 +1006,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         ]
     if limits["matching"] is not None:
         matching_records = matching_records[: limits["matching"]]
+
+    raw_as_of = manifest.get("as_of_date")
+    as_of_date = date.fromisoformat(str(raw_as_of)) if raw_as_of else None
 
     settings = Settings()
     base_profile = settings.llm_profile(args.profile_scenario)
@@ -1000,6 +1041,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "dataset_version": manifest.get("dataset_version"),
         "taxonomy_sha256": _file_sha256(dataset_dir / "taxonomy.json"),
         "human_review_used": False,
+        "as_of_date": str(raw_as_of) if raw_as_of else None,
         "resume_input_mode": "public_dataset_text_baseline",
         "resume_pipeline_version": args.resume_pipeline_version,
         "resume_segment_id_mode": args.resume_segment_id_mode,
@@ -1045,6 +1087,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 retry_failed=args.retry_failed,
                 segment_id_mode=args.resume_segment_id_mode,
                 pipeline_version=args.resume_pipeline_version,
+                as_of_date=as_of_date,
             )
         )
     if args.parallel_extraction_phases:

@@ -58,7 +58,10 @@ Skill rules:
    never use an ID from another candidate or from the general segment list.
 3. Mark a skill as negated for explicit lack of experience, planned for future
    learning, and ambiguous for a product/company/industry mention that is not a
-   personal skill. Use used/mastered/familiar only when the text supports it.
+   personal skill. A skill that is explicitly named in a personal-skills section
+   or in an implementation/project technology list is normally used, not
+   ambiguous; reserve ambiguous for a clearly non-personal mention. Use
+   used/mastered/familiar only when the text supports it.
 4. Do not infer equivalent skills merely because one technology is related to
    another (for example, React is not JavaScript and PyTorch is not Python).
 5. discovered_skills must contain only additional personal skills clearly shown
@@ -74,22 +77,29 @@ Experience rules:
 2. Put employment/internship/research items in work_experiences and project items
    in project_experiences, even when you also represent them as episodes.
 3. Preserve the actual title, dates, actions, technologies, responsibilities,
-   outcomes, and evidence. Do not infer dates or quantitative results.
-4. Set technology usage to one of mentioned, learned, used, configured,
+   outcomes, and evidence. Do not infer dates or quantitative results. For an
+   ongoing role the resume usually states "至今": copy that into end_date; when
+   an explicit start exists and the resume clearly marks the role as current,
+   set end_date to "至今" instead of leaving it null.
+4. Education degree fields require an explicit degree word in the text (本科/学士,
+   硕士/研究生, 博士). A current in-progress program without an explicit degree
+   word must keep the education entry but omit the degree field; never infer a
+   degree from the school name, program, or expected graduation date.
+5. Set technology usage to one of mentioned, learned, used, configured,
    implemented_with, integrated, designed, optimized, operated, troubleshot, or
    led, only when supported by text.
-5. Set ownership conservatively to unknown, observer, contributor,
+6. Set ownership conservatively to unknown, observer, contributor,
    independent_contributor, module_owner, system_owner, or technical_lead.
    A title such as team member does not prove ownership or leadership.
-6. For each explicit episode, include all supported evidence and facts. If one
+7. For each explicit episode, include all supported evidence and facts. If one
    optional subfield lacks evidence, keep that subfield unknown/null; do not omit
    an otherwise supported episode merely because a subfield is unavailable.
-7. episode_key values must be unique. A capability_claims item must reference
+8. episode_key values must be unique. A capability_claims item must reference
    one existing episode_key and only IDs in that episode's evidence list. If this
    cannot be guaranteed, return capability_claims as an empty array. When in
    doubt, always return an empty capability_claims array; one invalid claim can
    invalidate the complete structured response.
-8. Keep unsupported fields unknown/null. schema_version must remain 1.0.0 and
+9. Keep unsupported fields unknown/null. schema_version must remain 1.0.0 and
    the output must conform exactly to the supplied schema.
 """.strip()
 
