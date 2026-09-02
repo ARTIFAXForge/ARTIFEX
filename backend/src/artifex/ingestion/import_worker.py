@@ -368,11 +368,15 @@ class ImportWorker:
             async with task_semaphore:
                 self._active_tasks += 1
                 try:
-                    await self._process_item(
+                    completed = await self._process_item(
                         task_id=task_id,
                         item=item,
                         fields=field_catalog,
                     )
+                    if completed:
+                        # Refresh after each terminal item, while the rest of the
+                        # batch may still be waiting for LLM capacity.
+                        await self._refresh_task(task_id)
                 finally:
                     self._active_tasks -= 1
 
@@ -390,7 +394,7 @@ class ImportWorker:
         task_id: str,
         item: ImportWorkItem,
         fields: tuple[FieldCatalogEntry, ...],
-    ) -> None:
+    ) -> bool:
         task_started_at = perf_counter()
         job_id = _stable_id("job", item.source_id, item.external_id)
         claimed_item: ClaimedImportWorkItem | None = None
@@ -418,7 +422,7 @@ class ImportWorker:
                         self._worker_id,
                         self._claim_failures,
                     )
-                return
+                return False
             if reused:
                 logger.info(
                     "Import item reused an idempotent extraction: task_id={}, "
@@ -433,7 +437,7 @@ class ImportWorker:
                     _elapsed_ms(task_started_at),
                     self._pool_status(),
                 )
-                return
+                return True
 
             if claimed_item.attempt_count > 1:
                 self._task_retries += 1
@@ -555,14 +559,12 @@ class ImportWorker:
                     )
                 except Exception as storage_error:
                     recovery_attempted = True
-                    await self._recover_processing_failure(
+                    return await self._recover_processing_failure(
                         task_id=task_id,
                         item=claimed_item,
                         error=storage_error,
                     )
                 else:
-                    if saved:
-                        await self._refresh_task(task_id)
                     self._log_item_completion(
                         task_id=task_id,
                         job_id=job_id,
@@ -576,6 +578,7 @@ class ImportWorker:
                         db_save_ms=db_save_ms,
                         task_started_at=task_started_at,
                     )
+                    return saved
             else:
                 llm_ms = _elapsed_ms(llm_started_at)
                 try:
@@ -591,14 +594,12 @@ class ImportWorker:
                     )
                 except Exception as storage_error:
                     recovery_attempted = True
-                    await self._recover_processing_failure(
+                    return await self._recover_processing_failure(
                         task_id=task_id,
                         item=claimed_item,
                         error=storage_error,
                     )
                 else:
-                    if saved:
-                        await self._refresh_task(task_id)
                     self._log_item_completion(
                         task_id=task_id,
                         job_id=job_id,
@@ -616,6 +617,7 @@ class ImportWorker:
                         db_save_ms=db_save_ms,
                         task_started_at=task_started_at,
                     )
+                    return saved
             finally:
                 await _cancel_tasks(item_lease_heartbeat, lease_guard)
         except asyncio.CancelledError as error:
@@ -630,7 +632,7 @@ class ImportWorker:
                     if claimed_item is not None
                     else "unknown",
                 )
-                return
+                return False
             if claimed_item is not None:
                 await self._shield_cleanup(
                     self._release_item_claim(claimed_item, job_id=job_id)
@@ -648,7 +650,7 @@ class ImportWorker:
             )
             if claimed_item is None or recovery_attempted:
                 raise
-            await self._recover_processing_failure(
+            return await self._recover_processing_failure(
                 task_id=task_id,
                 item=claimed_item,
                 error=error,
@@ -792,8 +794,6 @@ class ImportWorker:
                     reused = True
             await session.commit()
 
-        if reused:
-            await self._refresh_task(task_id)
         return (
             claimed,
             cached_extraction,
@@ -1402,7 +1402,7 @@ class ImportWorker:
         task_id: str,
         item: ClaimedImportWorkItem,
         error: Exception,
-    ) -> None:
+    ) -> bool:
         error_message = (f"岗位抽取处理异常：{type(error).__name__}: {error}")[
             :_MAX_ERROR_MESSAGE_LENGTH
         ]
@@ -1425,7 +1425,7 @@ class ImportWorker:
             )
             await session.commit()
         if recovered:
-            await self._refresh_task(task_id)
+            return True
         else:
             self._lease_expirations += 1
             logger.warning(
@@ -1436,6 +1436,7 @@ class ImportWorker:
                 item.worker_id,
                 item.attempt_count,
             )
+            return False
 
     async def _refresh_task(self, task_id: str) -> None:
         became_terminal = False

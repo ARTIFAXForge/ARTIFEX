@@ -2087,6 +2087,76 @@ def test_import_worker_processes_items_with_bounded_parallelism(
     assert process_mock.await_count == 3
 
 
+def test_import_worker_refreshes_progress_before_batch_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        worker,
+        _import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    worker._concurrency = 2
+    work_items = [
+        replace(
+            item,
+            item_id=item_id,
+            raw_posting_id=f"raw_job_{item_id:03d}",
+            external_id=f"job-{item_id}",
+            cleaned_posting_id=f"cleaned_job_{item_id:03d}",
+        )
+        for item_id in (1, 2)
+    ]
+    worker._import_repository_factory(
+        _session_factory
+    ).list_processable_items.return_value = work_items
+
+    second_item_started = asyncio.Event()
+    release_second_item = asyncio.Event()
+    first_refresh_done = asyncio.Event()
+    refresh_count = 0
+
+    async def process_item(
+        *,
+        task_id: str,
+        item: ImportWorkItem,
+        fields: tuple[FieldCatalogEntry, ...],
+    ) -> bool:
+        assert task_id == "task_import_001"
+        assert fields[0].code == "artificial_intelligence"
+        if item.item_id == 2:
+            second_item_started.set()
+            await release_second_item.wait()
+        return True
+
+    async def refresh_task(task_id: str) -> None:
+        nonlocal refresh_count
+        assert task_id == "task_import_001"
+        refresh_count += 1
+        if refresh_count == 1:
+            first_refresh_done.set()
+
+    monkeypatch.setattr(worker, "_process_item", process_item)
+    monkeypatch.setattr(worker, "_refresh_task", refresh_task)
+
+    async def run_scenario() -> None:
+        run_task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(second_item_started.wait(), timeout=1)
+        await asyncio.wait_for(first_refresh_done.wait(), timeout=1)
+        assert refresh_count == 1
+        assert not run_task.done()
+        release_second_item.set()
+        assert await run_task is True
+
+    asyncio.run(run_scenario())
+
+    # One refresh per completed item plus the final safety refresh.
+    assert refresh_count == 3
+
+
 def test_import_worker_cancellation_releases_item_and_task_leases() -> None:
     (
         worker,
