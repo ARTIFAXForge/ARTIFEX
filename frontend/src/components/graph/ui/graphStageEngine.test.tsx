@@ -24,6 +24,7 @@ let frames: FrameRequestCallback[] = []
 let engines: GraphStageEngine[] = []
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   frames = []
   engines = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -35,13 +36,15 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const engine of engines) engine.dispose()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 /** 跑一轮已排期的帧；step 会自续帧，所以每轮只放行一次。 */
-function flushFrame(): void {
+function flushFrame(timestamp = 0): void {
   const pending = frames
   frames = []
-  for (const callback of pending) callback(0)
+  for (const callback of pending) callback(timestamp)
 }
 
 function makeInput(nodeCount: number): StageInput {
@@ -90,6 +93,45 @@ function setup(nodeCount: number) {
 }
 
 describe('力导向的推进时机', () => {
+  it('布局以 60Hz 调度，更早的交互帧只重绘、不重复推进模拟', () => {
+    const { engine, step } = setup(10)
+    engine.warm(0.9)
+    flushFrame(0)
+    expect(step).toHaveBeenCalledTimes(1)
+
+    engine.requestDraw()
+    flushFrame(8)
+    expect(step).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(17)
+    expect(frames).toHaveLength(1)
+    flushFrame(17)
+    expect(step).toHaveBeenCalledTimes(2)
+
+    engine.requestDraw()
+    flushFrame(25)
+    expect(step).toHaveBeenCalledTimes(2)
+
+    vi.advanceTimersByTime(17)
+    expect(frames).toHaveLength(1)
+    flushFrame(34)
+    expect(step).toHaveBeenCalledTimes(3)
+  })
+
+  it('暂停会取消已排期的模拟，不再持续请求绘制', () => {
+    const { engine, step } = setup(10)
+    engine.warm(0.9)
+    flushFrame(0)
+    expect(vi.getTimerCount()).toBe(1)
+
+    engine.setSimulationEnabled(false)
+    flushFrame(17)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(100)
+    expect(frames).toHaveLength(0)
+    expect(step).toHaveBeenCalledTimes(1)
+  })
+
   it('S 档常驻：环境预热会推进力导向', () => {
     const { engine, step } = setup(10)
     engine.warm(0.9)

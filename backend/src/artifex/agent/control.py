@@ -72,6 +72,10 @@ class AgentSessionCursorError(ValueError):
     """The opaque Session page cursor was not produced by this service."""
 
 
+class AgentSessionStateConflictError(RuntimeError):
+    """The requested pin/archive transition is unsafe for this Session."""
+
+
 class AgentRunNotFoundError(LookupError):
     pass
 
@@ -354,6 +358,8 @@ class AgentSessionResult:
     title: str | None
     created_at: datetime
     updated_at: datetime
+    pinned_at: datetime | None = None
+    archived_at: datetime | None = None
     configuration: AgentConfiguration | None = None
 
 
@@ -422,6 +428,8 @@ class AgentSessionSummaryResult:
     latest_run: AgentRunSummaryResult | None
     created_at: datetime
     updated_at: datetime
+    pinned_at: datetime | None
+    archived_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -543,6 +551,8 @@ class RunControlService:
             owner_actor_type=command.actor_type,
             owner_actor_id=command.actor_id,
             title=command.title,
+            pinned_at=None,
+            archived_at=None,
             message_sequence=0,
             created_at=now,
             updated_at=now,
@@ -657,6 +667,7 @@ class RunControlService:
         actor_id: str,
         cursor: str | None,
         limit: int,
+        archived: bool = False,
     ) -> AgentSessionPageResult:
         """Page the caller's own Sessions newest-first, with Run counters.
 
@@ -670,8 +681,10 @@ class RunControlService:
             workspace_id=workspace_id,
             actor_type=actor_type,
             actor_id=actor_id,
-            before_updated_at=keyset[0] if keyset else None,
-            before_session_id=keyset[1] if keyset else None,
+            include_archived=archived,
+            before_pinned=keyset[0] if keyset else None,
+            before_updated_at=keyset[1] if keyset else None,
+            before_session_id=keyset[2] if keyset else None,
             limit=limit + 1,
         )
         has_more = len(sessions) > limit
@@ -705,6 +718,8 @@ class RunControlService:
                     ),
                     created_at=session.created_at,
                     updated_at=session.updated_at,
+                    pinned_at=session.pinned_at,
+                    archived_at=session.archived_at,
                 )
             )
 
@@ -712,12 +727,86 @@ class RunControlService:
         return AgentSessionPageResult(
             items=tuple(items),
             next_cursor=(
-                _encode_session_cursor(last.updated_at, last.session_id)
+                _encode_session_cursor(
+                    last.updated_at,
+                    last.session_id,
+                    pinned=last.pinned_at is not None,
+                )
                 if last is not None and has_more
                 else None
             ),
             has_more=has_more,
         )
+
+    async def set_session_pinned(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        session_id: str,
+        pinned: bool,
+    ) -> AgentSessionResult:
+        session = await self._repository.get_session_for_owner(
+            workspace_id=workspace_id,
+            session_id=session_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            for_update=True,
+        )
+        if session is None:
+            raise AgentSessionNotFoundError(session_id)
+        if pinned and session.archived_at is not None:
+            raise AgentSessionStateConflictError("已归档的 Agent 会话不能置顶")
+
+        already_pinned = session.pinned_at is not None
+        activity_at = session.updated_at
+        if already_pinned != pinned:
+            session.pinned_at = datetime.now(UTC) if pinned else None
+            # Pinning is sidebar metadata, not conversation activity.
+            session.updated_at = activity_at
+            await self._repository.flush()
+        return _session_result(session, updated_at=activity_at)
+
+    async def set_session_archived(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        session_id: str,
+        archived: bool,
+    ) -> AgentSessionResult:
+        session = await self._repository.get_session_for_owner(
+            workspace_id=workspace_id,
+            session_id=session_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            for_update=True,
+        )
+        if session is None:
+            raise AgentSessionNotFoundError(session_id)
+
+        already_archived = session.archived_at is not None
+        activity_at = session.updated_at
+        if already_archived == archived:
+            return _session_result(session, updated_at=activity_at)
+        if archived:
+            active_run = await self._repository.get_nonterminal_run_for_session(
+                workspace_id=workspace_id,
+                session_id=session_id,
+                terminal_statuses=_TERMINAL_RUN_STATUS_VALUES,
+            )
+            if active_run is not None:
+                raise AgentSessionStateConflictError("运行中的 Agent 会话不能归档")
+
+        session.archived_at = datetime.now(UTC) if archived else None
+        if archived:
+            session.pinned_at = None
+        # Archiving changes discoverability only; retain the activity timestamp.
+        session.updated_at = activity_at
+        await self._repository.flush()
+        return _session_result(session, updated_at=activity_at)
 
     async def list_runs(
         self,
@@ -787,6 +876,10 @@ class RunControlService:
         )
         if agent_session is None:
             raise AgentSessionNotFoundError(command.session_id)
+        if agent_session.archived_at is not None:
+            raise AgentRunConflictError(
+                "已归档的 Agent 会话不能创建新 Run；请先恢复会话"
+            )
 
         # The owner-row lock serializes creates within one Session. Recheck the
         # key after acquiring it so two concurrent first attempts cannot both
@@ -1808,30 +1901,41 @@ def _session_result(
         title=session.title,
         created_at=session.created_at,
         updated_at=updated_at,
+        pinned_at=session.pinned_at,
+        archived_at=session.archived_at,
         configuration=configuration,
     )
 
 
-def _encode_session_cursor(updated_at: datetime, session_id: str) -> str:
+def _encode_session_cursor(
+    updated_at: datetime,
+    session_id: str,
+    *,
+    pinned: bool = False,
+) -> str:
     """Opaque keyset cursor. Clients must echo it, never parse or build it."""
 
-    raw = f"{updated_at.isoformat()}|{session_id}".encode()
+    raw = f"v2|{int(pinned)}|{updated_at.isoformat()}|{session_id}".encode()
     return urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def _decode_session_cursor(cursor: str | None) -> tuple[datetime, str] | None:
+def _decode_session_cursor(
+    cursor: str | None,
+) -> tuple[bool, datetime, str] | None:
     if cursor is None:
         return None
     padded = cursor + "=" * (-len(cursor) % 4)
     try:
         raw = urlsafe_b64decode(padded.encode("ascii")).decode()
-        timestamp, _, session_id = raw.partition("|")
+        version, pin_value, timestamp, session_id = raw.split("|", 3)
+        if version != "v2" or pin_value not in {"0", "1"}:
+            raise ValueError("unknown Agent Session cursor version")
         parsed = datetime.fromisoformat(timestamp)
     except (ValueError, UnicodeDecodeError, BinasciiError) as error:
         raise AgentSessionCursorError("Agent 会话游标无法解析") from error
     if not session_id or parsed.tzinfo is None:
         raise AgentSessionCursorError("Agent 会话游标缺少会话标识或时区")
-    return parsed, session_id
+    return pin_value == "1", parsed, session_id
 
 
 def _build_run_summary(run: AgentRun) -> AgentRunSummaryResult:
@@ -2203,6 +2307,7 @@ __all__ = [
     "AgentRuntimeComponentStatus",
     "AgentRunsUnavailableError",
     "AgentSessionNotFoundError",
+    "AgentSessionStateConflictError",
     "AgentSessionConfigurationRevisionConflictError",
     "AgentSessionConfigurationResult",
     "AgentSessionResult",

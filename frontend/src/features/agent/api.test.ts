@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
+  archiveAgentSession,
   buildRunArtifactsPath,
+  buildSessionLifecyclePath,
   buildSessionRunsPath,
+  buildSessionsPath,
   getAgentObservationSummary,
   getAgentRolloutState,
   listAgentRunArtifacts,
   listAgentSessionRuns,
+  pinAgentSession,
 } from './api.ts'
 
 const originalFetch = globalThis.fetch
@@ -49,6 +53,40 @@ describe('complete Agent API surface', () => {
       buildRunArtifactsPath('run 2', { limit: 200 }),
       '/agent/runs/run%202/artifacts?limit=200',
     )
+    assert.equal(buildSessionsPath(), '/agent/sessions?limit=30')
+    assert.equal(
+      buildSessionsPath({ archived: true, limit: 20 }),
+      '/agent/sessions?limit=20&archived=true',
+    )
+    assert.equal(
+      buildSessionLifecyclePath('sess/1', 'archive'),
+      '/agent/sessions/sess%2F1/archive',
+    )
+  })
+
+  it('sends Session pin and archive transitions as bodyless POST requests', async () => {
+    const requests: Array<{ url: string; method: string | undefined }> = []
+    globalThis.fetch = (async (input, init) => {
+      requests.push({ url: String(input), method: init?.method })
+      return responseEnvelope({
+        session_id: 'sess_1',
+        workspace_id: 'ws_1',
+        created_by_actor_id: 'usr_1',
+        title: '对话',
+        created_at: '2026-09-02T00:00:00Z',
+        updated_at: '2026-09-02T00:00:00Z',
+        pinned_at: null,
+        archived_at: null,
+      })
+    }) as typeof fetch
+
+    await pinAgentSession('sess_1')
+    await archiveAgentSession('sess_1')
+
+    assert.deepEqual(requests, [
+      { url: '/api/v1/agent/sessions/sess_1/pin', method: 'POST' },
+      { url: '/api/v1/agent/sessions/sess_1/archive', method: 'POST' },
+    ])
   })
 
   it('wraps the Session Run history and forwards its AbortSignal', async () => {

@@ -7,7 +7,16 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { readFileSync } from 'node:fs'
 
 import { AgentWorkbenchPage } from './AgentWorkbenchPage'
@@ -19,6 +28,7 @@ import type {
   AgentSessionConfigurationInput,
 } from '../agent/types'
 import {
+  archiveAgentSession,
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
@@ -34,9 +44,12 @@ import {
   listAgentSessionMessages,
   listAgentSessions,
   markAgentNotificationRead,
+  pinAgentSession,
   submitAgentAnswers,
   updateAgentSessionConfiguration,
   updateAgentWorkbenchPreferences,
+  unarchiveAgentSession,
+  unpinAgentSession,
 } from '../agent/api'
 
 vi.mock('../agent/api', async () => {
@@ -44,6 +57,7 @@ vi.mock('../agent/api', async () => {
   return {
     ...actual,
     createAgentSession: vi.fn(),
+    archiveAgentSession: vi.fn(),
     createAgentRun: vi.fn(),
     decideAgentAction: vi.fn(),
     getAgentAction: vi.fn(),
@@ -63,8 +77,48 @@ vi.mock('../agent/api', async () => {
     resumeAgentRun: vi.fn(),
     cancelAgentRun: vi.fn(),
     markAgentNotificationRead: vi.fn(),
+    pinAgentSession: vi.fn(),
+    unarchiveAgentSession: vi.fn(),
+    unpinAgentSession: vi.fn(),
     updateAgentSessionConfiguration: vi.fn(),
     updateAgentWorkbenchPreferences: vi.fn(),
+  }
+})
+
+const showModalDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'showModal',
+)
+const closeDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'close',
+)
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute('open')
+    },
+  })
+})
+
+afterAll(() => {
+  if (showModalDescriptor) {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModalDescriptor)
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  }
+  if (closeDescriptor) {
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', closeDescriptor)
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
   }
 })
 
@@ -426,6 +480,30 @@ beforeEach(() => {
       },
     ],
   })
+  mockedFn(pinAgentSession).mockResolvedValue({
+    ...newSession,
+    session_id: 'sess_1',
+    pinned_at: '2026-09-02T00:00:00Z',
+    archived_at: null,
+  })
+  mockedFn(unpinAgentSession).mockResolvedValue({
+    ...newSession,
+    session_id: 'sess_1',
+    pinned_at: null,
+    archived_at: null,
+  })
+  mockedFn(archiveAgentSession).mockResolvedValue({
+    ...newSession,
+    session_id: 'sess_1',
+    pinned_at: null,
+    archived_at: '2026-09-02T00:00:00Z',
+  })
+  mockedFn(unarchiveAgentSession).mockResolvedValue({
+    ...newSession,
+    session_id: 'sess_1',
+    pinned_at: null,
+    archived_at: null,
+  })
   mockedFn(getAgentNotificationDeliveryCapabilities).mockResolvedValue({
     web_push_enabled: false,
     web_push_public_key: null,
@@ -521,6 +599,52 @@ describe('对话列表', () => {
       screen.getByRole('button', { name: '新建对话', hidden: true }),
     ).toBeDisabled()
     expect(screen.getByLabelText('指令输入')).toBeDisabled()
+  })
+
+  it('在会话行旁边置顶聊天，并立即更新按钮状态', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const pin = await screen.findByRole('button', { name: '置顶聊天' })
+    await user.click(pin)
+
+    expect(pinAgentSession).toHaveBeenCalledWith('sess_1')
+    expect(await screen.findByRole('button', { name: '取消置顶' })).toBeInTheDocument()
+  })
+
+  it('可切换到已归档聊天列表', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: '查看已归档对话' }))
+
+    await waitFor(() => expect(listAgentSessions).toHaveBeenCalledWith(
+      expect.objectContaining({ archived: true, limit: 30 }),
+    ))
+    expect(screen.getByRole('button', { name: '返回最近对话' })).toBeInTheDocument()
+  })
+
+  it('归档已结束的聊天后从当前列表移除', async () => {
+    const user = userEvent.setup()
+    mockedFn(listAgentSessions).mockResolvedValue({
+      items: [{
+        ...sessionSummary,
+        active_run_count: 0,
+        latest_run: { ...runSummary, status: 'completed' },
+        pinned_at: null,
+        archived_at: null,
+      }],
+      next_cursor: null,
+      has_more: false,
+    })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: '归档聊天' }))
+
+    expect(archiveAgentSession).toHaveBeenCalledWith('sess_1')
+    await waitFor(() => expect(
+      screen.queryByRole('button', { name: /发现新兴岗位 · AI 方向/ }),
+    ).not.toBeInTheDocument())
   })
 })
 
@@ -683,7 +807,7 @@ describe('工作区入口', () => {
     })
   })
 
-  it('侧栏添加入口先创建独立 Organization', async () => {
+  it('切换弹窗在当前 Organization 下创建工作区，侧栏不再放重复入口', async () => {
     const user = userEvent.setup()
     renderPage({
       workspaceName: '岗位研究',
@@ -692,17 +816,19 @@ describe('工作区入口', () => {
       onWorkspacesChanged: vi.fn(async () => {}),
     })
 
-    const addWorkspace = await screen.findByRole('button', {
-      name: '添加工作区',
-    })
-    expect(addWorkspace).toBeEnabled()
-    await user.click(addWorkspace)
+    await screen.findByText('今天，想从哪个岗位开始探索？')
+    expect(screen.queryByRole('button', { name: '添加工作区' })).toBeNull()
 
-    expect(screen.getByRole('heading', { name: '创建 Organization' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: '创建组织' }),
-    ).toBeInTheDocument()
-    expect(screen.queryByLabelText(/首个工作区名称/)).toBeNull()
+    await user.click(
+      screen.getByRole('button', { name: '切换工作区，当前：岗位研究' }),
+    )
+    await user.click(screen.getByRole('button', { name: '创建新工作区' }))
+
+    expect(screen.getByRole('heading', { name: '新建工作区' })).toBeInTheDocument()
+    expect(screen.getByLabelText('工作区名称')).toBeInTheDocument()
+    expect(screen.getByText(/在「人才研究院」中创建独立工作区/)).toBeInTheDocument()
+    expect(screen.queryByText('创建 Organization')).toBeNull()
+    expect(screen.queryByRole('button', { name: '创建组织' })).toBeNull()
   })
 })
 

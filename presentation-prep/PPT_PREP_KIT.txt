@@ -1,0 +1,181 @@
+ARTIFEX 演示 PPT 准备包
+更新时间：2026-09-01（Asia/Shanghai）
+
+一、推荐结论
+
+这套演示不建议整套套用常见的“蓝紫渐变 AI 模板”。ARTIFEX 已有明确的暖中性产品视觉、证据图谱色和真实界面，最合适的是一套定制的“竞赛路演 + 产品发布会”混合风格：
+
+- 叙事骨架：Sequoia 的 purpose/problem/solution/why now/market/competition/vision，加上 YC 的“一页只讲一个观点”。
+- 领域参考：Apriora（AI 招聘）、Artisan AI（Agent/数字员工）、Seek AI（知识工作流与技术验证）。
+- 舞台节奏：Gamma Demo Day 的短时路演结构。
+- 视觉语言：ARTIFEX 暖白底、深墨色标题、蓝色证据高光、金色岗位节点、青色技能节点；以真实界面大图和少量大数字为主。
+- 不照搬：不使用满屏霓虹、三维机器人、密集卡片、过多架构图或“功能清单式”页面。
+
+二、演示的通信任务
+
+按 XH-202621“多源异构数据驱动岗位和能力图谱构建与动态演化分析研究”揭榜挂帅赛题准备。发榜单位为科大讯飞股份有限公司；提交物明确包含 PPT 和 10 分钟以内的图谱演示视频。
+
+到演示结束时，评审专家应确认 ARTIFEX 已完成赛题要求的全流程闭环，并在完整性、技术创新、用户体验和实用价值四项评分维度上都有可复核证据：系统把岗位研究从零散、主观、不可追溯的文本处理，变成有来源、有版本、有幻觉防控、能动态演化且可实际操作的岗位能力决策闭环。
+
+评分基线已经确认：作品完整性 30 分、技术创新性 25 分、用户体验 15 分、实用价值 30 分。PPT 不以商业融资叙事为主，而以“要求—实现—证据—结果—边界”的技术答辩叙事为主。
+
+三、建议的 10 分钟主叙事（12 页主 deck + 附录）
+
+01 封面：ARTIFEX——让每一次岗位决策都有证据
+02 矛盾：岗位变化越来越快，但组织仍在用孤立 JD 和主观关键词做决策
+03 现状代价：来源不一、口径漂移、技能粒度混乱、结论无法复核
+04 核心答案：从“文本堆”到“证据链”的岗位能力工作台
+05 闭环总览：多源 JD → 证据化解析 → 岗位版本 → 能力图谱 → 简历匹配 → Agent 协作
+06 关键创新一：每个岗位与技能结论都能回到来源、版本和 Evidence
+07 关键创新二：新岗位发现与既有岗位演化是受约束的生成，不是自由编造
+08 科学性门禁：跨源交叉验证、冲突保留、Evidence 校验和 fail-closed 如何防控“能力幻觉”
+09 人岗闭环：PDF/DOCX 简历解析 → 技能证据 → 多维匹配 → 差距 → 改进与学习路径
+10 现场演示：新岗位生成发布 → 既有岗位 Before/After → 证据 → 匹配 → 图谱 → 归档/恢复
+11 量化验收：120 JD、100 简历、100 匹配、两个图谱案例和覆盖率；只展示正式锁定运行结果
+12 收束：ARTIFEX 把岗位知识做成可追溯、可演化、可验证、可迁移的组织资产
+
+附录建议：100 分评分映射、技术架构、数据清洗与交叉验证、幻觉防控、评测口径、数据模型、Agent 安全边界、失败样例、系统部署、团队与分工、参考来源。
+
+四、模板与案例短名单
+
+A 级——直接影响最终 deck
+
+1. Sequoia《Writing a Business Plan》
+   用途：叙事骨架；尤其是 company purpose、problem、solution、why now、competition、vision。
+   链接：https://sequoiacap.com/article/writing-a-business-plan
+
+2. Y Combinator《A Guide to Demo Day Presentations》
+   用途：舞台表达纪律；故事先于页面、一页一个观点、少字大图、持续排练。
+   链接：https://www.ycombinator.com/blog/guide-to-demo-day-pitches/
+
+3. Apriora Seed Deck（AI 招聘）
+   用途：最接近 ARTIFEX 的领域参照；学习一句话价值主张、招聘问题的高冲击标题、早期证据的呈现。
+   链接：https://www.heymojo.com/pitch-decks/library/apriora
+
+4. Artisan AI Seed Deck（Agent/数字员工）
+   用途：学习如何把 Agent 从“聊天工具”讲成“能执行工作的系统”，以及如何呈现竞争差异和规模化愿景。
+   链接：https://www.heymojo.com/pitch-decks/library/artisan-ai
+
+5. Seek AI Pre-Seed Deck（知识工作流）
+   用途：学习“业务瓶颈 → 技术突破 → 产品交付 → ROI 证据”的连续叙事。
+   链接：https://www.heymojo.com/pitch-decks/library/seek-ai
+
+B 级——用于选版式，不直接复制内容
+
+6. Gamma Demo Day Presentation
+   用途：短时路演的页面节奏与简洁度。
+   链接：https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i
+
+7. Gamma Tech & Engineering Dark Mode
+   用途：只借鉴少量技术验证页、架构附录页；不建议整套套用，因为 ARTIFEX 产品本身是暖中性视觉。
+   链接：https://gamma.app/templates/company-presentation-template-circuit-z0k5pz4d2i28kqd
+
+8. Canva Technology Presentation Templates
+   用途：快速浏览成熟的产品大图页、数字页、对比页、路线图页；可导出 PowerPoint。
+   链接：https://www.canva.com/presentations/templates/technology/
+
+C 级——获奖视觉叙事参考
+
+9. SlideShare World’s Best Presentation Contest 2008 获奖作品（Thirst 等）
+   用途：观察获奖演示如何用大图、大字、极少文本推进故事；不照搬其公益叙事结构。
+   链接：https://guykawasaki.com/winners-of-worl/
+
+10. World’s Best Presentation 2010 冠军 Smoke, a Convenient Truth 的评述
+    用途：学习视觉化论证和“一页一个画面”的节奏。
+    链接：https://www.forbes.com/sites/carminegallo/2010/12/30/the-best-presentation-of-the-year/
+
+11. 2024 中国国际大学生创新大赛路演案例视频（第三方整理）
+    用途：观察中文竞赛现场的语速、转场、主次和答辩氛围。属于第三方内容，只作舞台参考，不作为官方模板或事实来源。
+    链接：https://www.bilibili.com/video/BV1u8LkzoEs7/
+
+五、现有专业工具链
+
+主工具（已可用，无需安装）：
+
+- Presentations skill：负责故事线、版式、PPTX 生成、逐页渲染和视觉 QA。
+- @oai/artifact-tool：生成完全可编辑的 PowerPoint，而不是把页面压成图片。
+- PowerPoint 渲染与检查工具：逐页 PNG 渲染、整套联系表、越界/重叠检查。
+- Web research：查比赛规则、行业事实、模板和可引用案例。
+- ImageGen：只在需要统一风格的封面视觉或抽象概念图时使用；产品界面优先真实截图。
+
+可选插件（当前不是开工前置条件）：
+
+- Canva：适合大规模浏览模板、挑素材和做协作式视觉试验。
+- Gamma：适合快速生成多个叙事/版式草案，不适合作为最终事实源，也不应直接替代 PPTX 精修。
+- Figma：适合多人逐页精修或需要高度定制的视觉系统；本项目当前并非必需。
+
+推荐策略：最终 PPTX 由 Presentations skill 生成和验证；Canva/Gamma 只作为模板库与灵感库。这样既保留可编辑性，也能避免外部工具自动改写项目事实。
+
+六、项目素材清单
+
+品牌资产：
+
+- frontend/public/artifex-agent-mark.png
+- frontend/public/artifex-hammer-mark-transparent.png
+- frontend/public/favicon.svg
+
+现有界面截图：
+
+- docs/ui-migration/current/TaskWorkbenchPage-current-1440x900.png
+- docs/ui-migration/current/TaskWorkbenchPage-current-1280x720.png
+- docs/ui-migration/current/JobsPage-current-1440x900.png
+
+注意：现有 1440×900 截图含“服务不可用/无法解析响应”状态，不应直接用于成稿。正式制作前应通过本地 mock 或真实演示环境重拍无错误、数据完整、鼠标与敏感信息已清理的 16:9 截图。
+
+项目视觉令牌：
+
+- 画布/卡面：#F7F7F7 / #FFFFFF
+- 主标题：#171717
+- 正文：#262626
+- 证据/交互蓝：#2F6FD0
+- 岗位节点金：#C68A35
+- 技能节点青：#2DA6A2
+- 领域节点蓝：#4F83C2
+- 成功绿：#3F7D4E
+
+可引用的项目事实源：
+
+- frontend/README.md：当前产品闭环、页面与 10 分钟演示建议。
+- docs/evaluation/current-implementation-status.md：当前实现边界和对外口径。
+- docs/evaluation/xh-202621-acceptance-test-plan.md：赛题 120/100/100 正式验收方案、判分规则和执行状态。
+- data/gold/competition_acceptance_v1/manifest.json：公开合成评分机制回归包；只证明评分器和结构，不证明模型达到 90%。
+- docs/agent/ARTIFEX_AGENT_COMBINED_200_REPORT_20260830.md：200 条合并集 184/200（92.0%）、held-out 87/100、Runtime 16/16；必须同时披露口径。
+- docs/agent/ARTIFEX_AGENT_FINAL_HOLDOUT_REPORT_20260830.md：最终保留集与分类失败分析。
+- docs/research/resume-matching-algorithm-benchmark.md：人岗匹配算法与难例说明。
+- docs/research/新兴岗位发现真实JD评测报告.md：历史 70 JD 评测，必须标注历史版本和适用边界。
+
+七、事实红线
+
+- 不能写“JD、简历、匹配三项准确率均 ≥90%”；正式 120/100/100 冻结验收尚未执行。
+- 不能把 184/200 的 Agent 领域固定快照成功率写成通用 Agent 能力或官方 SEAGym 排名。
+- 不能把 HTTP 成功、候选分析或 Web 摘要写成已发布岗位；演示必须展示真实版本和证据链。
+- 不能把历史评测、合成评分器自检或单元测试通过数冒充当前业务 Gold。
+- 不使用现有错误态截图作为产品完成度证据。
+
+八、后续开工清单
+
+1. 在冻结输入上执行正式 120 JD、100 简历、100 匹配推理，并锁定预测、哈希、95% 置信区间、分组结果和失败样例。
+2. 生成最终单元测试覆盖率报告，确认整体覆盖率是否达到 60%。
+3. 在演示环境验证 PostgreSQL、Neo4j、Qdrant、Worker、Outbox 与前端页面闭环。
+4. 重拍 6–8 张无错误状态的 16:9 产品截图，并录制 10 分钟以内的完整演示素材。
+5. 按四项评分权重生成 12 页主 deck + 6–10 页答辩附录。
+6. 完成逐页渲染、重叠/溢出检查、讲稿计时、视频时长检查和高概率问答清单。
+
+九、XH-202621 硬性要求
+
+- 岗位范围：瞄准新一代信息技术领域，包括人工智能、大数据、智能系统、物联网等。
+- 新岗位：发现并定义正在萌芽但尚未标准化的新岗位；定义至少包含岗位名称、核心职责、必备技能、加分技能和典型行业应用场景；支持人工优化与动态更新。
+- 既有岗位：识别现有岗位能力变化，给出更新说明和数据源，明确新增、删除和修改项，支持人工优化与动态更新。
+- 全景图谱：展示领域内岗位能力要求，颗粒度到“技能点”，支持技术栈和级别切换。
+- 人岗匹配：解析 PDF/Word 简历，提取技能要素，输出多维匹配、技能差距、改进建议和岗位学习路径。
+- 可验证性：完整测试方案，至少 100 条岗位 JD 和测试用例；JD 解析、简历提取、人岗匹配三项准确率分别 ≥90%。
+- 工程交付：源代码、可执行程序（如有）、部署说明、单元测试用例，覆盖率 ≥60%。
+- 示例数据：1 个新岗位和 1 个既有岗位的能力图谱及数据源输入输出示例。
+- 提交物：设计实现方案文档、PPT、10 分钟以内演示视频、源代码、系统部署说明、测试数据等统一打包。
+
+十、按 100 分组织证据
+
+- 作品完整性 30：主线必须完整展示“多源采集 → 新岗位发现/既有岗位更新 → 动态能力图谱 → 简历解析 → 匹配与差距”；核心功能、部署和岗位覆盖缺失会直接扣分。
+- 技术创新性 25：必须单独证明大模型、知识图谱、RAG、多源异构清洗与交叉验证、幻觉防控不是常规拼装，而是解决时滞、噪声、抄袭/内容复用和无证据生成的可行机制。
+- 用户体验 15：不讲组件数量，直接展示简洁操作、技能点级图谱交互和清晰的技能缺口结果。
+- 实用价值 30：以正式测试方案、三项准确率、真实失败样例、岗位实际需求贴合度、可部署性和跨领域迁移性作为证据。

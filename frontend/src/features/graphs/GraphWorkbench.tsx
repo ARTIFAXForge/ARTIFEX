@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react'
 import { Layers } from 'lucide-react'
 
@@ -11,7 +10,6 @@ import type { WorkspaceRoute } from '../../components/navigation/workspaceLocati
 import { CreateSnapshotDialog } from './CreateSnapshotDialog.tsx'
 import { GraphFreshnessBadge } from './GraphFreshnessBadge.tsx'
 import { GraphsPage } from './GraphsPage'
-import { GraphWorkbenchRail } from './GraphWorkbenchRail'
 import { SnapshotDirectory } from './SnapshotDirectory.tsx'
 import { readRecentSnapshotId } from './graphPreferences.ts'
 import { useGraphPreferences } from './useGraphPreferences.ts'
@@ -148,7 +146,6 @@ export function GraphWorkbench({
   const graphRoute = useGraphRoute(route, onNavigate)
   const {
     preferences,
-    setRailWidth,
     rememberSnapshot,
     forgetSnapshot,
   } = useGraphPreferences(workspaceId)
@@ -205,20 +202,8 @@ export function GraphWorkbench({
   }, [forgetSnapshot, graphRoute])
 
   return (
-    <div
-      className={`graph-workbench is-level-${graphRoute.level}`}
-      style={{
-        '--graphs-rail-width': `${preferences.railWidth}px`,
-      } as CSSProperties}
-    >
+    <div className={`graph-workbench is-level-${graphRoute.level}`}>
       <GraphWorkbenchTopBar graphRoute={graphRoute} />
-
-      <GraphWorkbenchRail
-        graphRoute={graphRoute}
-        recentSnapshots={preferences.recentSnapshots}
-        railWidth={preferences.railWidth}
-        onRailWidthChange={setRailWidth}
-      />
 
       <div className="graph-workbench__stage">
         {graphRoute.level === 'directory' ? (

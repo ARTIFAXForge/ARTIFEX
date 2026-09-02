@@ -98,27 +98,32 @@ export function GraphFilterDock({
 }: GraphFilterDockProps): ReactNode {
   const { text } = useUiLanguage()
   return (
-    <div className="graph-canvas__filter-dock" role="group" aria-label={text('图谱筛选', 'Graph filters')}>
-      <span className="graph-canvas__filter-label">{text('筛选', 'Filters')}</span>
-      {groups.map((group) => (
-        <FilterMenu
-          key={group.key}
-          group={group}
-          open={activeMenu === group.key}
-          onToggle={(trigger) => {
-            onActiveMenuChange(activeMenu === group.key ? null : group.key, trigger)
-          }}
-        />
-      ))}
-      {onReset !== null && (
-        <button
-          type="button"
-          className="graph-canvas__filter-reset"
-          onClick={onReset}
-        >
-          <span aria-hidden="true">↺</span> {text('重置', 'Reset')}
-        </button>
-      )}
-    </div>
+    <details className="graph-canvas__filter-dock">
+      <summary role="button">
+        {text('筛选', 'Filters')}
+        {onReset !== null && <small>{text('已应用', 'Active')}</small>}
+      </summary>
+      <div className="graph-canvas__filter-options" role="group" aria-label={text('图谱筛选', 'Graph filters')}>
+        {groups.map((group) => (
+          <FilterMenu
+            key={group.key}
+            group={group}
+            open={activeMenu === group.key}
+            onToggle={(trigger) => {
+              onActiveMenuChange(activeMenu === group.key ? null : group.key, trigger)
+            }}
+          />
+        ))}
+        {onReset !== null && (
+          <button
+            type="button"
+            className="graph-canvas__filter-reset"
+            onClick={onReset}
+          >
+            <span aria-hidden="true">↺</span> {text('重置', 'Reset')}
+          </button>
+        )}
+      </div>
+    </details>
   )
 }

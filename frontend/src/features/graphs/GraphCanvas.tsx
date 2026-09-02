@@ -10,6 +10,7 @@ import {
   useGraphCanvasEffects,
 } from './useGraphCanvasController'
 import './GraphCanvas.css'
+import './GraphInspector.css'
 
 export type GraphCanvasProps = {
   snapshot: GraphSnapshotExport

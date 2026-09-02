@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   ChevronRight,
   Folder,
-  FolderPlus,
   LayoutGrid,
   PanelLeft,
+  Pin,
   Plus,
   Search,
   Settings,
@@ -50,6 +52,8 @@ export type SidebarProps = {
   workspaceName: string
   sessions: AgentSessionSummary[]
   activeSessionId: string | null
+  showingArchived: boolean
+  mutationSessionId: string | null
   isLoading: boolean
   error: string | null
   hasMore: boolean
@@ -59,9 +63,11 @@ export type SidebarProps = {
   onToggle: () => void
   onNewSession: () => void
   onSelectSession: (session: AgentSessionSummary) => void
+  onToggleArchived: () => void
+  onToggleSessionPin: (session: AgentSessionSummary) => void
+  onToggleSessionArchive: (session: AgentSessionSummary) => void
   onLoadMore: () => void
   onRetry: () => void
-  onManageWorkspaces?: () => void
   onOpenSettings: () => void
   onExit?: () => void
 }
@@ -80,6 +86,8 @@ export function Sidebar({
   workspaceName,
   sessions,
   activeSessionId,
+  showingArchived,
+  mutationSessionId,
   isLoading,
   error,
   hasMore,
@@ -89,9 +97,11 @@ export function Sidebar({
   onToggle,
   onNewSession,
   onSelectSession,
+  onToggleArchived,
+  onToggleSessionPin,
+  onToggleSessionArchive,
   onLoadMore,
   onRetry,
-  onManageWorkspaces,
   onOpenSettings,
   onExit,
 }: SidebarProps) {
@@ -332,6 +342,18 @@ export function Sidebar({
                   <button
                     type="button"
                     className="dsh-workspaces__icon-button"
+                    aria-label={showingArchived ? text('返回最近对话', 'Back to recent chats') : text('查看已归档对话', 'View archived chats')}
+                    aria-pressed={showingArchived}
+                    title={showingArchived ? text('返回最近对话', 'Back to recent chats') : text('已归档对话', 'Archived chats')}
+                    onClick={onToggleArchived}
+                  >
+                    {showingArchived
+                      ? <ArchiveRestore size={16} strokeWidth={1.7} />
+                      : <Archive size={16} strokeWidth={1.7} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-workspaces__icon-button"
                     aria-label={text('视图选项', 'View options')}
                     aria-pressed={sortByTitle}
                     title={sortByTitle ? text('按最近更新排列', 'Sort by recent activity') : text('按标题排列', 'Sort by title')}
@@ -339,17 +361,6 @@ export function Sidebar({
                   >
                     <SlidersHorizontal size={16} strokeWidth={1.7} />
                   </button>
-                  {onManageWorkspaces !== undefined && (
-                    <button
-                      type="button"
-                      className="dsh-workspaces__icon-button"
-                      aria-label={text('添加工作区', 'Add workspace')}
-                      title={text('创建或切换 ARTIFEX 工作区', 'Create or switch ARTIFEX workspace')}
-                      onClick={onManageWorkspaces}
-                    >
-                      <FolderPlus size={16} strokeWidth={1.7} />
-                    </button>
-                  )}
                 </>
               )}
             </div>
@@ -419,13 +430,20 @@ export function Sidebar({
                     key={session.session_id}
                     session={session}
                     selected={session.session_id === activeSessionId}
+                    pending={session.session_id === mutationSessionId}
                     onSelect={onSelectSession}
+                    onTogglePin={onToggleSessionPin}
+                    onToggleArchive={onToggleSessionArchive}
                     language={language}
                   />
                 ))}
 
                 {workspaceExpanded && sessions.length === 0 && (
-                  <div className="dsh-workspaces__empty">{text('暂无会话', 'No chats yet')}</div>
+                  <div className="dsh-workspaces__empty">
+                    {showingArchived
+                      ? text('暂无已归档对话', 'No archived chats')
+                      : text('暂无会话', 'No chats yet')}
+                  </div>
                 )}
                 {workspaceExpanded && sessions.length > 0 && visibleSessions.length === 0 && (
                   <div className="dsh-workspaces__empty">{text('没有匹配的会话', 'No matching chats')}</div>
@@ -488,36 +506,94 @@ export function Sidebar({
 function SessionRow({
   session,
   selected,
+  pending,
   onSelect,
+  onTogglePin,
+  onToggleArchive,
   language,
 }: {
   session: AgentSessionSummary
   selected: boolean
+  pending: boolean
   onSelect: (session: AgentSessionSummary) => void
+  onTogglePin: (session: AgentSessionSummary) => void
+  onToggleArchive: (session: AgentSessionSummary) => void
   language: 'zh-CN' | 'en-US'
 }) {
   const kind = getAgentTaskDotKind(session.latest_run?.status ?? null)
   const title = getAgentSessionTitle(session, language)
+  const english = language === 'en-US'
+  const pinLabel = session.pinned_at
+    ? (english ? 'Unpin chat' : '取消置顶')
+    : (english ? 'Pin chat' : '置顶聊天')
+  const archiveLabel = session.archived_at
+    ? (english ? 'Restore chat' : '恢复聊天')
+    : (english ? 'Archive chat' : '归档聊天')
   return (
-    <button
-      type="button"
-      className={cx('dsh-session-row', selected && 'is-selected')}
-      aria-current={selected ? 'true' : undefined}
-      onClick={() => onSelect(session)}
+    <div
+      className={cx(
+        'dsh-session-row',
+        selected && 'is-selected',
+        session.pinned_at && 'is-pinned',
+        pending && 'is-pending',
+      )}
     >
-      <span className="dsh-session-row__slot">
-        <StateDot state={dotState[kind]} size={kind === 'running' ? 10 : 8} />
+      <button
+        type="button"
+        className="dsh-session-row__select"
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => onSelect(session)}
+      >
+        <span className="dsh-session-row__slot">
+          <StateDot state={dotState[kind]} size={kind === 'running' ? 10 : 8} />
+        </span>
+        <span className="dsh-session-row__title" title={title}>
+          {title}
+        </span>
+        <span className="dsh-session-row__time">
+          {formatClockTime(session.updated_at, language)}
+        </span>
+        <span className="dsh-session-row__meta">
+          {describeSessionMeta(session, new Date(), language)}
+        </span>
+      </button>
+      <span className="dsh-session-row__actions">
+        {!session.archived_at && (
+          <Tooltip label={pinLabel} side="top" delayMs={350} dismissOnClick>
+            <button
+              type="button"
+              className="dsh-session-row__action"
+              aria-label={pinLabel}
+              aria-pressed={Boolean(session.pinned_at)}
+              disabled={pending}
+              onClick={() => onTogglePin(session)}
+            >
+              <Pin
+                size={14}
+                strokeWidth={1.8}
+                fill={session.pinned_at ? 'currentColor' : 'none'}
+              />
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip label={archiveLabel} side="top" delayMs={350} dismissOnClick>
+          <button
+            type="button"
+            className="dsh-session-row__action"
+            aria-label={archiveLabel}
+            disabled={pending || (!session.archived_at && session.active_run_count > 0)}
+            title={!session.archived_at && session.active_run_count > 0
+              ? (english ? 'A running chat cannot be archived' : '运行中的聊天不能归档')
+              : undefined}
+            onClick={() => onToggleArchive(session)}
+          >
+            {session.archived_at
+              ? <ArchiveRestore size={14} strokeWidth={1.8} />
+              : <Archive size={14} strokeWidth={1.8} />}
+          </button>
+        </Tooltip>
       </span>
-      <span className="dsh-session-row__title" title={title}>
-        {title}
-      </span>
-      <span className="dsh-session-row__time">
-        {formatClockTime(session.updated_at, language)}
-      </span>
-      <span className="dsh-session-row__meta">
-        {describeSessionMeta(session, new Date(), language)}
-      </span>
-    </button>
+    </div>
   )
 }
 

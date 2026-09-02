@@ -1491,7 +1491,6 @@
 
 .graphs-immersive-canvas__body .graph-canvas__filter-dock,
 .graphs-immersive-canvas__body .graph-canvas__pivot-bar {
-  position: static;
   max-inline-size: 100%;
   background: transparent;
   backdrop-filter: none;
@@ -1499,7 +1498,14 @@
 }
 
 .graphs-immersive-canvas__body .graph-canvas__filter-dock {
+  position: relative;
+  inset-block-start: auto;
+  inset-inline-end: auto;
   align-self: flex-end;
+}
+
+.graphs-immersive-canvas__body .graph-canvas__pivot-bar {
+  position: static;
 }
 
 .graphs-immersive-canvas__body .graph-canvas__pivot-bar {

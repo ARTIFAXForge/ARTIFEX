@@ -52,7 +52,11 @@ export function buildStageNodes(options: StageNodeOptions): StageNode[] {
     options.width,
     options.height,
   )
-  warmGraphSimulation(seeded, options.edges, options.warmIterations ?? 42)
+  // 原来的固定 42 轮会在 React 的 useMemo 中同步执行：250 节点的本地基线因此
+  // 产生 163ms 长任务。确定性布局已经给出了可读首帧，动态模拟会在首帧之后继续
+  // 松弛；默认不再用同步预热阻塞首次交互。测试或离线计算仍可显式传入迭代数。
+  const warmIterations = options.warmIterations ?? 0
+  warmGraphSimulation(seeded, options.edges, warmIterations)
   const seedById = new Map(seeded.map((node) => [node.id, node]))
   const axisValues = [...options.axisValues]
 

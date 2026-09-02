@@ -29,6 +29,7 @@ from artifex.agent.control import (
     AgentSessionCursorError,
     AgentSessionConfigurationRevisionConflictError,
     AgentSessionNotFoundError,
+    AgentSessionStateConflictError,
     CreateAgentRunCommand,
     CreateAgentSessionCommand,
     RunControlCommand,
@@ -499,6 +500,7 @@ async def list_agent_sessions(
     service: FromDishka[RunControlService],
     cursor: Annotated[str | None, Query(max_length=200)] = None,
     limit: int = Query(default=30, ge=1, le=100),
+    archived: bool = False,
 ) -> Any:
     principal, workspace = _request_identity(request)
     try:
@@ -508,6 +510,7 @@ async def list_agent_sessions(
             actor_id=principal.actor_id,
             cursor=cursor,
             limit=limit,
+            archived=archived,
         )
     except AgentSessionCursorError:
         return _error(
@@ -525,6 +528,175 @@ async def list_agent_sessions(
         has_more=result.has_more,
     )
     return api_success(data.model_dump(mode="json"))
+
+
+def _agent_session_response(result: object) -> dict[str, object]:
+    data = AgentSessionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+async def _set_agent_session_pin_state(
+    *,
+    session_id: str,
+    request: Request,
+    service: RunControlService,
+    pinned: bool,
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.set_session_pinned(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            session_id=session_id,
+            pinned=pinned,
+        )
+    except AgentSessionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_SESSION_NOT_FOUND",
+            "Agent 会话不存在",
+        )
+    except AgentSessionStateConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_SESSION_STATE_CONFLICT",
+            str(error),
+        )
+    return _agent_session_response(result)
+
+
+@router.post(
+    "/sessions/{session_id}/pin",
+    operation_id="pinAgentSession",
+    response_model=AgentSessionResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: not_found_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def pin_agent_session(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    return await _set_agent_session_pin_state(
+        session_id=session_id,
+        request=request,
+        service=service,
+        pinned=True,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/unpin",
+    operation_id="unpinAgentSession",
+    response_model=AgentSessionResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def unpin_agent_session(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    return await _set_agent_session_pin_state(
+        session_id=session_id,
+        request=request,
+        service=service,
+        pinned=False,
+    )
+
+
+async def _set_agent_session_archive_state(
+    *,
+    session_id: str,
+    request: Request,
+    service: RunControlService,
+    archived: bool,
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.set_session_archived(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            session_id=session_id,
+            archived=archived,
+        )
+    except AgentSessionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_SESSION_NOT_FOUND",
+            "Agent 会话不存在",
+        )
+    except AgentSessionStateConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_SESSION_STATE_CONFLICT",
+            str(error),
+        )
+    return _agent_session_response(result)
+
+
+@router.post(
+    "/sessions/{session_id}/archive",
+    operation_id="archiveAgentSession",
+    response_model=AgentSessionResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: not_found_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def archive_agent_session(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    return await _set_agent_session_archive_state(
+        session_id=session_id,
+        request=request,
+        service=service,
+        archived=True,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/unarchive",
+    operation_id="unarchiveAgentSession",
+    response_model=AgentSessionResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def unarchive_agent_session(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    return await _set_agent_session_archive_state(
+        session_id=session_id,
+        request=request,
+        service=service,
+        archived=False,
+    )
 
 
 @router.get(

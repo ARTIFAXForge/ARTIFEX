@@ -173,6 +173,9 @@ export type AgentSession = {
   title: string | null
   created_at: string
   updated_at: string
+  /** Optional while an older API process may still serve a rolling deployment. */
+  pinned_at?: string | null
+  archived_at?: string | null
 }
 
 export type AgentRun = {
@@ -482,6 +485,9 @@ export type AgentSessionSummary = {
   latest_run: AgentRunSummary | null
   created_at: string
   updated_at: string
+  /** Optional while an older API process may still serve a rolling deployment. */
+  pinned_at?: string | null
+  archived_at?: string | null
 }
 
 export type AgentSessionPage = {
@@ -602,6 +608,7 @@ export type AgentRunArtifactList = {
 export type ListAgentSessionsOptions = {
   cursor?: string | null
   limit?: number
+  archived?: boolean
   signal?: AbortSignal
 }
 

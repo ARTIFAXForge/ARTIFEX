@@ -271,6 +271,8 @@ class AgentSessionData(BaseModel):
     title: str | None
     created_at: datetime
     updated_at: datetime
+    pinned_at: datetime | None
+    archived_at: datetime | None
     configuration: AgentConfigurationData | None = None
 
 
@@ -359,6 +361,8 @@ class AgentSessionSummaryData(BaseModel):
     latest_run: AgentRunSummaryData | None
     created_at: datetime
     updated_at: datetime
+    pinned_at: datetime | None
+    archived_at: datetime | None
 
 
 class AgentSessionPageData(BaseModel):

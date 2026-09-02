@@ -11,7 +11,7 @@ O(n)，而 Canvas 的绘制调用数直接跟着边数走。所以不存在一�
 
 | 档位 | 节点数 | 力导向 | 标签 | 边 | 交互帧率（pan/zoom p95） |
 | --- | --- | --- | --- | --- | --- |
-| S | < 300 | 常驻运行 | 全部显示 | 全部显示 | ≥ 55 fps |
+| S | < 300 | 常驻运行 | ≤ 120 全部；其余 top-degree 32 个 | 全部显示 | ≥ 55 fps |
 | M | 300 – 1500 | 预热后冻结 | 仅 top-degree 48 个 | 按权重 LOD 裁剪 | ≥ 55 fps |
 | L | 1500 – 5000 | 预热后冻结 | 仅 top-degree 48 个 | 按权重 LOD 裁剪 | ≥ 30 fps |
 | XL | > 5000 | 不启动 | —— | —— | —— |
@@ -20,7 +20,8 @@ O(n)，而 Canvas 的绘制调用数直接跟着边数走。所以不存在一�
 
 ### 各档的额外行为要求
 
-- **S**：无降级，所见即全量。
+- **模拟调度**：布局模拟以 60Hz 为上限（约 16.7ms 一步），收敛或暂停后停止持续调度；拖拽、缩放重绘仍由 `requestAnimationFrame` 合并。此上限不代表所有规模都能实测稳定 60 fps，也不改变上表中的分档验收预算。
+- **S**：120 个节点以内默认显示全部标签；121–299 个节点最多显示 32 个高关联标签，窄屏再按画布面积收紧；在“显示设置”中可查看全部标签。节点与关系仍保持全量。
 - **M**：力导向预热到收敛即冻结，之后 pan/zoom 不再重算布局。
 - **L**：默认进入渐进披露（progressive disclosure），顶部常驻提示条说明当前是降级视图，
   并给出切换到表格视图的入口。
@@ -56,7 +57,7 @@ O(n)，而 Canvas 的绘制调用数直接跟着边数走。所以不存在一�
 ```json
 {
   "tiers": [
-    { "id": "S",  "maxNodes": 299,   "simulation": "always-on", "labels": "all",        "edges": "all",       "minFpsP95": 55 },
+    { "id": "S",  "maxNodes": 299,   "simulation": "always-on", "labels": "adaptive-32", "edges": "all",       "minFpsP95": 55, "labelBudget": 32 },
     { "id": "M",  "maxNodes": 1499,  "simulation": "freeze",    "labels": "top-degree", "edges": "weight-lod", "minFpsP95": 55, "labelBudget": 48 },
     { "id": "L",  "maxNodes": 5000,  "simulation": "freeze",    "labels": "top-degree", "edges": "weight-lod", "minFpsP95": 30, "labelBudget": 48, "progressiveDisclosure": true, "requiresBanner": true, "requiresTableEntry": true },
     { "id": "XL", "maxNodes": null,  "simulation": "off",       "defaultView": "table", "requiresExplicitOptIn": true, "requiresSlowWarning": true }

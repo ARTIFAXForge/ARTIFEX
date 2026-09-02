@@ -52,25 +52,47 @@ function drawEdges(
   context: CanvasRenderingContext2D,
   edges: readonly EdgeDrawCommand[],
 ): void {
-  let color = ''
-  let lineWidth = -1
-  let alpha = -1
+  const batches: Array<{
+    color: string
+    strokeWidth: number
+    strokeOpacity: number
+    edges: EdgeDrawCommand[]
+  }> = []
   for (const edge of edges) {
-    if (edge.color !== color) {
-      color = edge.color
-      context.strokeStyle = color
+    let batch: (typeof batches)[number] | undefined
+    for (const candidate of batches) {
+      if (
+        candidate.color === edge.color
+        && candidate.strokeWidth === edge.strokeWidth
+        && candidate.strokeOpacity === edge.strokeOpacity
+      ) {
+        batch = candidate
+        break
+      }
     }
-    if (edge.strokeWidth !== lineWidth) {
-      lineWidth = edge.strokeWidth
-      context.lineWidth = lineWidth
+    if (batch === undefined) {
+      batch = {
+        color: edge.color,
+        strokeWidth: edge.strokeWidth,
+        strokeOpacity: edge.strokeOpacity,
+        edges: [],
+      }
+      batches.push(batch)
     }
-    if (edge.strokeOpacity !== alpha) {
-      alpha = edge.strokeOpacity
-      context.globalAlpha = alpha
-    }
+    batch.edges.push(edge)
+  }
+
+  // Canvas 每次 stroke 都会向栅格器提交一次路径。边多时逐条提交会占掉拖动帧
+  // 的大部分时间；同样式边在节点下方没有顺序语义，可以合成一条多子路径。
+  for (const batch of batches) {
+    context.strokeStyle = batch.color
+    context.lineWidth = batch.strokeWidth
+    context.globalAlpha = batch.strokeOpacity
     context.beginPath()
-    context.moveTo(edge.x1, edge.y1)
-    context.lineTo(edge.x2, edge.y2)
+    for (const edge of batch.edges) {
+      context.moveTo(edge.x1, edge.y1)
+      context.lineTo(edge.x2, edge.y2)
+    }
     context.stroke()
   }
   context.globalAlpha = 1

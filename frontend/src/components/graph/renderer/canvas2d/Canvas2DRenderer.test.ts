@@ -119,6 +119,42 @@ test('按 边 → 环 → 节点 → 焦点 → 标签 的顺序发出绘制命�
   if (firstText >= 0) assert.ok(firstFill < firstText, '标签必须最后画')
 })
 
+test('同样式边合并为一次 Canvas stroke 提交', () => {
+  const recorder = createRecorder()
+  const renderer = createCanvas2DRenderer({
+    createContext: () => recorder.context,
+  })
+  renderer.mount(fakeCanvas())
+  renderer.resize(400, 300, 1)
+
+  const base = emptyScene(400, 300, 1, 'transparent')
+  renderer.render({
+    ...base,
+    edges: Array.from({ length: 1_099 }, (_, index) => ({
+      kind: 'edge' as const,
+      id: `edge-${index}`,
+      x1: index,
+      y1: 0,
+      x2: index + 1,
+      y2: 1,
+      color: '#64748b',
+      strokeWidth: 1,
+      strokeOpacity: 0.42,
+    })),
+  })
+
+  assert.equal(
+    recorder.calls.filter((call) => call.op === 'stroke').length,
+    1,
+    '1099 条同样式边应只向 Canvas 提交一次 stroke',
+  )
+  assert.equal(
+    recorder.calls.filter((call) => call.op === 'lineTo').length,
+    1_099,
+    '批处理不能漏掉任何边段',
+  )
+})
+
 test('设备像素比同时作用于位图尺寸与画布变换', () => {
   const recorder = createRecorder()
   const canvas = fakeCanvas()

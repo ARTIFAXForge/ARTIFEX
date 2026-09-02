@@ -33,7 +33,12 @@ export {
 
 export {
   aggregateScaleThreshold,
+  denseSmallLabelBudget,
+  fitLabelBudgetToViewport,
+  fullLabelNodeThreshold,
+  labelViewportAreaPerItem,
   labelBudgetByTier,
+  minimumViewportLabelBudget,
   labelFullScaleThreshold,
   labelHideScaleThreshold,
   resolveLodPlan,

@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Building2, Check, LoaderCircle, Plus, X } from 'lucide-react'
 
-import { CreateOrganizationForm } from '../../auth/CreateOrganizationForm'
-import type { CreatedOrganization } from '../../auth/accountApi'
 import type { WorkspaceAccessItem } from '../../auth/api'
 import { CreateWorkspaceDrawer } from '../../organizations/CreateWorkspaceDrawer'
 import { agentWorkspaceRoleLabel, useAgentWorkbenchLanguage } from '../i18n'
 import './workspaceDialog.css'
 
-export type WorkspaceDialogMode = 'pick' | 'create'
+type WorkspaceDialogMode = 'pick' | 'create'
 
 export type WorkspaceDialogProps = {
-  initialMode: WorkspaceDialogMode
   workspaces: WorkspaceAccessItem[]
   currentWorkspaceId: string | null
   switchingWorkspaceId: string | null
@@ -21,7 +18,6 @@ export type WorkspaceDialogProps = {
 }
 
 export function WorkspaceDialog({
-  initialMode,
   workspaces,
   currentWorkspaceId,
   switchingWorkspaceId,
@@ -31,10 +27,11 @@ export function WorkspaceDialog({
 }: WorkspaceDialogProps) {
   const { language, text } = useAgentWorkbenchLanguage()
   const dialog = useRef<HTMLDivElement | null>(null)
-  const [mode, setMode] = useState<WorkspaceDialogMode>(initialMode)
+  const [mode, setMode] = useState<WorkspaceDialogMode>('pick')
   const [error, setError] = useState<string | null>(null)
-  const [createdOrganization, setCreatedOrganization] = useState<CreatedOrganization | null>(null)
-  const [creatingFirstWorkspace, setCreatingFirstWorkspace] = useState(false)
+  const currentWorkspace = workspaces.find(
+    (workspace) => workspace.workspace_id === currentWorkspaceId,
+  )
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => dialog.current?.focus())
@@ -66,18 +63,11 @@ export function WorkspaceDialog({
     }
   }
 
-  async function handleCreated(
-    organization: CreatedOrganization,
-  ): Promise<void> {
-    setError(null)
-    setCreatedOrganization(organization)
-  }
-
-  if (createdOrganization && creatingFirstWorkspace) {
+  if (mode === 'create' && currentWorkspace !== undefined) {
     return (
       <CreateWorkspaceDrawer
-        organizationId={createdOrganization.organization_id}
-        organizationName={createdOrganization.name}
+        organizationId={currentWorkspace.organization_id}
+        organizationName={currentWorkspace.organization_name}
         onClose={onClose}
         onEnterWorkspace={onSwitchWorkspace}
         onStayCurrent={onWorkspacesChanged}
@@ -104,7 +94,7 @@ export function WorkspaceDialog({
         <header className="dsh-workspace-dialog__header">
           <div>
             <span>{text('ARTIFEX 工作区', 'ARTIFEX workspace')}</span>
-            <h2>{mode === 'pick' ? text('切换工作区', 'Switch workspace') : text('创建 Organization', 'Create organization')}</h2>
+            <h2>{text('切换工作区', 'Switch workspace')}</h2>
           </div>
           <button type="button" aria-label={text('关闭工作区窗口', 'Close workspace window')} onClick={onClose}>
             <X size={17} />
@@ -117,8 +107,7 @@ export function WorkspaceDialog({
           </p>
         )}
 
-        {mode === 'pick' ? (
-          <div className="dsh-workspace-dialog__content">
+        <div className="dsh-workspace-dialog__content">
             <div
               className="dsh-workspace-dialog__list"
               aria-label={text('可访问工作区', 'Available workspaces')}
@@ -160,43 +149,20 @@ export function WorkspaceDialog({
                 )
               })}
             </div>
-            <button
-              type="button"
-              className="dsh-workspace-dialog__create"
-              onClick={() => {
-                setMode('create')
-                setError(null)
-              }}
-            >
-              <Plus size={15} />
-              {text('创建新 Organization', 'Create organization')}
-            </button>
-          </div>
-        ) : (
-          <div className="dsh-workspace-dialog__form">
-            {createdOrganization ? (
-              <div className="dsh-workspace-dialog__organization-created">
-                <Building2 size={24} aria-hidden="true" />
-                <strong>{text(`Organization「${createdOrganization.name}」已创建`, `Organization “${createdOrganization.name}” was created`)}</strong>
-                <p>{text('没有自动创建工作区。你可以现在创建首个工作区，也可以稍后处理。', 'No workspace was created automatically. Create the first one now or do it later.')}</p>
-                <div>
-                  <button type="button" onClick={onClose}>{text('稍后创建', 'Create later')}</button>
-                  <button className="is-primary" type="button" onClick={() => setCreatingFirstWorkspace(true)}>
-                    {text('创建首个工作区', 'Create first workspace')}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <CreateOrganizationForm
-                onCreated={(organization) => void handleCreated(organization)}
-                onCancel={() => {
-                  setMode('pick')
+          {currentWorkspace !== undefined && (
+              <button
+                type="button"
+                className="dsh-workspace-dialog__create"
+                onClick={() => {
+                  setMode('create')
                   setError(null)
                 }}
-              />
+              >
+                <Plus size={15} />
+                {text('创建新工作区', 'Create workspace')}
+              </button>
             )}
-          </div>
-        )}
+        </div>
       </div>
     </div>
   )

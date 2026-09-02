@@ -170,12 +170,23 @@ class AgentSession(WorkspaceScoped, Base):
             "updated_at",
             "session_id",
         ),
+        Index(
+            "ix_agent_sessions_owner_archive_pin_updated",
+            "workspace_id",
+            "owner_actor_id",
+            "archived_at",
+            "pinned_at",
+            "updated_at",
+            "session_id",
+        ),
     )
 
     session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner_actor_type: Mapped[str] = mapped_column(String(30), nullable=False)
     owner_actor_id: Mapped[str] = mapped_column(String(200), nullable=False)
     title: Mapped[str | None] = mapped_column(String(300))
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     message_sequence: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

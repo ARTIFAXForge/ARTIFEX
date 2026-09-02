@@ -3,6 +3,9 @@ import { test } from 'node:test'
 
 import {
   aggregateScaleThreshold,
+  denseSmallLabelBudget,
+  fitLabelBudgetToViewport,
+  fullLabelNodeThreshold,
   labelBudgetByTier,
   labelFullScaleThreshold,
   labelHideScaleThreshold,
@@ -44,7 +47,7 @@ test('低倍率下隐藏非强调边并合并聚合点', () => {
   assert.equal(normal.hideUnemphasizedEdges, false)
 })
 
-test('S 档在任何倍率下都不降级', () => {
+test('S 档保留全部节点和边，小图全标签、接近上限时标签自适应', () => {
   const plan = resolveLodPlan({ nodeCount: 120, scale: 0.1 })
   assert.equal(plan.tier, 'S')
   assert.equal(plan.aggregateNodes, false)
@@ -54,6 +57,16 @@ test('S 档在任何倍率下都不降级', () => {
   // 但 0.1 倍率下字号不可读，标签仍然全隐藏。
   assert.equal(plan.labelPolicy, 'none')
   assert.equal(resolveLodPlan({ nodeCount: 120, scale: 1 }).labelPolicy, 'all')
+
+  const denseSmall = resolveLodPlan({
+    nodeCount: fullLabelNodeThreshold + 1,
+    scale: 1,
+  })
+  assert.equal(denseSmall.labelPolicy, 'budget')
+  assert.equal(denseSmall.labelBudget, denseSmallLabelBudget)
+  assert.equal(denseSmall.aggregateNodes, false)
+  assert.equal(denseSmall.hideUnemphasizedEdges, false)
+  assert.equal(resolveLodPlan({ nodeCount: 299, scale: 2 }).labelPolicy, 'all')
 })
 
 test('M 与 L 档的标签预算是 48，XL 档不画标签也不跑力导向', () => {
@@ -67,6 +80,13 @@ test('M 与 L 档的标签预算是 48，XL 档不画标签也不跑力导向', 
   assert.equal(extraLarge.labelBudget, 0)
   assert.equal(extraLarge.simulation, 'off')
   assert.equal(extraLarge.hideUnemphasizedEdges, true)
+})
+
+test('标签预算按实际画布面积收紧，宽屏不受影响', () => {
+  const plan = resolveLodPlan({ nodeCount: 250, scale: 1 })
+  assert.equal(fitLabelBudgetToViewport(plan, 793, 630).labelBudget, 32)
+  assert.equal(fitLabelBudgetToViewport(plan, 374, 320).labelBudget, 13)
+  assert.equal(fitLabelBudgetToViewport(plan, 100, 100).labelBudget, 8)
 })
 
 test('显式指定档位可以覆盖按节点数的自动分档', () => {

@@ -603,6 +603,15 @@
 /* 会话行：高 32、8px 内衬、16px 状态槽，然后 4px 到标题。
    挂载淡入只发生在真正新出现的行上（key 稳定，已可见的行不会重放）。 */
 .dsh-session-row {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--dsw-alias-label-primary);
+  animation: dsh-row-in 150ms var(--ds-ease-in-out);
+}
+
+.dsh-session-row__select {
   display: flex;
   align-items: center;
   gap: 0;
@@ -612,11 +621,10 @@
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: inherit;
   text-align: left;
   cursor: pointer;
   user-select: none;
-  animation: dsh-row-in 150ms var(--ds-ease-in-out);
 }
 
 @keyframes dsh-row-in {
@@ -625,7 +633,8 @@
   }
 }
 
-.dsh-session-row:hover {
+.dsh-session-row:hover,
+.dsh-session-row:focus-within {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
@@ -634,9 +643,14 @@
   box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
 }
 
-.dsh-session-row:focus-visible {
+.dsh-session-row__select:focus-visible,
+.dsh-session-row__action:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
+}
+
+.dsh-session-row.is-pending {
+  opacity: 0.62;
 }
 
 .dsh-session-row__slot {
@@ -656,7 +670,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
 }
 
@@ -680,14 +694,59 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.dsh-session-row:hover .dsh-session-row__time,
-.dsh-session-row.is-selected .dsh-session-row__time {
+.dsh-session-row__actions {
+  position: absolute;
+  top: 5px;
+  right: 6px;
   display: none;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
 }
 
+.dsh-session-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.dsh-session-row__action:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-session-row__action:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: not-allowed;
+}
+
+.dsh-session-row:hover .dsh-session-row__actions,
+.dsh-session-row:focus-within .dsh-session-row__actions,
+.dsh-session-row.is-selected .dsh-session-row__actions {
+  display: inline-flex;
+}
+
+.dsh-session-row:hover .dsh-session-row__select,
+.dsh-session-row:focus-within .dsh-session-row__select,
+.dsh-session-row.is-selected .dsh-session-row__select {
+  padding-right: 54px;
+}
+
+.dsh-session-row:hover .dsh-session-row__time,
+.dsh-session-row:focus-within .dsh-session-row__time,
+.dsh-session-row.is-selected .dsh-session-row__time,
 .dsh-session-row:hover .dsh-session-row__meta,
+.dsh-session-row:focus-within .dsh-session-row__meta,
 .dsh-session-row.is-selected .dsh-session-row__meta {
-  display: inline-block;
+  display: none;
 }
 
 .dsh-sidebar__status {

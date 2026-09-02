@@ -213,7 +213,6 @@ export function SnapshotDirectory({
             setLabelFilter('')
             setPage(1)
           }}
-          onCreateSnapshot={onCreateSnapshot}
         />
       )}
 
@@ -419,7 +418,6 @@ type SnapshotDirectoryEmptyProps = {
   canRebuild: boolean
   labelFilter: string
   onClearFilter: () => void
-  onCreateSnapshot?: (() => void) | undefined
 }
 
 /**
@@ -430,7 +428,6 @@ function SnapshotDirectoryEmpty({
   canRebuild,
   labelFilter,
   onClearFilter,
-  onCreateSnapshot,
 }: SnapshotDirectoryEmptyProps) {
   const { text } = useUiLanguage()
   if (labelFilter) {
@@ -458,12 +455,6 @@ function SnapshotDirectoryEmpty({
               `Snapshots are frozen copies of the published job graph. Creating one requires the ${rebuildRoleNames} role; ask an authorized member to create it.`,
             )
       }
-      action={canRebuild && onCreateSnapshot ? (
-        <button className="rw-button rw-button--primary" type="button" onClick={onCreateSnapshot}>
-          <Plus size={16} aria-hidden="true" />
-          {text('新建快照', 'New snapshot')}
-        </button>
-      ) : undefined}
     />
   )
 }
