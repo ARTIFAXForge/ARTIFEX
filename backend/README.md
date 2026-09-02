@@ -328,6 +328,19 @@ LLM 等待/执行数量、数据库调度与连接等待、连接池状态、读
 
 导入失败可通过 `GET /api/v1/imports/{task_id}/items?status=failed` 分页查询；`POST /api/v1/imports/{task_id}/retry-failed` 会基于终态任务创建一个只包含可重试失败条目的新任务，并保留原任务及其历史结果。
 
+### 简历解析 Worker 配置
+
+| 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `ARTIFEX_RESUME_WORKER_CONCURRENCY` | 单个进程同时处理的简历解析任务上限，范围 `1-32` | `4` |
+| `ARTIFEX_RESUME_WORKER_POLL_INTERVAL_SECONDS` | 无可领取任务时的轮询间隔，单位为秒 | `1` |
+| `ARTIFEX_RESUME_PARSE_LEASE_SECONDS` | 简历解析租约时长，单位为秒 | `300` |
+
+Resume Worker 先在短事务中使用 `FOR UPDATE SKIP LOCKED` 领取任务，再关闭
+Session 执行文件读取、清洗和 LLM 调用；每个进程最多并行处理配置数量的简历，
+LLM 调用仍受 `ARTIFEX_LLM_CONCURRENCY` 的进程级共享上限约束。保存结果前会再次
+校验租约所有者，避免并发处理或租约恢复写入过期结果。
+
 ### 岗位创建入口与系统编号
 
 岗位创建分为两条后端入口，但最终使用同一个 Job Entity 和 `JobService`：

@@ -101,6 +101,7 @@ class ResumeWorker:
         self._cleaner = cleaner
         self._extractor = extractor
         self._poll_interval = settings.resume_worker_poll_interval_seconds
+        self._concurrency = settings.resume_worker_concurrency
         self._lease_seconds = settings.resume_parse_lease_seconds
         self._llm_semaphore = llm_capacity_limiter.semaphore
         self._worker_id = worker_id or (
@@ -112,24 +113,104 @@ class ResumeWorker:
         self._stop_event.set()
 
     async def run(self) -> None:
-        while not self._stop_event.is_set():
-            cleanup_processed = False
-            try:
-                cleanup_processed = await self._cleanup_next_file()
-                claim = await self._claim_next()
-                if claim is not None:
-                    await self._process(claim)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.exception("Resume worker iteration failed")
-                claim = None
+        processing_tasks: set[asyncio.Task[None]] = set()
+        logger.info(
+            "Resume worker started: worker_id={}, concurrency={}, lease_seconds={}",
+            self._worker_id,
+            self._concurrency,
+            self._lease_seconds,
+        )
+        try:
+            while not self._stop_event.is_set():
+                cleanup_processed = False
+                try:
+                    cleanup_processed = await self._cleanup_next_file()
+                    self._reap_processing_tasks(processing_tasks)
+                    while (
+                        not self._stop_event.is_set()
+                        and len(processing_tasks) < self._concurrency
+                    ):
+                        claim = await self._claim_next()
+                        if claim is None:
+                            break
+                        processing_tasks.add(
+                            asyncio.create_task(
+                                self._process_claim(claim),
+                                name=f"resume-processing:{claim.parse_run_id}",
+                            )
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("Resume worker iteration failed")
 
-            if claim is None and not cleanup_processed:
-                await wait_for_event(
-                    self._stop_event,
-                    timeout=self._poll_interval,
-                )
+                self._reap_processing_tasks(processing_tasks)
+                if self._stop_event.is_set():
+                    break
+                if processing_tasks:
+                    timeout = (
+                        None
+                        if len(processing_tasks) >= self._concurrency
+                        else self._poll_interval
+                    )
+                    await self._wait_for_processing_tasks(
+                        processing_tasks,
+                        timeout=timeout,
+                    )
+                elif not cleanup_processed:
+                    await wait_for_event(
+                        self._stop_event,
+                        timeout=self._poll_interval,
+                    )
+        finally:
+            await _cancel_tasks(*processing_tasks)
+            logger.info("Resume worker stopped: worker_id={}", self._worker_id)
+
+    async def _process_claim(self, claim: ResumeParseClaim) -> None:
+        """Run one claimed resume without allowing one failure to stop the pool."""
+
+        try:
+            await self._process(claim)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.opt(exception=error).error(
+                "Resume worker claim task failed: parse_run_id={}, worker_id={}, "
+                "attempt_count={}",
+                claim.parse_run_id,
+                self._worker_id,
+                claim.attempt_count,
+            )
+
+    @staticmethod
+    def _reap_processing_tasks(
+        processing_tasks: set[asyncio.Task[None]],
+    ) -> None:
+        for task in tuple(processing_tasks):
+            if not task.done():
+                continue
+            processing_tasks.remove(task)
+            if not task.cancelled():
+                task.result()
+
+    async def _wait_for_processing_tasks(
+        self,
+        processing_tasks: set[asyncio.Task[None]],
+        *,
+        timeout: float | None,
+    ) -> None:
+        stop_waiter = asyncio.create_task(
+            self._stop_event.wait(),
+            name="resume-worker-stop-waiter",
+        )
+        try:
+            await asyncio.wait(
+                (*processing_tasks, stop_waiter),
+                timeout=timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            await _cancel_tasks(stop_waiter)
 
     async def _cleanup_next_file(self) -> bool:
         claim = await self._claim_next_file_deletion()

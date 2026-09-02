@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 import inspect
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -659,8 +660,11 @@ def test_resume_candidate_recall_deduplicates_evidence_with_its_section() -> Non
 
 def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     worker = object.__new__(ResumeWorker)
+    worker._worker_id = "worker_001"
     worker._stop_event = asyncio.Event()
     worker._poll_interval = 0
+    worker._concurrency = 1
+    worker._lease_seconds = 300.0
     worker._cleanup_next_file = AsyncMock(return_value=False)
     claim = MagicMock()
     calls = 0
@@ -688,6 +692,146 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
 
     assert calls == 3
     assert process_calls == 2
+
+
+def test_resume_worker_processes_claims_with_bounded_concurrency() -> None:
+    async def exercise() -> None:
+        worker = object.__new__(ResumeWorker)
+        worker._worker_id = "worker_001"
+        worker._stop_event = asyncio.Event()
+        worker._poll_interval = 0.01
+        worker._concurrency = 2
+        worker._lease_seconds = 300.0
+        worker._cleanup_next_file = AsyncMock(return_value=False)
+
+        claims = [
+            ResumeParseClaim(
+                parse_run_id=f"rprun_{index}",
+                resume_id=f"resume_{index}",
+                attempt_count=1,
+                object_key=f"resumes/resume_{index}/source.txt",
+                file_name="resume.txt",
+                media_type="text/plain",
+            )
+            for index in range(2)
+        ]
+        next_claim = 0
+        active = 0
+        peak = 0
+        started = asyncio.Event()
+        release = asyncio.Event()
+        completed = 0
+        all_completed = asyncio.Event()
+
+        async def claim_next() -> ResumeParseClaim | None:
+            nonlocal next_claim
+            if next_claim == len(claims):
+                return None
+            claim = claims[next_claim]
+            next_claim += 1
+            return claim
+
+        async def process(_claim: ResumeParseClaim) -> None:
+            nonlocal active, peak, completed
+            active += 1
+            peak = max(peak, active)
+            if active == worker._concurrency:
+                started.set()
+            try:
+                await release.wait()
+            finally:
+                active -= 1
+            completed += 1
+            if completed == len(claims):
+                all_completed.set()
+
+        worker._claim_next = claim_next
+        worker._process = process
+        runner = asyncio.create_task(worker.run())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=1)
+            assert active == 2
+            assert peak == 2
+            assert next_claim == 2
+
+            release.set()
+            await asyncio.wait_for(all_completed.wait(), timeout=1)
+            worker.stop()
+            await asyncio.wait_for(runner, timeout=1)
+        finally:
+            worker.stop()
+            if not runner.done():
+                runner.cancel()
+            with suppress(asyncio.CancelledError):
+                await runner
+
+        assert peak == 2
+        assert completed == 2
+
+    asyncio.run(exercise())
+
+
+def test_resume_worker_cancels_all_processing_tasks_on_shutdown() -> None:
+    async def exercise() -> None:
+        worker = object.__new__(ResumeWorker)
+        worker._worker_id = "worker_001"
+        worker._stop_event = asyncio.Event()
+        worker._poll_interval = 1.0
+        worker._concurrency = 2
+        worker._lease_seconds = 300.0
+        worker._cleanup_next_file = AsyncMock(return_value=False)
+        claims = [
+            ResumeParseClaim(
+                parse_run_id=f"rprun_shutdown_{index}",
+                resume_id=f"resume_shutdown_{index}",
+                attempt_count=1,
+                object_key=f"resumes/resume_shutdown_{index}/source.txt",
+                file_name="resume.txt",
+                media_type="text/plain",
+            )
+            for index in range(2)
+        ]
+        next_claim = 0
+        started = 0
+        cancelled = 0
+        all_started = asyncio.Event()
+        all_cancelled = asyncio.Event()
+
+        async def claim_next() -> ResumeParseClaim | None:
+            nonlocal next_claim
+            if next_claim == len(claims):
+                return None
+            claim = claims[next_claim]
+            next_claim += 1
+            return claim
+
+        async def process(_claim: ResumeParseClaim) -> None:
+            nonlocal started, cancelled
+            started += 1
+            if started == len(claims):
+                all_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled += 1
+                if cancelled == len(claims):
+                    all_cancelled.set()
+                raise
+
+        worker._claim_next = claim_next
+        worker._process = process
+        runner = asyncio.create_task(worker.run())
+        await asyncio.wait_for(all_started.wait(), timeout=1)
+
+        runner.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await runner
+
+        await asyncio.wait_for(all_cancelled.wait(), timeout=1)
+        assert next_claim == len(claims)
+        assert cancelled == len(claims)
+
+    asyncio.run(exercise())
 
 
 def test_resume_worker_persists_each_processing_stage_in_order() -> None:

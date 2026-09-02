@@ -29,6 +29,9 @@ EXTRACTION_ENV_KEYS = (
     "ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS",
     "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
 )
+RESUME_ENV_KEYS = (
+    "ARTIFEX_RESUME_WORKER_CONCURRENCY",
+)
 STATUS_REFRESH_ENV_KEYS = (
     "ARTIFEX_STATUS_REFRESH_POLL_INTERVAL_SECONDS",
     "ARTIFEX_STATUS_REFRESH_LEASE_SECONDS",
@@ -142,6 +145,7 @@ def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         *OCR_ENV_KEYS,
         *STATUS_REFRESH_ENV_KEYS,
         *ECOSYSTEM_TREND_ENV_KEYS,
+        *RESUME_ENV_KEYS,
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -266,6 +270,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.llm_trust_env_proxy is True
     assert settings.db_operation_concurrency == 10
     assert settings.import_worker_poll_interval_seconds == 1.0
+    assert settings.resume_worker_concurrency == 4
     assert settings.extraction_lease_seconds == 900.0
     assert settings.import_worker_stale_after_seconds == 900.0
     assert settings.extraction_lease_renew_interval_seconds == 60.0
@@ -361,6 +366,7 @@ def test_settings_read_split_extraction_concurrency(
     monkeypatch.setenv("ARTIFEX_EXTRACTION_TASK_CONCURRENCY", "200")
     monkeypatch.setenv("ARTIFEX_LLM_CONCURRENCY", "40")
     monkeypatch.setenv("ARTIFEX_DB_OPERATION_CONCURRENCY", "8")
+    monkeypatch.setenv("ARTIFEX_RESUME_WORKER_CONCURRENCY", "3")
     monkeypatch.setenv("ARTIFEX_EXTRACTION_LEASE_SECONDS", "600")
     monkeypatch.setenv(
         "ARTIFEX_EXTRACTION_LEASE_RENEW_INTERVAL_SECONDS",
@@ -372,8 +378,16 @@ def test_settings_read_split_extraction_concurrency(
     assert settings.extraction_task_concurrency == 200
     assert settings.llm_concurrency == 40
     assert settings.db_operation_concurrency == 8
+    assert settings.resume_worker_concurrency == 3
     assert settings.extraction_lease_seconds == 600
     assert settings.extraction_lease_renew_interval_seconds == 45
+
+
+def test_settings_reject_resume_worker_concurrency_outside_bound() -> None:
+    with pytest.raises(ValidationError):
+        _settings_for_auth(resume_worker_concurrency=0)
+    with pytest.raises(ValidationError):
+        _settings_for_auth(resume_worker_concurrency=33)
 
 
 def test_settings_accept_legacy_import_worker_limits(
@@ -842,6 +856,7 @@ def test_llm_environment_example_documents_all_settings() -> None:
         env_name = f"ARTIFEX_LLM_{scenario.upper()}_PROFILE="
         assert env_name in example
     assert "ARTIFEX_EXTRACTION_TASK_CONCURRENCY=" in example
+    assert "ARTIFEX_RESUME_WORKER_CONCURRENCY=" in example
     assert "ARTIFEX_LLM_CONCURRENCY=" in example
     assert "ARTIFEX_DB_OPERATION_CONCURRENCY=" in example
     assert "ARTIFEX_IMPORT_WORKER_POLL_INTERVAL_SECONDS=" in example
