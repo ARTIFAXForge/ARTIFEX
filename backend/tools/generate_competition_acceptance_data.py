@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 
 DATASET_ID = "xh-202621-acceptance-v1"
-DATASET_VERSION = "1.0.0"
+DATASET_VERSION = "1.0.1"
 AS_OF_DATE = "2026-08-01"
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parents[2] / "data" / "gold" / "competition_acceptance_v1"
@@ -121,7 +121,8 @@ FIELDS = [
 LEVELS = [
     _concept("intern", "实习", "实习生", "internship"),
     _concept("junior", "初级", "助理", "junior"),
-    _concept("intermediate", "中级", "工程师", "intermediate"),
+    # 「工程师」是职位名后缀不是级别：登记为别名会把「高级/初级工程师」一律判成中级
+    _concept("intermediate", "中级", "intermediate"),
     _concept("senior", "高级", "资深", "senior"),
     _concept("expert", "专家", "主任", "expert"),
 ]

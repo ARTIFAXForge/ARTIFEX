@@ -228,28 +228,22 @@ class TaxonomyProjector:
         if len(exact) == 1:
             return next(iter(exact))
 
-        matches: list[tuple[int, str]] = []
-        for alias, concept_id in self._aliases.get(kind, []):
-            if not alias or len(alias) <= 2:
-                continue
-            if alias in normalized or normalized in alias:
-                matches.append((len(alias), concept_id))
-        if not matches:
-            # The acceptance corpus contains recurring OCR spellings for a
-            # small number of Chinese concepts. Keep these as explicit,
-            # taxonomy-backed aliases rather than broad fuzzy matching.
-            ocr_aliases = {
-                ("education", "����"): "degree_bachelor",
-                ("project", "����Ա"): "project_ai_interviewer",
-                ("project", "����"): "project_ai_interviewer",
-            }
-            for (alias_kind, alias), concept_id in ocr_aliases.items():
-                if kind == alias_kind and alias in normalized and concept_id in self._ids.get(kind, set()):
-                    return concept_id
-            return None
-        longest = max(length for length, _ in matches)
-        candidates = {concept_id for length, concept_id in matches if length == longest}
-        return next(iter(candidates)) if len(candidates) == 1 else None
+        # 未登记表达一律计为 unmapped：金标 README 与评分器都承诺不做模糊放行。
+        # 此前这里回落到子串包含（alias in value / value in alias），把
+        # 「高级工程师」静默改写成 intermediate 之类的错误搬到了评分器上游，恰好
+        # 绕过了反幻觉门禁。仅保留三处显式登记、且必须命中冻结 taxonomy 的 OCR 拼写。
+        # The acceptance corpus contains recurring OCR spellings for a
+        # small number of Chinese concepts. Keep these as explicit,
+        # taxonomy-backed aliases rather than broad fuzzy matching.
+        ocr_aliases = {
+            ("education", "����"): "degree_bachelor",
+            ("project", "����Ա"): "project_ai_interviewer",
+            ("project", "����"): "project_ai_interviewer",
+        }
+        for (alias_kind, alias), concept_id in ocr_aliases.items():
+            if kind == alias_kind and alias in normalized and concept_id in self._ids.get(kind, set()):
+                return concept_id
+        return None
 
     def annotate(
         self,
@@ -1104,8 +1098,16 @@ def _matching_prediction(
         if concept_id is not None:
             extracted.add(concept_id)
     target = case.get("target_job")
-    anchors = target.get("anchor_skill_ids") if isinstance(target, Mapping) else None
-    anchor_ids = [str(value) for value in anchors or []]
+    # 仓库内合成数据集只写 required_skill_ids，真实工作台生成器写 anchor_skill_ids；
+    # 两个键都认，一个都没有就让该条明确失败，而不是静默按 0 命中判成 poor。
+    anchors: Any = None
+    if isinstance(target, Mapping):
+        anchors = target.get("anchor_skill_ids") or target.get("required_skill_ids")
+    if not isinstance(anchors, list) or not anchors:
+        raise ValueError(
+            "target_job 缺少 anchor_skill_ids / required_skill_ids，无法判定匹配等级"
+        )
+    anchor_ids = [str(value) for value in anchors]
     matched = [value for value in anchor_ids if value in extracted]
     missing = [value for value in anchor_ids if value not in extracted]
     count = min(len(matched), 4)
