@@ -30,6 +30,7 @@ import type {
 } from '../agent/types'
 import { ChatView } from './conversation/ChatView'
 import { ChipSelect } from './conversation/ChipSelect'
+import { useSmoothStreamingText } from './state/useSmoothStreamingText'
 import {
   ConversationRoot,
   type ConversationTab,
@@ -266,6 +267,8 @@ function AgentWorkbenchPageContent({
     initialRunId,
   })
   const { agent } = workbench
+  // 事件流按段到达，直接渲染会一块一块地蹦；这里摊成连续的打字机节奏。
+  const smoothStreamingText = useSmoothStreamingText(workbench.streamingText)
 
   // ── 对话列表 ──────────────────────────────────────────────
   /**
@@ -1020,7 +1023,7 @@ function AgentWorkbenchPageContent({
     ) : null
 
   // 转录、事件、流式回答与运行状态任一变化都可能长出新内容，贴底判定跟着它们走。
-  const stickToken = `${workbench.transcript.length}:${agent.events.length}:${runStatus ?? ''}:${tab}:${(workbench.streamingText ?? '').length}`
+  const stickToken = `${workbench.transcript.length}:${agent.events.length}:${runStatus ?? ''}:${tab}:${(smoothStreamingText ?? '').length}`
 
   return (
     <div className="agent-workbench dsh-root">
@@ -1095,7 +1098,7 @@ function AgentWorkbenchPageContent({
                   run={run}
                   messages={workbench.transcript}
                   events={agent.events}
-                  streamingText={workbench.streamingText}
+                  streamingText={smoothStreamingText}
                   error={agentErrorText(agent.error, language, 'The Agent request failed.')}
                   onDismissError={agent.dismissError}
                   onInspectCall={() => setTab('trajectory')}

@@ -370,6 +370,7 @@ class Settings(BaseSettings):
     graphrag_max_paths: int = Field(default=50, ge=1, le=500)
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    resume_worker_concurrency: int = Field(default=4, ge=1, le=32)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
     agent_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     agent_run_lease_seconds: float = Field(default=120.0, gt=0)
