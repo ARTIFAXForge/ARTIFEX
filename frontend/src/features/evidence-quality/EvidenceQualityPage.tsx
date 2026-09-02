@@ -21,11 +21,14 @@ import {
 } from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
+  claimTypeLabels,
+  claimTypeLabelsEn,
   formatEvidenceDateTime,
   formatEvidenceField,
   formatEvidenceLevel,
   formatEvidenceRatio,
   formatEvidenceSourceType,
+  formatRequirementType,
   formatJdScore,
   getSafeSourceUrl,
   jdQualityMissingDimensionLabels,
@@ -767,6 +770,85 @@ function GeneratedJobScorePanel({ job }: { job: JobDetail }) {
   )
 }
 
+function EvidenceComparison({
+  report,
+}: {
+  report: EvidenceQualityReport
+}) {
+  const { english, text } = useUiLanguage()
+  const evidenceExcerpts = [...new Map(
+    report.evidence_excerpts.map((excerpt) => [excerpt.evidence_id, excerpt]),
+  ).values()]
+  const evidenceBySegment = new Map(
+    evidenceExcerpts.map((excerpt) => [excerpt.segment_id, excerpt]),
+  )
+  const claimEvidence = report.claim_support.map((claim) => ({
+    claim,
+    excerpts: [...new Map(
+      claim.valid_segment_ids
+        .map((segmentId) => evidenceBySegment.get(segmentId))
+        .filter((excerpt) => excerpt !== undefined)
+        .map((excerpt) => [excerpt.evidence_id, excerpt]),
+    ).values()],
+  }))
+
+  return (
+    <section
+      className="evidence-quality-comparison"
+      aria-labelledby="evidence-comparison-heading"
+    >
+      <div className="evidence-quality-section-heading">
+        <div>
+          <h2 id="evidence-comparison-heading">{text('证据对照', 'Evidence comparison')}</h2>
+          <p>{text('展示岗位事实与证据原文的对应关系。', 'Shows how job facts map to source excerpts.')}</p>
+        </div>
+        <span>{text(`${evidenceExcerpts.length} 个片段`, `${evidenceExcerpts.length} excerpts`)}</span>
+      </div>
+      {claimEvidence.length === 0 ? (
+        <p className="evidence-quality-comparison__empty">
+          {text('暂无可展示的证据对照。', 'No evidence comparison is available.')}
+        </p>
+      ) : (
+        <div
+          className="evidence-quality-claim-pairs"
+          aria-label={text('事实与证据对应关系', 'Claim-to-evidence mapping')}
+        >
+          {claimEvidence.map(({ claim, excerpts }) => (
+            <article className="evidence-quality-claim-pair" key={claim.claim_id}>
+              <div className="evidence-quality-claim-pair__claim">
+                <span>{(english ? claimTypeLabelsEn : claimTypeLabels)[claim.claim_type]}</span>
+                {claim.requirement_type && (
+                  <small>{formatRequirementType(claim.requirement_type, english)}</small>
+                )}
+                <strong>
+                  {claim.claim_type === 'field'
+                    ? formatEvidenceField(claim.text, english)
+                    : claim.claim_type === 'level'
+                      ? formatEvidenceLevel(claim.text, english)
+                      : claim.text || text('未提供文本', 'No text provided')}
+                </strong>
+              </div>
+              <div className="evidence-quality-claim-pair__evidence">
+                {excerpts.length === 0 ? (
+                  <span className="evidence-quality-claim-pair__empty">
+                    {text('暂无对应证据原文', 'No matching source excerpt')}
+                  </span>
+                ) : (
+                  excerpts.map((excerpt) => (
+                    <blockquote key={excerpt.evidence_id}>
+                      {excerpt.source_text || excerpt.text_span}
+                    </blockquote>
+                  ))
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function readLegacyGeneratedDirection(changeReason: string | null): string | null {
   const prefix = '自然语言岗位生成直接发布 ['
   if (!changeReason?.startsWith(prefix)) return null
@@ -860,8 +942,8 @@ export function EvidenceQualityPage({
       />
 
       {visibleState.status === 'loading' && (
-        <ResourceFeedback tone="loading" title={text('正在读取 JD 评分', 'Loading JD score')}>
-          {text('正在读取岗位评分。', 'Loading the job score.')}
+        <ResourceFeedback tone="loading" title={text('正在读取 JD 评分与证据对照', 'Loading JD score and evidence')}>
+          {text('正在读取岗位评分和证据原文。', 'Loading the job score and source excerpts.')}
         </ResourceFeedback>
       )}
 
@@ -890,14 +972,16 @@ export function EvidenceQualityPage({
       )}
 
       {report && (
-        <JdScorePanel
-          jobId={jobId}
-          report={report}
-          scores={report.jd_quality}
-          compact={isFallbackReport}
-        />
+        <>
+          <JdScorePanel
+            jobId={jobId}
+            report={report}
+            scores={report.jd_quality}
+            compact={isFallbackReport}
+          />
+          <EvidenceComparison report={report} />
+        </>
       )}
-
       {generatedJob && <GeneratedJobScorePanel job={generatedJob} />}
     </section>
   )

@@ -553,6 +553,96 @@
 .evidence-quality-status--neutral { color: var(--rw-ink-faint); }
 
 
+
+.evidence-quality-comparison {
+  margin-top: 24px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+}
+
+.evidence-quality-claim-pairs {
+  display: grid;
+  margin-top: 16px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.evidence-quality-claim-pair {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.42fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rw-line);
+}
+
+.evidence-quality-claim-pair__claim,
+.evidence-quality-claim-pair__evidence {
+  min-width: 0;
+}
+
+.evidence-quality-claim-pair__claim {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.evidence-quality-claim-pair__claim > span,
+.evidence-quality-claim-pair__claim > small {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.evidence-quality-claim-pair__claim > strong {
+  color: var(--rw-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.55;
+}
+
+.evidence-quality-claim-pair__evidence {
+  display: grid;
+  gap: 10px;
+}
+
+.evidence-quality-claim-pair__evidence blockquote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.evidence-quality-claim-pair__empty,
+.evidence-quality-comparison__empty {
+  color: var(--rw-ink-faint);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.evidence-quality-comparison__empty {
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  background: var(--rw-surface-muted);
+}
+
+@media (max-width: 760px) {
+  .evidence-quality-comparison {
+    padding: 18px 16px 20px;
+  }
+
+  .evidence-quality-claim-pair {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
 .generated-quality-view {
   display: grid;
   gap: var(--space-8);
