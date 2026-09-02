@@ -79,6 +79,39 @@ jobs:
           tests/integration/test_postgres_worker_coordination.py
           tests/integration/test_agent_control_plane.py
 
+      # 集成测试自己 create_all 建表，从不跑 alembic；这一步在同一个空库上把整条迁移链
+      # 升到 head，再用仓库自带的审计工具核对：库里 revision 与本地 head 一致、ORM 元数据里的
+      # 每张表都已由迁移建出，并在临时库上做一次 upgrade → downgrade -1 → upgrade 往返。
+      # Settings 加载需要 LLM profile 变量，这里只指向示例配置，不会调用模型。
+      - name: Apply migrations on an empty database and audit drift
+        env:
+          ARTIFEX_ENV: test
+          ARTIFEX_LOG_FILE_ENABLED: "false"
+          ARTIFEX_POSTGRES_HOST: 127.0.0.1
+          ARTIFEX_POSTGRES_PORT: "5432"
+          ARTIFEX_POSTGRES_USER: artifex_test
+          ARTIFEX_POSTGRES_PASSWORD: artifex_test
+          ARTIFEX_POSTGRES_DB: artifex_test
+          ARTIFEX_NEO4J_USER: test
+          ARTIFEX_NEO4J_PASSWORD: test
+          ARTIFEX_NEO4J_DB: test
+          ARTIFEX_LLM_CONFIG_FILE: ../configs/llm.example.json
+          ARTIFEX_LLM_JOB_EXTRACTION_PROFILE: job-extraction
+          ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE: job-field-relabel
+          ARTIFEX_LLM_JOB_QUALITY_PROFILE: job-quality
+          ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE: resume-extraction
+          ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE: skill-pair-review
+          ARTIFEX_LLM_AGENT_PLANNER_PROFILE: agent-planner
+          ARTIFEX_LLM_SOURCE_PROFILE_PROFILE: source-profile
+          ARTIFEX_LLM_JOB_STATUS_PROFILE: job-status
+          ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE: evolution-context
+          ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: agent-eval-judge
+          ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: offline-skill-evaluation
+          ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: offline-training-relabel
+        run: |
+          uv run alembic upgrade head
+          uv run python tools/audit_postgres_migration_state.py --require-current --isolated-roundtrip
+
   frontend-check:
     name: Frontend quality
     if: github.event.pull_request.draft == false

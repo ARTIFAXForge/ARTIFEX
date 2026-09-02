@@ -30,43 +30,19 @@ from alembic.script import ScriptDirectory
 import psycopg
 from psycopg import sql
 
+import artifex.models  # noqa: F401  # 注册全部 ORM 表，供下面从元数据取表名
 from artifex.core.settings import Settings
+from artifex.models.base import Base
 from artifex.storage.postgres import create_postgres_conninfo
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ALEMBIC_CONFIG = BACKEND_ROOT / "alembic.ini"
-REQUIRED_HEAD_TABLES = frozenset(
-    {
-        "emerging_role_discovery_runs",
-        "evaluation_cases",
-        "evaluation_datasets",
-        "evaluation_failures",
-        "evaluation_runs",
-        "job_content_corpus_members",
-        "job_content_corpus_snapshots",
-        "job_content_relations",
-        "job_embedding_projection_states",
-        "job_evolution_changes",
-        "job_evolution_runs",
-        "generated_job_quality_evaluations",
-        "role_capability_candidates",
-        "role_capability_profile_items",
-        "role_capability_profile_versions",
-        "role_capability_supplement_runs",
-        "role_capability_web_retrievals",
-        "role_taxonomy_relations",
-        "skill_profile_policies",
-        "job_quality_evaluations",
-        "job_status_observations",
-        "job_status_refresh_states",
-        "learning_path_steps",
-        "learning_path_progress_events",
-        "learning_paths",
-        "recommendation_items",
-        "recommendations",
-    }
-)
+# 迁移链末端必须包含的全部表：直接取 ORM 元数据，而不是手工白名单。
+# 手工清单自 20260826_0073 之后就没再更新，只覆盖 137 张表中的 27 张，
+# 新模型漏写迁移（或迁移漏建表）时完全测不出来；按元数据取则任何一张
+# 模型有、库里没有的表都会进入 missing_required_tables。
+REQUIRED_HEAD_TABLES = frozenset(Base.metadata.tables)
 _TEMP_DATABASE_PATTERN = re.compile(r"^artifex_migration_audit_[0-9a-f]{12}$")
 
 
