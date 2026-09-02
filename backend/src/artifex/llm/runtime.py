@@ -10,6 +10,7 @@ import re
 from typing import Any, Generic, Literal, Protocol, TypeVar, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
+from loguru import logger
 from openai import AsyncOpenAI, BadRequestError
 from pydantic import BaseModel, ValidationError
 
@@ -624,6 +625,7 @@ class OpenAICompatibleRuntime:
         listener = request.on_content_delta
         assert listener is not None
         emitted = [False]
+        last_stream_error: BadRequestError | None = None
         for extra_options in (
             {"stream_options": {"include_usage": True}},
             {},
@@ -638,9 +640,19 @@ class OpenAICompatibleRuntime:
                     emitted,
                     extra_options,
                 )
-            except BadRequestError:
+            except BadRequestError as error:
+                last_stream_error = error
                 if emitted[0]:
                     break
+        logger.warning(
+            "Structured model streaming rejected; falling back to one buffered "
+            "call, the client will not see incremental output: provider={} "
+            "model={} error_type={} summary={}",
+            self.provider,
+            request.requested_model,
+            type(last_stream_error).__name__ if last_stream_error else "<none>",
+            str(last_stream_error)[:300] if last_stream_error else "<none>",
+        )
         completion = await self._client.chat.completions.create(
             model=request.requested_model,
             messages=cast(Any, messages),
