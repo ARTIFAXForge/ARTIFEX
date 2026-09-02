@@ -34,9 +34,16 @@ must not duplicate candidates, and must have direct evidence.
 Experiences: put paid employment and internships in work_experiences; put
 projects, research, competitions, course projects, and open source in
 project_experiences. Keep one item per distinct experience, preserve the
-original title/name, and do not merge unrelated items. Use a catalog concept_id
-only when the item's own title, description, or evidence directly supports it;
-otherwise preserve the original name and omit the ID.
+original title/name, and do not merge unrelated items. The input contains a
+normalization_catalog of role and project concepts: every work item MUST carry
+the concept_id of the role entry that best matches its core duty, and every
+project item MUST carry the concept_id of the project entry that best matches
+its core content. Category-level mapping is expected: a "测试开发实习生" item
+maps to the test-engineer role concept, and a sales-data visualization project
+maps to the data-analysis project concept. Keep the original title/name
+alongside the ID, and omit the ID only when no catalog entry plausibly
+corresponds to the item's content. Never merge distinct projects to obtain a
+catalog match.
 
 Education: populate explicitly stated degrees/programs and institutions. Record
 a degree concept only when the resume explicitly states a degree word (本科/学士

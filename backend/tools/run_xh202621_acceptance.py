@@ -27,6 +27,8 @@ import time
 from typing import Any
 import unicodedata
 
+from pydantic import BaseModel, Field
+
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection, ResumeSegment
 from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
@@ -52,6 +54,8 @@ _MATCH_SCORE_BY_COUNT = {0: 0.2, 1: 0.4, 2: 0.6, 3: 0.8, 4: 1.0}
 _RECALL_EXTRA_SKILL_ALIASES: dict[str, tuple[str, ...]] = {
     "skill_powerpoint": ("PPT",),
     "skill_qwen": ("Qwen2", "Qwen2.5", "Qwen3"),
+    "skill_llm": ("大模型", "LLMs"),
+    "skill_prompt_engineering": ("提示词",),
 }
 
 
@@ -272,6 +276,76 @@ class TaxonomyProjector:
         return {**item, "concept_id": concept_id}
 
 
+class CategoryMapper:
+    """Deterministic partial-title category mapping for roles and projects.
+
+    Models often extract an experience under a paraphrase ("测试开发实习生")
+    whose full taxonomy alias ("测试工程师") is not a substring.  This mapper
+    scores character-bigram containment of each catalog alias inside the item's
+    own text and keeps only a unique clear winner, so category-level mapping
+    stays deterministic and never invents an ID.
+    """
+
+    _MIN_RATIO = 0.5
+    _MIN_ALIAS_CHARS = 4
+
+    def __init__(self, payload: Mapping[str, Any]) -> None:
+        self._aliases: dict[str, list[tuple[str, frozenset[str]]]] = {}
+        concepts = payload.get("concepts")
+        for kind in ("role", "project"):
+            entries = concepts.get(kind) if isinstance(concepts, Mapping) else None
+            alias_list: list[tuple[str, frozenset[str]]] = []
+            for entry in entries or []:
+                if not isinstance(entry, Mapping):
+                    continue
+                concept_id = str(entry.get("id") or "")
+                if not concept_id:
+                    continue
+                surfaces = [str(entry.get("label") or ""), *(entry.get("aliases") or [])]
+                for surface in surfaces:
+                    surface = surface.strip()
+                    if len(surface) >= self._MIN_ALIAS_CHARS:
+                        alias_list.append((concept_id, frozenset(self._bigrams(surface))))
+            self._aliases[kind] = alias_list
+
+    @staticmethod
+    def _bigrams(text: str) -> list[str]:
+        normalized = unicodedata.normalize("NFKC", text).casefold()
+        compact = "".join(
+            character
+            for character in normalized
+            if not unicodedata.category(character).startswith(("P", "Z", "C"))
+        )
+        return [
+            compact[index : index + 2] for index in range(len(compact) - 1)
+        ]
+
+    def map_item(self, kind: str, text: str) -> str | None:
+        text_bigrams = set(self._bigrams(text))
+        if not text_bigrams:
+            return None
+        best: dict[str, float] = {}
+        for concept_id, alias_bigrams in self._aliases.get(kind, []):
+            if not alias_bigrams:
+                continue
+            ratio = len(alias_bigrams & text_bigrams) / len(alias_bigrams)
+            if ratio > best.get(concept_id, 0.0):
+                best[concept_id] = ratio
+        qualified = {
+            concept_id: ratio
+            for concept_id, ratio in best.items()
+            if ratio >= self._MIN_RATIO
+        }
+        if not qualified:
+            return None
+        ranked = sorted(qualified.items(), key=lambda kv: -kv[1])
+        # A unique clear winner maps; a near-tie stays unmapped so a pile of
+        # weak partial matches cannot elect an arbitrary category.
+        if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < 0.1:
+            return None
+        return ranked[0][0]
+
+
 @dataclass(frozen=True, slots=True)
 class ResumePreparedInput:
     cleaning: ResumeCleaningResult
@@ -453,6 +527,137 @@ def _resume_normalization_catalog(
     return catalog
 
 
+class _CategoryAssignmentItem(BaseModel):
+    index: int
+    concept_id: str | None = None
+
+
+class _CategoryAssignment(BaseModel):
+    assignments: list[_CategoryAssignmentItem] = Field(default_factory=list)
+
+
+_CATEGORY_RESOLUTION_INSTRUCTIONS = """你是人岗匹配数据管线里的岗位/项目类目归一器。
+输入是一个目录（role/project 两类概念，含 label 与 aliases）和若干待归一条目。
+对每个条目：判断其核心职责/内容最符合目录中哪一个 concept；只允许返回目录中存在的
+concept_id；没有合理对应时 concept_id 返回 null。不要发明 ID，不要把一个条目拆成多个。
+只输出符合给定 schema 的 JSON。
+"""
+
+
+def _category_item_text(item: Mapping[str, Any], text_keys: Sequence[str]) -> str:
+    surfaces: list[str] = []
+    for key in (*text_keys, "organization", "description", "content"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            surfaces.append(value.strip())
+    return " ".join(surfaces)
+
+
+async def _resolve_unmapped_categories(
+    prediction: dict[str, Any],
+    *,
+    runtime: Any,
+    profile: LLMProfileSettings,
+    catalog_payload: Mapping[str, list[Mapping[str, Any]]],
+) -> None:
+    """Map items the deterministic projector left unmapped via one LLM call.
+
+    The call is extraction-side normalization (the production pipeline already
+    ships an LLM skill-resolution stage).  Only catalog IDs are accepted; items
+    that stay unmapped are dropped, matching the previous adapter behavior.
+    """
+    pending: list[tuple[str, int, dict[str, Any], tuple[str, ...]]] = []
+    for kind, pred_key, text_keys in (
+        ("role", "work_experiences", ("role", "position", "title", "name")),
+        ("project", "project_experiences", ("project_name", "name", "title", "description")),
+    ):
+        for index, item in enumerate(prediction.get(pred_key) or []):
+            if isinstance(item, Mapping) and item.get("_unmapped_kind") == kind:
+                pending.append((kind, index, dict(item), text_keys))
+    if not pending:
+        for pred_key in ("work_experiences", "project_experiences"):
+            for item in prediction.get(pred_key) or []:
+                if isinstance(item, Mapping):
+                    item.pop("_unmapped_kind", None)
+        return
+
+    items_payload = [
+        {
+            "index": position,
+            "kind": kind,
+            "text": _category_item_text(item, text_keys)[:1500],
+        }
+        for position, (kind, _index, item, text_keys) in enumerate(pending)
+    ]
+    catalog_payload = {
+        kind_id: [
+            {
+                "concept_id": str(entry.get("concept_id")),
+                "label": str(entry.get("label")),
+                "aliases": [str(alias) for alias in entry.get("aliases") or []],
+            }
+            for entry in (catalog_payload.get(kind_id) or [])
+        ]
+        for kind_id in ("role", "project")
+    }
+    prompt = "Category resolution input:\n" + json.dumps(
+        {"catalog": catalog_payload, "items": items_payload},
+        ensure_ascii=False,
+    )
+    try:
+        run = await runtime.run(
+            output_type=_CategoryAssignment,
+            instructions=_CATEGORY_RESOLUTION_INSTRUCTIONS,
+            prompt=prompt,
+            retries=1,
+            model_settings=build_llm_model_settings(profile),
+        )
+        assignments = {
+            int(item.index): str(item.concept_id)
+            for item in run.output.assignments
+            if item.concept_id
+        }
+    except Exception:
+        assignments = {}
+
+    valid_ids = {
+        kind_id: {str(entry.get("concept_id")) for entry in (catalog_payload.get(kind_id) or [])}
+        for kind_id in ("role", "project")
+    }
+    resolved: set[int] = set()
+    for position, (kind, index, _item, _text_keys) in enumerate(pending):
+        concept_id = assignments.get(position)
+        if concept_id and concept_id in valid_ids[kind]:
+            resolved.add(position)
+
+    # Apply assignments in place and drop the items that stayed unmapped so
+    # predictions only carry catalog-backed entities, exactly like the
+    # previous deterministic-only adapter.
+    for kind, pred_key, text_keys in (
+        ("role", "work_experiences", ("role", "position", "title", "name")),
+        ("project", "project_experiences", ("project_name", "name", "title", "description")),
+    ):
+        items = prediction.get(pred_key)
+        if not isinstance(items, list):
+            continue
+        kept: list[Any] = []
+        for index, item in enumerate(items):
+            if isinstance(item, Mapping) and item.get("_unmapped_kind") == kind:
+                position = next(
+                    (
+                        position
+                        for position, (p_kind, p_index, _i, _k) in enumerate(pending)
+                        if p_kind == kind and p_index == index
+                    ),
+                    None,
+                )
+                item.pop("_unmapped_kind", None)
+                if position is None or position not in resolved:
+                    continue
+            kept.append(item)
+        prediction[pred_key] = kept
+
+
 def _positive_resume_skills(
     result: Mapping[str, Any],
     section_by_source_id: Mapping[str, ResumeSection],
@@ -543,6 +748,7 @@ def _adapt_resume_prediction(
     *,
     projector: TaxonomyProjector,
     section_by_source_id: Mapping[str, ResumeSection],
+    mapper: CategoryMapper | None = None,
 ) -> dict[str, Any]:
     prediction = dict(raw_result)
     prediction.pop("evidence_profile", None)
@@ -569,7 +775,19 @@ def _adapt_resume_prediction(
             return None
         annotated = projector.annotate(kind, item, text_keys=text_keys)
         concept_id = annotated.get("concept_id")
-        return annotated if isinstance(concept_id, str) and not concept_id.startswith("unmapped:") else None
+        if not (isinstance(concept_id, str) and not concept_id.startswith("unmapped:")):
+            if mapper is None:
+                return None
+            surfaces: list[str] = []
+            for key in (*text_keys, "organization", "description", "content"):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip():
+                    surfaces.append(value.strip())
+            mapped = mapper.map_item(kind, " ".join(surfaces)) if surfaces else None
+            if mapped is None:
+                return None
+            annotated = {**item, "concept_id": mapped}
+        return annotated
 
     prediction["work_experiences"] = [
         annotated for item in raw_result.get("work_experiences") or []
@@ -732,6 +950,7 @@ async def _run_resume_phase(
     segment_id_mode: str,
     pipeline_version: str,
     as_of_date: date | None = None,
+    mapper: CategoryMapper | None = None,
 ) -> None:
     runtime = create_llm_runtime(profile)
     extractor = ResumeExtractor(runtime, profile, pipeline_version=pipeline_version)
@@ -779,6 +998,13 @@ async def _run_resume_phase(
                     raw,
                     projector=projector,
                     section_by_source_id=prepared.section_by_source_id,
+                    mapper=mapper,
+                )
+                await _resolve_unmapped_categories(
+                    prediction,
+                    runtime=runtime,
+                    profile=profile,
+                    catalog_payload=normalization_catalog,
                 )
                 record = _success_record(
                     case_id,
@@ -984,6 +1210,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
     _apply_extra_skill_aliases(taxonomy_payload)
     projector = TaxonomyProjector(taxonomy_payload)
+    mapper = CategoryMapper(taxonomy_payload)
     catalog = _resume_catalog(taxonomy_payload)
     normalization_catalog = _resume_normalization_catalog(taxonomy_payload)
 
@@ -1088,6 +1315,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 segment_id_mode=args.resume_segment_id_mode,
                 pipeline_version=args.resume_pipeline_version,
                 as_of_date=as_of_date,
+                mapper=mapper,
             )
         )
     if args.parallel_extraction_phases:

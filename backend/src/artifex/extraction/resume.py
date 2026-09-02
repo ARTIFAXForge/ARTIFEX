@@ -171,12 +171,19 @@ class ResumeLLMExtractionResult(_StrictModel):
         }
         if len(episode_by_key) != len(self.experience_episodes):
             raise ValueError("experience_episodes 不能包含重复 episode_key")
+        # Claims referencing a missing episode (or evidence outside their
+        # episode) are redundant model noise, not extraction failures.  Drop
+        # them so one invalid claim cannot invalidate the whole structured
+        # response; downstream evidence profiles only consume valid claims.
+        filtered_claims: list[CapabilityClaimDraft] = []
         for claim in self.capability_claims:
             episode = episode_by_key.get(claim.episode_key)
             if episode is None:
-                raise ValueError("capability_claims 必须引用实际存在的经历")
+                continue
             if not set(claim.evidence_segment_ids) <= set(episode.evidence_segment_ids):
-                raise ValueError("能力声明不能引用所属经历之外的证据")
+                continue
+            filtered_claims.append(claim)
+        self.capability_claims = filtered_claims
         return self
 
 
