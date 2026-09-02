@@ -25,11 +25,11 @@ cp backend/.env.example backend/.env
   `reasoningEffort`）。ARTIFEX 的 `settings`、`headers`、`body` 可在
   provider、model、variant、profile 四层覆盖，后者优先。
 
-推理能力也由目录声明，不在 Python 中按模型名写特例。与 OpenCode 一样，模型
-`settings.reasoningEffort` 表示默认强度，`variants` 是模型可选请求覆盖层。只要至少
-一个启用的 variant 声明了 `reasoningEffort`，这些值就构成该模型的精确允许列表；
-`off` 没有被声明时，应用会在发请求前拒绝关闭推理。模型或 profile 的默认强度若不在
-该列表中，也会在启动时失败。
+推理能力优先由目录声明；运行时只对已知 Provider/model 协议提供有限的兼容回退。与
+OpenCode 一样，模型 `settings.reasoningEffort` 表示默认强度，`variants` 是模型可选
+请求覆盖层。只要至少一个启用的 variant 声明了 `reasoningEffort`，这些值就构成该模型
+的精确允许列表；`off` 没有被声明时，应用会在发请求前拒绝关闭推理。模型或 profile
+的默认强度若不在该列表中，也会在启动时失败。
 
 ARTIFEX 运行时只实现 OpenAI Chat Completions 兼容接口，因此 `api` 必须是
 `openai-completions` 或 `openai-chat-completions`；其他 OpenCode provider
@@ -73,6 +73,13 @@ ARTIFEX 不动态安装或执行 JSON 中声明的 Node 包：这样会使启动
   }
 }
 ```
+
+MiMo v2.5 使用 OpenAI Chat Completions 兼容端点，但推理开关的原生字段是
+`thinking.type`，不是通用的 `reasoning_effort`。在模型 `variants` 中声明
+`off`、`low`、`medium`、`high` 四个项目即可让 Agent 工作台显示四档；运行时把
+`off` 映射为 `{"thinking":{"type":"disabled"}}`，其余三档映射为
+`{"thinking":{"type":"enabled"}}`。MiMo 当前对后三档使用相同的思考行为，档位
+仍保留在 Agent 契约中用于明确的用户选择和审计记录。
 
 需要可重复推理的场景应在 profile 的 `settings` 中显式冻结生成参数。`seed` 必须是
 `0..2147483647` 的整数；`requestMaxOutputTokens` 是本次请求的输出上限，与模型目录中的
