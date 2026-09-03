@@ -510,14 +510,41 @@ export type MissingGapItem = {
   jd_evidence_count: number | null
 }
 
+/** 岗位没要求、候选人却具备的技能：单列展示，不进三列差距。 */
+export type AdvantageGapItem = { skill: string; note: string }
+
+/**
+ * 学习路径来源。evidence_fallback 是后端没有模型时按既有证据拼出的保守兜底方案，
+ * 界面必须显式标注，不能把它画成 AI 规划。
+ */
+export type LearningPathGenerator = 'structured_llm' | 'evidence_fallback'
+
 export type LearningStage = {
   /** 如「阶段一 · 实践强化」。 */
   label: string
   title: string
   content: string
   resources: string
+  /** 规划引擎给出的学习主题。 */
+  topics: string[]
+  /** 实练任务。 */
+  tasks: string[]
+  /** 验收标准。 */
+  acceptance_criteria: string[]
+  /** 交付物；引擎每阶段只产出一条，可能为空数组。 */
+  deliverables: string[]
+  /** 需要沉淀的验收证据。 */
+  evidence_to_collect: string[]
   retest_from: number | null
   retest_to: number | null
+}
+
+export type LearningPathView = {
+  strategy: string
+  stages: LearningStage[]
+  generator: LearningPathGenerator
+  /** 兜底或降级时规划引擎给出的说明；正常生成为 null。 */
+  generation_warning: string | null
 }
 
 export type MatchReport = {
@@ -534,17 +561,20 @@ export type MatchReport = {
   total_score: number
   verdict: string
   dims: ReportDimension[]
+  /**
+   * 三列差距只覆盖岗位要求集合（必备 + 加分），已具备 / 待提升按证据引擎的
+   * 裁定强度归类；额外优势另列，不计入三列。
+   */
   gaps: {
     owned: OwnedGapItem[]
     improve: ImproveGapItem[]
     missing: MissingGapItem[]
+    advantage: AdvantageGapItem[]
   }
   /** 尚未生成学习路径时为 null（按钮触发真实生成）。 */
-  path: { strategy: string; stages: LearningStage[] } | null
+  path: LearningPathView | null
 }
 
-export type LearningPlanResult = {
+export type LearningPlanResult = LearningPathView & {
   learning_path_id: string
-  strategy: string
-  stages: LearningStage[]
 }

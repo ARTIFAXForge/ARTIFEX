@@ -48,6 +48,9 @@ from artifex.discovery.service_types import (
     GenerationReplayRecord,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
+from artifex.evolution.ecosystem_skill_candidates import (
+    build_ecosystem_skill_candidates,
+)
 from artifex.extraction.revisions import normalize_payload
 from artifex.models.enums import JobLevel
 from artifex.models.job_quality import GeneratedJobQualityEvaluation
@@ -903,6 +906,46 @@ def test_composite_agent_framework_skill_is_not_eligible_for_generation() -> Non
             _references(),
             field="artificial_intelligence",
         )
+
+
+def test_composite_ecosystem_candidate_passes_the_same_atomic_name_gate() -> None:
+    # F086：生态候选此前绕过了原子技能名门禁——同一个复合名，写在岗位版本上被拒，
+    # 从生态趋势进来却能成为可生成技能、甚至被发布进技能库。两条入口必须同一道门。
+    composite_name = "Agent框架(LangChain/LangGraph/LlamaIndex/AutoGen等)"
+    composite = replace(
+        _signal(),
+        topic_id="topic_composite_agent_framework",
+        capability_id="cap_composite_agent_framework",
+        capability_name=composite_name,
+        topic_name=composite_name,
+    )
+    atomic = replace(
+        _signal(),
+        topic_id="topic_novagraph",
+        capability_id="cap_novagraph_orchestration",
+        capability_name="NovaGraph 任务编排",
+        topic_name="NovaGraph 任务编排",
+    )
+
+    # 门禁本身对两条名字的判定：复合名被拒，原子名放行。
+    assert not _is_atomic_generation_skill_name(composite_name)
+    assert _is_atomic_generation_skill_name("NovaGraph 任务编排")
+
+    # 生态候选构建阶段仍会产出这条 verified 候选（它是一条真实的生态观测）……
+    raw = build_ecosystem_skill_candidates((composite,), definitions=())
+    assert [item.status for item in raw] == ["verified"]
+
+    # ……但它不得进入可生成技能集合，也不得进入生成用的技能目录。
+    promotable = _novel_ecosystem_skill_candidates(
+        (composite, atomic),
+        references=_references(),
+    )
+    assert [candidate.name for candidate in promotable] == ["NovaGraph 任务编排"]
+
+    catalog = _allowed_skill_catalog(_references(), candidates=raw)
+    assert all(
+        skill_id != raw[0].candidate_id for skill_id in catalog
+    ), "复合名生态候选不得作为新技能进入生成目录"
 
 
 @pytest.mark.parametrize(

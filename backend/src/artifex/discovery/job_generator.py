@@ -1276,7 +1276,13 @@ def _allowed_skill_catalog(
             ):
                 grouped[skill.skill_id].append((reference.job_version_id, skill))
     for candidate in candidates:
-        if candidate.status != "verified" or not candidate.evidence_ids:
+        if (
+            candidate.status != "verified"
+            or not candidate.evidence_ids
+            # 生态候选与岗位库技能过同一道原子技能名门禁：复合名（"A/B/C 等"）
+            # 不能作为可生成的正式技能进入目录，更不能被发布进技能库。
+            or not _is_atomic_generation_skill_name(candidate.name)
+        ):
             continue
         skill_id = skill_ids_by_name.get(candidate.normalized_name)
         if skill_id is None:
@@ -1301,6 +1307,11 @@ def _novel_ecosystem_skill_candidates(
     use token overlap here—shared words such as ``LLM`` or ``Agent`` are not
     evidence that a newly named capability is already represented by an old
     JD.
+
+    Candidate names pass the same atomic-skill-name gate as catalog skills:
+    a compound label such as ``Agent框架(LangChain/LangGraph 等)`` is rejected
+    here exactly as it is for a JobVersion skill, so it can neither ground a
+    generated skill nor be published into the workspace catalog.
     """
 
     candidates = build_ecosystem_skill_candidates(topics)
@@ -1308,6 +1319,7 @@ def _novel_ecosystem_skill_candidates(
         candidate
         for candidate in candidates
         if candidate.status == "verified"
+        and _is_atomic_generation_skill_name(candidate.name)
     )
 
 

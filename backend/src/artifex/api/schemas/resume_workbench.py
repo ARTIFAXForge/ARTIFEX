@@ -29,6 +29,9 @@ from artifex.models.resume import (
 
 QueueStatus = Literal["waiting", "parsing", "confirmed", "failed"]
 GapRequirement = Literal["must", "bonus"]
+# 与 /learning-paths 契约同一组取值：structured_llm 为模型生成，evidence_fallback 为
+# 无模型时按既有证据拼出的保守兜底方案，界面必须显式标注，不得冒充 AI 规划。
+LearningPathGenerator = Literal["structured_llm", "evidence_fallback"]
 
 
 class ResumeWorkbenchQueueError(BaseModel):
@@ -298,10 +301,25 @@ class ResumeWorkbenchReportMissingSkill(BaseModel):
     jd_evidence_count: int | None = Field(ge=1)
 
 
+class ResumeWorkbenchReportAdvantageSkill(BaseModel):
+    skill: str
+    note: str
+
+
 class ResumeWorkbenchReportGaps(BaseModel):
+    """三列差距只在岗位要求集合（必备 + 加分）上划分，额外优势单列。
+
+    已具备 / 待提升按证据引擎的裁定强度归类（直接胜任、等价胜任 → 已具备；
+    可迁移 → 待提升），与匹配评分用的是同一张强度表；岗位没要求、候选人却具备的
+    技能进 advantage，不再混进「已具备」冒充岗位要求的覆盖。
+    """
+
     owned: list[ResumeWorkbenchReportOwnedSkill]
     improve: list[ResumeWorkbenchReportImproveSkill]
     missing: list[ResumeWorkbenchReportMissingSkill]
+    advantage: list[ResumeWorkbenchReportAdvantageSkill] = Field(
+        description="岗位未要求但候选人具备的技能；不计入三列差距。",
+    )
 
 
 class ResumeWorkbenchLearningStage(BaseModel):
@@ -309,6 +327,15 @@ class ResumeWorkbenchLearningStage(BaseModel):
     title: str
     content: str
     resources: str
+    topics: list[str] = Field(description="该阶段的学习主题（规划引擎 learning_tasks）。")
+    tasks: list[str] = Field(description="该阶段的实练任务（规划引擎 practice_tasks）。")
+    acceptance_criteria: list[str] = Field(
+        description="验收标准（规划引擎 checkpoints）。",
+    )
+    deliverables: list[str] = Field(
+        description="交付物；规划引擎每阶段只产出一条 deliverable，为空时为空数组。",
+    )
+    evidence_to_collect: list[str] = Field(description="需要沉淀的验收证据。")
     retest_from: None = Field(description="后端不产出复测区间；恒为 null。")
     retest_to: None = Field(description="后端不产出复测区间；恒为 null。")
 
@@ -316,6 +343,12 @@ class ResumeWorkbenchLearningStage(BaseModel):
 class ResumeWorkbenchReportPath(BaseModel):
     strategy: str
     stages: list[ResumeWorkbenchLearningStage]
+    generator: LearningPathGenerator = Field(
+        description="evidence_fallback 表示无模型时的保守兜底方案，界面必须显式标注。",
+    )
+    generation_warning: str | None = Field(
+        description="兜底或降级时规划引擎给出的说明；正常生成为 null。",
+    )
 
 
 class ResumeWorkbenchMatchReport(BaseModel):
@@ -346,6 +379,12 @@ class ResumeWorkbenchLearningPath(BaseModel):
     learning_path_id: str
     strategy: str
     stages: list[ResumeWorkbenchLearningStage]
+    generator: LearningPathGenerator = Field(
+        description="evidence_fallback 表示无模型时的保守兜底方案，界面必须显式标注。",
+    )
+    generation_warning: str | None = Field(
+        description="兜底或降级时规划引擎给出的说明；正常生成为 null。",
+    )
 
 
 class ResumeWorkbenchLearningPathResponse(BaseModel):
@@ -371,6 +410,7 @@ __all__ = [
     "ResumeWorkbenchQueueItem",
     "ResumeWorkbenchQueuePage",
     "ResumeWorkbenchQueueResponse",
+    "ResumeWorkbenchReportAdvantageSkill",
     "ResumeWorkbenchReportDimension",
     "ResumeWorkbenchReportGaps",
     "ResumeWorkbenchReportImproveSkill",

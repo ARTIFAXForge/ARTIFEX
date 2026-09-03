@@ -709,6 +709,10 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
             name="ck_agent_supervision_command_sequence",
         ),
         CheckConstraint(
+            "decision_sequence >= 0",
+            name="ck_agent_supervision_decision_sequence",
+        ),
+        CheckConstraint(
             "(pending_input_id IS NULL AND pending_input_version IS NULL) OR "
             "(pending_input_id IS NOT NULL AND pending_input_version IS NOT NULL)",
             name="ck_agent_supervision_pending_input_pair",
@@ -777,6 +781,16 @@ class AgentSupervisionSession(WorkspaceScoped, Base):
         server_default=text("'active'"),
     )
     command_sequence: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    # 决策边界修订号：只在人工决策落库、或取消运行关闭挂起边界时前移。R2 Action 的
+    # 决策契约把 supervision_ref.revision 绑在它上面，而不是绑在每条运行控制命令
+    # （pause / resume / 回答提问）都会前移的 command_sequence 上——否则
+    # approve → pause → resume 就会让已批准但尚未执行的 Action 被判为过期而永久失效。
+    decision_sequence: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
         default=0,

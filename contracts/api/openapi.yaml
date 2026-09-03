@@ -7928,8 +7928,13 @@ components:
 
     EmergingRoleCandidateDetail:
       type: object
+      description: >-
+        新兴岗位候选的完整定义（岗位五要素：名称、摘要、核心职责、技能画像、
+        典型行业应用场景）。core_responsibilities / application_scenarios 由成员
+        岗位版本的职责 / 场景按覆盖成员数聚合而来。
       required: [candidate_id, discovery_run_id, name, field_hint, summary, novelty,
-        coherence, member_count, status, members, skills]
+        coherence, member_count, status, core_responsibilities, application_scenarios,
+        members, skills]
       properties:
         candidate_id:
           type: string
@@ -7966,6 +7971,16 @@ components:
         dynamic_sample_available:
           type: boolean
           default: false
+        core_responsibilities:
+          type: array
+          description: 核心职责，最多 8 条；成员岗位版本都没有职责文本时为空数组
+          items:
+            type: string
+        application_scenarios:
+          type: array
+          description: 典型行业应用场景，最多 5 条；成员岗位版本都没有场景文本时为空数组
+          items:
+            type: string
         members:
           type: array
           items:
@@ -13864,55 +13879,6 @@ components:
             data:
               $ref: "#/components/schemas/ExtractionMutationData"
 
-    EmergingJobCandidate:
-      type: object
-      required: [candidate_id, proposed_name, field, confidence, evidence_count, status]
-      properties:
-        candidate_id:
-          type: string
-        proposed_name:
-          type: string
-        field:
-          $ref: "#/components/schemas/Field"
-        confidence:
-          type: number
-        evidence_count:
-          type: integer
-        status:
-          $ref: "#/components/schemas/ReviewStatus"
-        discovered_at:
-          type: string
-          format: date-time
-
-    EmergingJobCandidateDetail:
-      allOf:
-        - $ref: "#/components/schemas/EmergingJobCandidate"
-        - type: object
-          required: [definition, core_responsibilities, required_skills, preferred_skills, application_scenarios]
-          properties:
-            definition:
-              type: string
-            core_responsibilities:
-              type: array
-              items:
-                type: string
-            required_skills:
-              type: array
-              items:
-                type: string
-            preferred_skills:
-              type: array
-              items:
-                type: string
-            application_scenarios:
-              type: array
-              items:
-                type: string
-            evidence:
-              type: array
-              items:
-                $ref: "#/components/schemas/Evidence"
-
     DiscoverEmergingJobsRequest:
       type: object
       required: [field, time_window, source_ids]
@@ -18226,29 +18192,6 @@ components:
                 note:
                   type: [string, "null"]
 
-    EmergingJobCandidateListResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              allOf:
-                - $ref: "#/components/schemas/Pagination"
-                - type: object
-                  properties:
-                    items:
-                      type: array
-                      items:
-                        $ref: "#/components/schemas/EmergingJobCandidate"
-
-    EmergingJobCandidateDetailResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/EmergingJobCandidateDetail"
-
     PromoteCandidateResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -19960,10 +19903,25 @@ components:
           minimum: 1
           description: 该要求在 JD 中的证据条数；报告未携带 JD 证据时为 null，界面必须隐藏证据入口而不是显示 0
 
+    ResumeWorkbenchReportAdvantageSkill:
+      type: object
+      additionalProperties: false
+      required: [skill, note]
+      properties:
+        skill:
+          type: string
+        note:
+          type: string
+
     ResumeWorkbenchReportGaps:
       type: object
       additionalProperties: false
-      required: [owned, improve, missing]
+      description: >-
+        三列差距只在岗位要求集合（必备 + 加分技能）上划分：已具备 / 待提升按证据
+        引擎的裁定强度归类（直接胜任、等价胜任 → 已具备；可迁移 → 待提升），与
+        匹配评分用的是同一张强度表，不是模型自报置信度的另一套阈值。岗位没要求、
+        候选人却具备的技能进 advantage，不混进已具备。
+      required: [owned, improve, missing, advantage]
       properties:
         owned:
           type: array
@@ -19977,11 +19935,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResumeWorkbenchReportMissingSkill"
+        advantage:
+          type: array
+          description: 岗位未要求但候选人具备的技能；不计入三列差距
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchReportAdvantageSkill"
+
+    ResumeWorkbenchLearningPathGenerator:
+      type: string
+      enum: [structured_llm, evidence_fallback]
+      description: >-
+        与 /learning-paths 同一组取值：structured_llm 为模型生成；evidence_fallback
+        为无模型时按既有证据拼出的保守兜底方案，界面必须显式标注，不得冒充 AI 规划
 
     ResumeWorkbenchLearningStage:
       type: object
       additionalProperties: false
-      required: [label, title, content, resources, retest_from, retest_to]
+      required: [label, title, content, resources, topics, tasks, acceptance_criteria,
+        deliverables, evidence_to_collect, retest_from, retest_to]
       properties:
         label:
           type: string
@@ -19993,6 +19964,31 @@ components:
         resources:
           type: string
           description: 以“ · ”拼接的资源清单；没有资源时为空字符串
+        topics:
+          type: array
+          description: 该阶段的学习主题（规划引擎 learning_tasks 原样透传）
+          items:
+            type: string
+        tasks:
+          type: array
+          description: 该阶段的实练任务（规划引擎 practice_tasks 原样透传）
+          items:
+            type: string
+        acceptance_criteria:
+          type: array
+          description: 验收标准（规划引擎 checkpoints 原样透传）
+          items:
+            type: string
+        deliverables:
+          type: array
+          description: 交付物；规划引擎每阶段只产出一条 deliverable，为空时为空数组
+          items:
+            type: string
+        evidence_to_collect:
+          type: array
+          description: 需要沉淀的验收证据
+          items:
+            type: string
         retest_from:
           type: "null"
           description: 后端暂不产出复测区间，恒为 null
@@ -20003,7 +19999,7 @@ components:
     ResumeWorkbenchReportPath:
       type: object
       additionalProperties: false
-      required: [strategy, stages]
+      required: [strategy, stages, generator, generation_warning]
       properties:
         strategy:
           type: string
@@ -20011,6 +20007,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
+        generator:
+          $ref: "#/components/schemas/ResumeWorkbenchLearningPathGenerator"
+        generation_warning:
+          type: [string, "null"]
+          description: 兜底或降级时规划引擎给出的说明；正常生成为 null
 
     ResumeWorkbenchMatchReport:
       type: object
@@ -20065,7 +20066,7 @@ components:
     ResumeWorkbenchLearningPath:
       type: object
       additionalProperties: false
-      required: [learning_path_id, strategy, stages]
+      required: [learning_path_id, strategy, stages, generator, generation_warning]
       properties:
         learning_path_id:
           type: string
@@ -20075,6 +20076,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
+        generator:
+          $ref: "#/components/schemas/ResumeWorkbenchLearningPathGenerator"
+        generation_warning:
+          type: [string, "null"]
+          description: 兜底或降级时规划引擎给出的说明；正常生成为 null
 
     ResumeWorkbenchLearningPathResponse:
       allOf:

@@ -22,13 +22,20 @@ class ListingSkill:
 
 @dataclass(frozen=True, slots=True)
 class JobListing:
-    """一个已发布的岗位概念（作为新兴岗位发现的最小单元）。"""
+    """一个已发布的岗位概念（作为新兴岗位发现的最小单元）。
+
+    ``responsibilities`` / ``application_scenarios`` 是该岗位版本上的核心职责与
+    典型行业应用场景文本（按 sort_order 顺序），供候选定义聚合岗位五要素；
+    聚类与新颖度只看技能画像，不读这两项。
+    """
 
     job_id: str
     job_version_id: str
     name: str
     field: str
     skills: tuple[ListingSkill, ...] = ()
+    responsibilities: tuple[str, ...] = ()
+    application_scenarios: tuple[str, ...] = ()
 
     def required_skill_ids(self) -> frozenset[str]:
         return frozenset(
@@ -78,6 +85,9 @@ class EmergingRoleCandidateResult:
     ``growing_share``/``dynamic_sample_available`` 承载"动态能力"信号：核心技能中
     需求随时间上升的占比（0~1）与是否有时间趋势数据。无时间数据时 sample 为 False
     且 growing_share=0，信号中性，不破坏既有静态判定。
+
+    ``core_responsibilities`` / ``application_scenarios`` 是岗位五要素里的核心职责与
+    典型行业应用场景，由成员岗位版本的对应文本按覆盖成员数聚合而来。
     """
 
     name: str
@@ -90,6 +100,8 @@ class EmergingRoleCandidateResult:
     growing_share: float = 0.0
     dynamic_evaluated_skills: int = 0
     dynamic_sample_available: bool = False
+    core_responsibilities: tuple[str, ...] = ()
+    application_scenarios: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

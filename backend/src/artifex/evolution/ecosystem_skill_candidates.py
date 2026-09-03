@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Iterable
+from typing import Callable, Iterable
 
 from artifex.evolution.ecosystem_schema import TrendTopicSignal
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, TopicDefinition
@@ -18,6 +18,9 @@ from artifex.models.enums import SkillCategory
 from artifex.ontology import normalize_ontology_name
 
 
+# 每个候选最多保留的证据 / 主题 id 数；截断前按验证信号优先排序，见 _evidence_priority。
+_MAX_CANDIDATE_EVIDENCE = 16
+_MAX_CANDIDATE_TOPICS = 4
 _NON_CAPABILITY_TOPIC_TYPES = frozenset(
     {
         "entity",
@@ -149,17 +152,17 @@ def build_ecosystem_skill_candidates(
         name = _candidate_name(primary)
         normalized_name = normalize_ontology_name(name)
         capability_id = primary.capability_id.strip() or f"cap_{normalized_name}"
-        evidence_ids = tuple(
-            sorted(
-                {
-                    evidence_id
-                    for signal, _ in signals_for_candidate
-                    for evidence_id in signal.evidence_ids
-                }
-            )[:16]
+        # 证据与主题按「验证信号优先，再按置信度 / 新近度」排序后截断，而不是按
+        # id 字典序截断：否则一个 verified 候选可能一条支撑其验证的证据都留不下。
+        evidence_ids = _bounded_priority_ids(
+            signals_for_candidate,
+            ids=lambda signal: signal.evidence_ids,
+            limit=_MAX_CANDIDATE_EVIDENCE,
         )
-        topic_ids = tuple(
-            sorted({signal.topic_id for signal, _ in signals_for_candidate})[:4]
+        topic_ids = _bounded_priority_ids(
+            signals_for_candidate,
+            ids=lambda signal: (signal.topic_id,),
+            limit=_MAX_CANDIDATE_TOPICS,
         )
         aliases = tuple(
             dict.fromkeys(
@@ -244,6 +247,36 @@ def _candidate_name(signal: TrendTopicSignal) -> str:
         or signal.topic_name.strip()
         or signal.canonical_name.strip()
     )
+
+
+def _evidence_priority(
+    item: tuple[TrendTopicSignal, TopicDefinition | None],
+) -> tuple[int, float, float, str]:
+    """证据保留优先级：能让候选通过验证的信号最先，其次置信度高、最近出现的信号。"""
+
+    signal, definition = item
+    return (
+        -int(_is_verified_signal(signal, definition)),
+        -signal.confidence,
+        -signal.last_seen_at.timestamp(),
+        signal.topic_id,
+    )
+
+
+def _bounded_priority_ids(
+    signals: Iterable[tuple[TrendTopicSignal, TopicDefinition | None]],
+    *,
+    ids: Callable[[TrendTopicSignal], Iterable[str]],
+    limit: int,
+) -> tuple[str, ...]:
+    """按 :func:`_evidence_priority` 逐信号收集去重后的 id，再截断到 ``limit``。"""
+
+    ordered = dict.fromkeys(
+        value
+        for signal, _ in sorted(signals, key=_evidence_priority)
+        for value in ids(signal)
+    )
+    return tuple(ordered)[:limit]
 
 
 def _is_verified_signal(

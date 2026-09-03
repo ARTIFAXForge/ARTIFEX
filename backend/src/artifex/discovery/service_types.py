@@ -50,6 +50,8 @@ class CandidateRecord:
     dynamic_sample_available: bool = False
     members: tuple[MemberRecord, ...] = ()
     skills: tuple[SkillRecord, ...] = ()
+    core_responsibilities: tuple[str, ...] = ()
+    application_scenarios: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

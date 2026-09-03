@@ -188,6 +188,9 @@ def _supervision(
         effective_mode="ask_me",
         status=status.value,
         command_sequence=0,
+        # 决策边界修订号与 command_sequence 解耦：pause / resume 只前移后者，
+        # 只有人工决策落库或取消运行关闭挂起边界时才前移它（F061）。
+        decision_sequence=0,
         closed_at=NOW if terminal else None,
         created_at=NOW,
         updated_at=NOW,
@@ -883,6 +886,60 @@ def test_resume_paused_requeues_and_enqueues_wakeup() -> None:
     assert supervision.status == AgentSupervisionStatus.ACTIVE.value
     outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
     repository.flush.assert_awaited()
+
+
+def test_pause_and_resume_do_not_move_the_decision_boundary() -> None:
+    # F061：pause / resume 是运行控制，不是决策边界。它们只前移 command_sequence；
+    # decision_sequence 不动，已批准但尚未执行的 Action 恢复后照常执行
+    # （执行前的活体校验比对的是 decision_sequence）。
+    repository = _repository()
+    outbox = _outbox()
+    run = _run()
+    supervision = _supervision()
+    supervision.decision_sequence = 4
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+    service = _service(repository, outbox)
+
+    asyncio.run(service.pause(_control_command(idempotency_key="control-pause")))
+    assert supervision.command_sequence == 1
+    assert supervision.decision_sequence == 4
+
+    asyncio.run(service.resume(_control_command(idempotency_key="control-resume")))
+    assert supervision.command_sequence == 2
+    assert supervision.decision_sequence == 4
+
+
+def test_cancel_closes_the_decision_boundary_so_approved_actions_expire() -> None:
+    # F061 的另一半：取消运行必须让已批准但尚未执行的 Action 失效，
+    # 所以 cancel 是唯一前移 decision_sequence 的运行控制命令。
+    repository = _repository()
+    outbox = _outbox()
+    run = _run(status=AgentRunStatus.WAITING_DECISION)
+    supervision = _supervision(status=AgentSupervisionStatus.WAITING_DECISION)
+    supervision.pending_action_id = "action_001"
+    supervision.pending_action_version = 1
+    supervision.decision_sequence = 4
+    repository.invalidate_waiting_actions_for_run.return_value = ("action_001",)
+    repository.get_run_for_owner.return_value = run
+    repository.get_supervision_for_run.return_value = supervision
+
+    asyncio.run(_service(repository, outbox).cancel(_control_command()))
+
+    assert supervision.command_sequence == 1
+    assert supervision.decision_sequence == 5
+
+
+def test_new_supervision_session_starts_both_sequences_at_zero() -> None:
+    # 新建监督会话必须显式给出 decision_sequence，否则第一次 cancel 会撞上 NULL。
+    repository = _repository()
+    repository.get_session_for_owner.return_value = _session()
+
+    asyncio.run(_service(repository, _outbox()).create_run(_run_command()))
+
+    _, supervision, _, _ = _capture_bundle(repository)
+    assert supervision.command_sequence == 0
+    assert supervision.decision_sequence == 0
 
 
 def test_control_idempotency_replays_before_runtime_readiness_check() -> None:

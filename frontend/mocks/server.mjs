@@ -2243,6 +2243,13 @@ const emergingCandidateSeeds = [
     coherence: 0.71,
     growing_share: 0.34,
     dynamic_evaluated_skills: 6,
+    // 岗位五要素里的核心职责 / 典型行业应用场景：后端由成员岗位版本聚合，这里给同形种子。
+    core_responsibilities: [
+      '搭建检索增强流水线并维护向量索引',
+      '设计提示词模板并评估回答质量',
+      '编排推理服务并监控延迟与成本',
+    ],
+    application_scenarios: ['企业知识库问答', '智能客服'],
     skills: [
       { skill_id: 'skill_rag', name: 'RAG 检索增强', requirement_type: 'required', weight: 0.88, member_count: 3 },
       { skill_id: 'skill_prompt', name: '提示工程', requirement_type: 'required', weight: 0.81, member_count: 3 },
@@ -2258,6 +2265,8 @@ const emergingCandidateSeeds = [
     coherence: 0.66,
     growing_share: 0.21,
     dynamic_evaluated_skills: 4,
+    core_responsibilities: ['压缩与量化视觉 / 语音模型', '优化端侧算子与推理调度'],
+    application_scenarios: ['车载语音助手', '移动端图像识别'],
     skills: [
       { skill_id: 'skill_quantization', name: '模型量化', requirement_type: 'required', weight: 0.85, member_count: 2 },
       { skill_id: 'skill_operator', name: '算子优化', requirement_type: 'required', weight: 0.74, member_count: 2 },
@@ -3741,6 +3750,46 @@ function scoreMockMatch(job, candidateSkills) {
   }
 }
 
+const previewSupportedVerdicts = new Set(['direct', 'equivalent', 'transferable'])
+const previewVerdictByMatchType = { related: 'transferable', equivalent: 'equivalent' }
+
+/**
+ * 与后端 artifex.matching.gaps 同一套分区：三列只覆盖岗位要求集合，已具备 /
+ * 待提升按证据引擎的裁定强度归类（direct / equivalent → 已具备，transferable →
+ * 待提升），不是模型自报置信度的另一套阈值；额外优势单列，不计入已具备。
+ * 证据报告没给出"支持"裁定时（历史记录），回落到 match_type 的反向投影。
+ */
+function previewRequirementGaps(match) {
+  const report = match.evidence_report ?? {}
+  const skillByRequirement = new Map(
+    (report.job_profile?.requirements ?? [])
+      .filter((item) => typeof item.canonical_skill_id === 'string')
+      .map((item) => [item.requirement_id, item.canonical_skill_id]),
+  )
+  const verdictBySkill = new Map()
+  for (const assessment of report.assessments ?? []) {
+    const skillId = skillByRequirement.get(assessment.requirement_id)
+    if (skillId && previewSupportedVerdicts.has(assessment.verdict)) {
+      verdictBySkill.set(skillId, assessment.verdict)
+    }
+  }
+  const owned = []
+  const improve = []
+  for (const skill of match.matched_skills ?? []) {
+    const verdict = verdictBySkill.get(skill.skill_id)
+      ?? previewVerdictByMatchType[skill.match_type]
+      ?? 'direct'
+    if (verdict === 'transferable') improve.push(skill)
+    else owned.push(skill)
+  }
+  return {
+    owned,
+    improve,
+    missing: match.missing_skills ?? [],
+    advantage: match.advantage_skills ?? [],
+  }
+}
+
 function matchLevel(score) {
   if (score >= 0.8) return 'excellent'
   if (score >= 0.6) return 'good'
@@ -4955,6 +5004,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const versions = ensurePreviewResumeVersions(record)
       const history = previewTalentMatches(parts[2], access.workspace.workspace_id)
       const latestMatch = history[0] ?? null
+      const latestGaps = latestMatch ? previewRequirementGaps(latestMatch) : null
       const targetJob = latestMatch
         ? (getMatchingJob(latestMatch.target_job_id)?.job_name ?? latestMatch.target_job_id)
         : null
@@ -4991,14 +5041,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           })),
           history_truncated: false,
           history_limit: 100,
-          latest_report: latestMatch ? {
+          latest_report: latestMatch && latestGaps ? {
             report_id: latestMatch.match_id,
             score: Math.round(clampScore(latestMatch.overall_score) * 100),
             job_name: targetJob,
-            missing: latestMatch.missing_skills?.length ?? 0,
-            improve: (latestMatch.matched_skills ?? []).filter((skill) => skill.score < 0.75).length,
-            owned: (latestMatch.matched_skills ?? []).filter((skill) => skill.score >= 0.75).length
-              + (latestMatch.advantage_skills?.length ?? 0),
+            missing: latestGaps.missing.length,
+            improve: latestGaps.improve.length,
+            owned: latestGaps.owned.length,
           } : null,
         }, 'req_preview_resume_workbench_talent'),
       }

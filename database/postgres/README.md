@@ -1056,7 +1056,7 @@ CREATE INDEX ix_graph_snapshots_created_at
     `20260822_0056` 合并该分支与 main 的岗位演化分支；`20260828_0078`
     增加有界增量 JD 文本索引，`20260828_0079` 将内容关系收窄为纯自动判定、
     删除人工复核字段，并让 policy-v3 的独立抄袭信号不再阻塞综合分）。
-20. 2026-08-28 之后的后续 migration（链末端 `20260904_0095`；`5cc2f6fc2da3` 为合并
+20. 2026-08-28 之后的后续 migration（链末端 `20260904_0096`；`5cc2f6fc2da3` 为合并
     岗位演化分支与来源岗位分支的 merge 修订）：`20260828_0080`—`0082` 把 JD 内容关系
     收窄为跨来源、版本化跨源分数快照并校正质量有效期窗口；`20260829_0079` 按 Run
     索引 Agent Tool 回执；`20260830_0080` 增加 Dashboard 来源维度索引；`20260830_0081`
@@ -1068,7 +1068,12 @@ CREATE INDEX ix_graph_snapshots_created_at
     `20260901_0090` 组织生命周期与审计；`20260901_0091` Agent 工作台偏好与通知收件箱；
     `20260902_0092` 移除用户可配置的 Agent 运行预算；`20260902_0093` 用户头像；
     `20260902_0094` Agent 会话置顶与可逆归档；`20260904_0095` 把全局认证事件从
-    工作区级 audit_logs 搬到无工作区的 auth_audit_logs（含历史行迁移）。
+    工作区级 audit_logs 搬到无工作区的 auth_audit_logs（含历史行迁移）；
+    `20260904_0096` 新兴岗位候选补齐岗位五要素中的核心职责 / 典型行业应用场景
+    （`emerging_role_candidates.core_responsibilities` / `application_scenarios`，
+    JSONB 字符串数组），并为 Agent 监督会话增加独立的 `decision_sequence`：R2 Action
+    的决策契约改绑它，pause / resume 只前移 `command_sequence`，不再让已批准未执行的
+    Action 失效（回填为当时的 command_sequence，迁移前的批准继续有效）。
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
@@ -1091,7 +1096,7 @@ CREATE INDEX ix_graph_snapshots_created_at
 
 ## 附录：当前 head 的完整表清单
 
-上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-04，迁移链末端 `20260904_0095`，共 138 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
+上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-04，迁移链末端 `20260904_0096`，共 138 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
 
 ```bash
 cd backend && uv run python -c "import artifex.models; from artifex.models.base import Base; print('\n'.join(sorted(Base.metadata.tables)))"
@@ -1109,7 +1114,7 @@ cd backend && uv run python -c "import artifex.models; from artifex.models.base 
 | `agent_run_leases` | `AgentRunLease` | `agent` | 7 |  |
 | `agent_runs` | `AgentRun` | `agent` | 34 |  |
 | `agent_sessions` | `AgentSession` | `agent` | 10 |  |
-| `agent_supervision_sessions` | `AgentSupervisionSession` | `agent` | 14 |  |
+| `agent_supervision_sessions` | `AgentSupervisionSession` | `agent` | 15 |  |
 | `agent_tool_invocations` | `AgentToolInvocation` | `agent_action` | 14 |  |
 | `agent_tool_receipts` | `AgentToolReceipt` | `agent_action` | 16 |  |
 | `agent_workbench_preferences` | `AgentWorkbenchPreference` | `agent` | 10 | Server-owned Agent defaults for one actor inside one Workspace. |
@@ -1150,7 +1155,7 @@ cd backend && uv run python -c "import artifex.models; from artifex.models.base 
 | `ecosystem_trend_topic_evidence` | `EcosystemTrendTopicEvidence` | `ecosystem_trend` | 2 | Exact evidence lineage for a versioned topic snapshot. |
 | `ecosystem_trend_topic_snapshots` | `EcosystemTrendTopicSnapshot` | `ecosystem_trend` | 7 | Versioned lifecycle score for one stable capability topic. |
 | `ecosystem_trend_topics` | `EcosystemTrendTopic` | `ecosystem_trend` | 20 | Durable open-world topic identity shared by every scan snapshot. |
-| `emerging_role_candidates` | `EmergingRoleCandidate` | `emerging_role` | 15 | 一个新兴岗位候选定义（由同类新颖岗位聚类而来）。 |
+| `emerging_role_candidates` | `EmergingRoleCandidate` | `emerging_role` | 17 | 一个新兴岗位候选定义（由同类新颖岗位聚类而来）。 |
 | `emerging_role_discovery_runs` | `EmergingRoleDiscoveryRun` | `emerging_role` | 10 | 一次新兴岗位发现分析的运行记录（版本化，供稳定性复算）。 |
 | `emerging_role_members` | `EmergingRoleMember` | `emerging_role` | 10 | 某个新兴岗位候选聚合到的成员岗位概念。 |
 | `emerging_role_skills` | `EmergingRoleSkill` | `emerging_role` | 8 | 新兴岗位候选聚合出的核心技能画像。 |

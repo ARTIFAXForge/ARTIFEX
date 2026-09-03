@@ -23,7 +23,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from artifex.models.base import WorkspaceScoped
@@ -117,6 +119,14 @@ class EmergingRoleCandidate(WorkspaceScoped, Base):
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     field_hint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    # 赛题要求的岗位五要素里，「核心职责」与「典型行业应用场景」由成员岗位版本的
+    # 职责 / 场景聚合而来（去重、按覆盖成员数排序），与技能画像一样是确定性输出。
+    core_responsibilities: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    application_scenarios: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     novelty_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     coherence_score: Mapped[Decimal] = mapped_column(
         Numeric(5, 4),

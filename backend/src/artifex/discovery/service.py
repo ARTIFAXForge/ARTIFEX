@@ -87,6 +87,8 @@ class CandidateListView:
 class CandidateDetailView(CandidateListView):
     members: tuple[MemberView, ...] = ()
     skills: tuple[SkillView, ...] = ()
+    core_responsibilities: tuple[str, ...] = ()
+    application_scenarios: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +149,8 @@ def build_run_record(
                     )
                     for skill in candidate.skills
                 ),
+                core_responsibilities=tuple(candidate.core_responsibilities),
+                application_scenarios=tuple(candidate.application_scenarios),
             )
         )
     return DiscoveryRunRecord(
@@ -348,6 +352,8 @@ class EmergingRoleService:
                 )
                 for skill in record.skills
             ),
+            core_responsibilities=tuple(record.core_responsibilities),
+            application_scenarios=tuple(record.application_scenarios),
         )
 
 

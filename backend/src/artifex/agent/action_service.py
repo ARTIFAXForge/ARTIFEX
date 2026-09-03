@@ -285,6 +285,10 @@ class AgentActionService:
             ),
         )
         next_supervision_revision = supervision.command_sequence + 1
+        # 决策契约绑定的是监督会话的决策序号，而不是 command_sequence：后者每条
+        # 运行控制命令都会前移，approve → pause → resume 之后本次批准就会在执行前
+        # 的活体校验里被判为过期；决策序号只在决策边界（决策落库、取消）前移。
+        next_decision_revision = supervision.decision_sequence + 1
         decision_id = _new_id("agdec")
         contract = create_action_decision(
             decision_id=decision_id,
@@ -293,7 +297,7 @@ class AgentActionService:
             decision_path=DecisionPath.HUMAN_REVIEW,
             supervision_ref=VersionedRef(
                 id=supervision.supervision_session_id,
-                revision=max(1, next_supervision_revision),
+                revision=max(1, next_decision_revision),
             ),
             workspace_authz_epoch=permission_snapshot.workspace_authz_epoch,
             policy_ref=_ASK_ME_POLICY_REF,
@@ -350,6 +354,7 @@ class AgentActionService:
         run.updated_at = now
         supervision.status = AgentSupervisionStatus.ACTIVE.value
         supervision.command_sequence = next_supervision_revision
+        supervision.decision_sequence = next_decision_revision
         supervision.pending_action_id = None
         supervision.pending_action_version = None
         supervision.updated_at = now

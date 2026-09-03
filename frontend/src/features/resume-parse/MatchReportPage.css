@@ -358,6 +358,65 @@
   color: var(--rpx-faint);
 }
 
+/* ———— 额外优势 ————
+   岗位未要求、候选人具备的技能。不做成第四列：三列是岗位要求集合的划分，
+   并排会让人误以为它也属于要求覆盖。 */
+
+.rpx-report__advantage {
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.rpx-report__advantage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rpx-report__advantage-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__advantage-count {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rpx-muted);
+}
+
+.rpx-report__advantage-hint {
+  margin: 4px 0 10px;
+  font-size: 11.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-report__advantage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpx-report__advantage-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* 复用差距列的技能/注记排版，但这里是自适应宽度的条目，不要把注记推到行尾。 */
+.rpx-report__advantage-item .rpx-report__gap-note {
+  margin-left: 0;
+}
+
 /* ———— 学习路径卡 ———— */
 
 .rpx-report__path {
@@ -387,12 +446,25 @@
   color: var(--rpx-faint);
 }
 
+/* 来源标记：evidence_fallback（无模型时的保守兜底）必须一眼可见，
+   不能让读者把它当成 AI 规划。 */
+.rpx-report__path-generator {
+  margin-left: 8px;
+}
+
 .rpx-report__path-generate {
   margin-left: auto;
   font-size: 12px;
   font-weight: 600;
   padding: 6px 14px;
   border-radius: 5px;
+}
+
+.rpx-report__plan-warning {
+  margin: -8px 0 12px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--rpx-amber);
 }
 
 /* 生成结果行内提示（按钮下方） */
@@ -493,6 +565,30 @@
   font-size: 11.5px;
   color: var(--rpx-ink-3);
   line-height: 1.6;
+}
+
+/* 阶段明细清单：学习主题 / 实练任务 / 验收标准 / 交付物，
+   标题与条目同排以压住高度，时间线整体仍是三阶段一屏。 */
+.rpx-report__stage-detail {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.rpx-report__stage-detail-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--rpx-faint);
+  line-height: 1.7;
+}
+
+.rpx-report__stage-detail-list {
+  margin: 0;
+  padding-left: 14px;
+  font-size: 11px;
+  color: var(--rpx-ink-3);
+  line-height: 1.7;
 }
 
 .rpx-report__stage-resources {

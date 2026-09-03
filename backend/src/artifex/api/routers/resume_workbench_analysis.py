@@ -39,12 +39,14 @@ from artifex.matching import (
     MatchingService,
     ResumeNotFoundError as MatchResumeNotFoundError,
 )
+from artifex.matching.gaps import partition_requirement_gaps
 from artifex.matching.limits import (
     MAX_MATCH_IDENTIFIER_CHARS,
     MAX_RESUME_IDENTIFIER_CHARS,
 )
 from artifex.models.enums import RequirementType, ReviewStatus
 from artifex.models.matching import MatchStatus
+from artifex.models.matching_evidence import RequirementVerdict
 from artifex.ontology.job_service import (
     JobNotFoundError as CatalogJobNotFoundError,
 )
@@ -53,6 +55,7 @@ from artifex.recommendation import (
     CreateLearningPathCommand,
     GetLatestLearningPathQuery,
     LearningPathResult,
+    LearningPathStepResult,
     RecommendationService,
     RecommendationValidationError,
     TargetJobMismatchError,
@@ -113,6 +116,17 @@ _MATCH_TYPE_LABELS = {
     "broader": "泛化匹配",
     "related": "相关匹配",
 }
+# 已具备 / 待提升按证据引擎的裁定归类（artifex.matching.gaps），标签随裁定走；
+# 「匹配度」仍展示模型自报的置信度，但不再拿它当分桶阈值。
+_VERDICT_LABELS = {
+    RequirementVerdict.DIRECT: "直接胜任",
+    RequirementVerdict.EQUIVALENT: "等价胜任",
+    RequirementVerdict.TRANSFERABLE: "可迁移经验",
+}
+# 学习路径来源：规划引擎只产出这两种 generator；未知值按兜底处理，宁可多标一次
+# 「保守兜底」，也不能把非模型输出冒充 AI 规划。
+_STRUCTURED_LLM_GENERATOR = "structured_llm"
+_FALLBACK_GENERATOR = "evidence_fallback"
 _DIMENSIONS = (
     ("required_skills", "必备技能"),
     ("preferred_skills", "加分技能"),
@@ -179,34 +193,52 @@ def _job_evidence_count(result: MatchDetailResult, skill_id: str) -> int | None:
     return None
 
 
+def _learning_stage(index: int, step: LearningPathStepResult) -> dict[str, Any]:
+    """把规划引擎的一个阶段原样投影到报告：主题 / 任务 / 验收 / 交付物全部透传。"""
+
+    objective = step.objective.strip()
+    content = (
+        objective
+        or " · ".join(step.learning_tasks)
+        or " · ".join(step.target_skills)
+        or step.deliverable
+    )
+    resources = " · ".join(step.resources)
+    if not resources and step.practice_tasks:
+        resources = f"{len(step.practice_tasks)} 项实练任务"
+    phase = _value(step.phase_type)
+    phase_label = _PHASE_LABELS.get(str(phase), str(phase))
+    ordinal = _STAGE_ORDINALS[index] if index < len(_STAGE_ORDINALS) else str(index + 1)
+    deliverable = step.deliverable.strip()
+    return {
+        "label": f"阶段{ordinal} · {phase_label}",
+        "title": step.title,
+        "content": content,
+        "resources": resources,
+        "topics": list(step.learning_tasks),
+        "tasks": list(step.practice_tasks),
+        "acceptance_criteria": list(step.checkpoints),
+        "deliverables": [deliverable] if deliverable else [],
+        "evidence_to_collect": list(step.evidence_to_collect),
+        "retest_from": None,
+        "retest_to": None,
+    }
+
+
+def _plan_generator(result: LearningPathResult) -> str:
+    generator = str(result.generator or "").strip()
+    return (
+        _STRUCTURED_LLM_GENERATOR
+        if generator == _STRUCTURED_LLM_GENERATOR
+        else _FALLBACK_GENERATOR
+    )
+
+
 def _learning_plan(result: LearningPathResult) -> dict[str, Any]:
-    stages: list[dict[str, Any]] = []
-    for index, step in enumerate(sorted(result.steps, key=lambda item: item.order)):
-        objective = step.objective.strip()
-        content = (
-            objective
-            or " · ".join(step.learning_tasks)
-            or " · ".join(step.target_skills)
-            or step.deliverable
-        )
-        resources = " · ".join(step.resources)
-        if not resources and step.practice_tasks:
-            resources = f"{len(step.practice_tasks)} 项实练任务"
-        phase = _value(step.phase_type)
-        phase_label = _PHASE_LABELS.get(str(phase), str(phase))
-        ordinal = (
-            _STAGE_ORDINALS[index] if index < len(_STAGE_ORDINALS) else str(index + 1)
-        )
-        stages.append(
-            {
-                "label": f"阶段{ordinal} · {phase_label}",
-                "title": step.title,
-                "content": content,
-                "resources": resources,
-                "retest_from": None,
-                "retest_to": None,
-            }
-        )
+    stages = [
+        _learning_stage(index, step)
+        for index, step in enumerate(sorted(result.steps, key=lambda item: item.order))
+    ]
     if result.summary.strip():
         strategy = f"策略：{result.summary.strip()}"
     elif result.starting_point.strip() and result.target_outcome.strip():
@@ -219,6 +251,9 @@ def _learning_plan(result: LearningPathResult) -> dict[str, Any]:
         "learning_path_id": result.learning_path_id,
         "strategy": strategy,
         "stages": stages,
+        # 无模型的保守兜底必须带上来源标记，界面据此显式标注，不得冒充 AI 规划。
+        "generator": _plan_generator(result),
+        "generation_warning": result.generation_warning,
     }
 
 
@@ -229,32 +264,32 @@ def _match_report(
     path: LearningPathResult | None,
     talent_name: str | None = None,
 ) -> dict[str, Any]:
+    # 三列差距只在岗位要求集合上划分；分桶依据是证据引擎的裁定强度（与评分同一张
+    # 表），不是模型自报置信度 ≥ 0.75 的另一套尺子。额外优势单列，不混进「已具备」。
+    partition = partition_requirement_gaps(result)
     owned = [
         {
-            "skill": item.skill_name,
+            "skill": item.detail.skill_name,
             "note": (
-                f"{_MATCH_TYPE_LABELS.get(str(_value(item.match_type)), str(_value(item.match_type)))}"
-                f" · 匹配度 {round(item.score * 100)}"
+                f"{_VERDICT_LABELS[item.verdict]} · "
+                f"{_match_type_label(item.detail.match_type)}"
+                f" · 匹配度 {round(item.detail.score * 100)}"
             ),
         }
-        for item in result.matched_skills
-        if item.score >= 0.75
+        for item in partition.owned
     ]
-    owned.extend(
-        {"skill": item.skill_name, "note": item.reason}
-        for item in result.advantage_skills
-    )
     improve = [
         {
-            "skill": item.skill_name,
-            "required": _gap_requirement(item.requirement_type),
+            "skill": item.detail.skill_name,
+            "required": _gap_requirement(item.detail.requirement_type),
             "note": (
-                f"当前匹配度 {round(item.score * 100)} · "
-                f"{_MATCH_TYPE_LABELS.get(str(_value(item.match_type)), str(_value(item.match_type)))}"
+                f"{_VERDICT_LABELS[item.verdict]} · "
+                f"证据强度 {round(item.strength * 100)} · "
+                f"当前匹配度 {round(item.detail.score * 100)} · "
+                f"{_match_type_label(item.detail.match_type)}"
             ),
         }
-        for item in result.matched_skills
-        if item.score < 0.75
+        for item in partition.improve
     ]
     missing = [
         {
@@ -263,7 +298,10 @@ def _match_report(
             "note": item.reason,
             "jd_evidence_count": _job_evidence_count(result, item.skill_id),
         }
-        for item in result.missing_skills
+        for item in partition.missing
+    ]
+    advantage = [
+        {"skill": item.skill_name, "note": item.reason} for item in partition.advantage
     ]
     dimension_scores = result.dimension_scores or {}
     match_level = str(_value(result.match_level))
@@ -294,16 +332,28 @@ def _match_report(
             }
             for key, label in _DIMENSIONS
         ],
-        "gaps": {"owned": owned, "improve": improve, "missing": missing},
+        "gaps": {
+            "owned": owned,
+            "improve": improve,
+            "missing": missing,
+            "advantage": advantage,
+        },
         "path": (
             {
                 "strategy": plan["strategy"],
                 "stages": plan["stages"],
+                "generator": plan["generator"],
+                "generation_warning": plan["generation_warning"],
             }
             if path is not None and (plan := _learning_plan(path))
             else None
         ),
     }
+
+
+def _match_type_label(match_type: Any) -> str:
+    value = str(_value(match_type))
+    return _MATCH_TYPE_LABELS.get(value, value)
 
 
 async def _get_catalog_job(service: JobService, job_id: str) -> Any | None:
