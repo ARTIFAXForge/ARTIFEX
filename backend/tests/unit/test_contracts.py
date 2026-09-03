@@ -2335,10 +2335,7 @@ OPENAPI_EXAMPLE_CASES = [
     ("JobDetailResponse", "job-detail.json"),
     ("ExtractionCurrentResponse", "extraction-current.json"),
     ("ExtractionMutationRequest", "extraction-update-request.json"),
-    (
-        "EmergingJobCandidateDetailResponse",
-        "emerging-job-candidate-detail.json",
-    ),
+    ("EmergingRoleDetailResponse", "emerging-role-candidate-detail.json"),
     ("SkillListResponse", "skill-list.json"),
     ("CreateSkillRequest", "skill-create-request.json"),
     ("SkillMutationResponse", "skill-create-response.json"),
@@ -2415,6 +2412,86 @@ def test_job_detail_example_matches_runtime_response_model() -> None:
     from artifex.api.schemas.job import JobDetailResponse
 
     JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
+
+
+def test_emerging_role_candidate_example_matches_runtime_response_model() -> None:
+    from artifex.api.schemas.emerging_job import EmergingRoleDetailResponse
+
+    response = EmergingRoleDetailResponse.model_validate(
+        load_json(API_EXAMPLES / "emerging-role-candidate-detail.json")
+    )
+    # 岗位五要素齐全：名称、摘要、核心职责、技能画像、典型行业应用场景。
+    assert response.data.core_responsibilities
+    assert response.data.application_scenarios
+    assert response.data.skills
+
+
+def test_emerging_candidate_contract_has_exactly_one_live_schema_family() -> None:
+    """候选契约只能有一份：此前 EmergingJobCandidate* 是一组无任何路径引用的
+    孤儿 schema，唯一的用途是让一个示例文件"验绿"，把它们删掉后，真正被
+    /emerging-jobs/candidates 引用的 EmergingRoleCandidateDetail 必须与运行时
+    响应模型同形，且携带赛题要求的核心职责 / 应用场景。"""
+
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    schemas = static["components"]["schemas"]
+    orphans = sorted(name for name in schemas if name.startswith("EmergingJobCandidate"))
+    assert orphans == []
+
+    runtime = create_app().openapi()
+    static_shape = openapi_component_shape(static, "EmergingRoleCandidateDetail")
+    assert static_shape == openapi_component_shape(runtime, "EmergingRoleCandidateDetail")
+    properties, required = static_shape
+    assert {"core_responsibilities", "application_scenarios"} <= properties
+    assert {"core_responsibilities", "application_scenarios"} <= required
+    detail_ref = static["paths"]["/emerging-jobs/candidates/{candidate_id}"]["get"][
+        "responses"
+    ]["200"]["content"]["application/json"]["schema"]["$ref"]
+    assert detail_ref == "#/components/schemas/EmergingRoleDetailResponse"
+
+    # 候选详情只剩这一份 schema，且它确实被路径引用到（孤儿 schema 会让示例
+    # 校验"验绿"却与真实响应无关，正是这次审计发现的问题）。
+    reachable = _schemas_reachable_from_paths(static)
+    candidate_details = sorted(
+        name
+        for name in schemas
+        if name.startswith("Emerging") and name.endswith("CandidateDetail")
+    )
+    assert candidate_details == ["EmergingRoleCandidateDetail"]
+    unreachable = sorted(
+        name for name in schemas if name.startswith("Emerging") and name not in reachable
+    )
+    assert unreachable == []
+
+
+def _schemas_reachable_from_paths(document: dict[str, Any]) -> set[str]:
+    """从 paths 出发传递闭包地收集所有被引用到的 components.schemas 名字。"""
+
+    schemas = document["components"]["schemas"]
+
+    def references(node: Any) -> list[str]:
+        found: list[str] = []
+        if isinstance(node, dict):
+            reference = node.get("$ref")
+            if isinstance(reference, str) and "/components/schemas/" in reference:
+                found.append(reference.rsplit("/", maxsplit=1)[-1])
+            for value in node.values():
+                found.extend(references(value))
+        elif isinstance(node, list):
+            for value in node:
+                found.extend(references(value))
+        return found
+
+    reachable: set[str] = set()
+    pending = list(references(document.get("paths") or {}))
+    while pending:
+        name = pending.pop()
+        if name in reachable or name not in schemas:
+            continue
+        reachable.add(name)
+        pending.extend(references(schemas[name]))
+    return reachable
 
 
 def test_discovery_run_record_example_matches_runtime_response_model() -> None:

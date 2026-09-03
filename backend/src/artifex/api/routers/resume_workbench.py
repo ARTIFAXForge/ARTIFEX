@@ -28,6 +28,7 @@ from artifex.matching import (
     ListMatchesQuery,
     MatchingService,
 )
+from artifex.matching.gaps import partition_requirement_gaps
 from artifex.models.matching import MatchStatus
 
 
@@ -317,24 +318,15 @@ async def get_talent(
                     "job_name": (
                         _target_job_label(latest_match) or latest_match.target_job_id
                     ),
-                    "missing": len(latest_match_detail.missing_skills),
-                    "improve": len(
-                        [
-                            value
-                            for value in latest_match_detail.matched_skills
-                            if value.score < 0.75
-                        ]
-                    ),
-                    "owned": len(
-                        [
-                            value
-                            for value in latest_match_detail.matched_skills
-                            if value.score >= 0.75
-                        ]
-                    )
-                    + len(latest_match_detail.advantage_skills),
+                    # 与诊断报告同一套分区：三列只覆盖岗位要求集合，按裁定强度分桶，
+                    # 额外优势不计入「已具备」。
+                    "missing": len(gaps.missing),
+                    "improve": len(gaps.improve),
+                    "owned": len(gaps.owned),
                 }
-                if latest_match is not None and latest_match_detail is not None
+                if latest_match is not None
+                and latest_match_detail is not None
+                and (gaps := partition_requirement_gaps(latest_match_detail))
                 else None
             ),
         }

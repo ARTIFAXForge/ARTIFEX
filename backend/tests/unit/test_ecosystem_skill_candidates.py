@@ -86,6 +86,68 @@ def test_declining_ecosystem_signal_is_not_promoted_as_a_new_formal_skill() -> N
     assert candidates[0].status == "observed"
 
 
+def _unverified(topic_id: str, evidence_id: str) -> TrendTopicSignal:
+    """一条同属该能力、但达不到验证门槛的观测信号。"""
+
+    return replace(
+        _signal(),
+        topic_id=topic_id,
+        confidence=0.5,
+        independent_event_count=1,
+        source_count=1,
+        source_role_count=1,
+        practice_source_count=0,
+        entity_count=1,
+        lifecycle_state="emerging",
+        evidence_ids=(evidence_id,),
+    )
+
+
+def test_verified_candidate_keeps_its_verifying_evidence_after_the_cap() -> None:
+    # F086：证据在 16 条处截断。此前按 id 字典序截断，一个 verified 候选完全可能
+    # 把支撑它通过验证的那条证据挤掉，只剩下一堆未验证观测的证据 —— 候选写着
+    # verified，却拿不出任何验证依据。截断必须先按「能让候选通过验证的信号」排序。
+    verified = replace(
+        _signal(),
+        topic_id="topic_zzz_verified",  # 字典序最靠后，旧实现下必被截掉
+        evidence_ids=("zz_ev_verified",),
+    )
+    noise = tuple(
+        _unverified(f"topic_aa_{index:02d}", f"aa_ev_{index:02d}")
+        for index in range(20)
+    )
+
+    candidates = build_ecosystem_skill_candidates((*noise, verified), definitions=())
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.status == "verified"
+    assert len(candidate.evidence_ids) == 16
+    assert candidate.evidence_ids[0] == "zz_ev_verified"
+    assert "zz_ev_verified" in candidate.ecosystem_evidence_ids
+
+
+def test_candidate_topic_ids_are_capped_with_the_verified_topic_first() -> None:
+    # 主题 id 同理（上限 4 条）：验证信号所属的主题必须留下，否则回溯不到
+    # 候选到底是被哪个主题验证的。
+    verified = replace(
+        _signal(),
+        topic_id="topic_zzz_verified",
+        evidence_ids=("zz_ev_verified",),
+    )
+    noise = tuple(
+        _unverified(f"topic_aa_{index:02d}", f"aa_ev_{index:02d}")
+        for index in range(8)
+    )
+
+    candidate = build_ecosystem_skill_candidates(
+        (*noise, verified), definitions=()
+    )[0]
+
+    assert len(candidate.topic_ids) == 4
+    assert candidate.topic_ids[0] == "topic_zzz_verified"
+
+
 def test_candidate_name_variants_share_the_durable_capability_identity() -> None:
     variant = replace(
         _signal(),

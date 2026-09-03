@@ -1,0 +1,70 @@
+{
+  "success": true,
+  "data": {
+    "candidate_id": "emr_3f1c9d2a7b4e6c01",
+    "discovery_run_id": "run_9a8b7c6d5e4f3a2b",
+    "name": "大模型应用平台工程师",
+    "field_hint": "artificial_intelligence",
+    "summary": "拟新设岗位「大模型应用平台工程师」：由 3 条新颖岗位概念聚合而来，新颖度 0.78、主题内聚度 0.71；核心技能：RAG 检索增强、提示工程、向量数据库。建议结合人工标注入评测集后再决定是否纳入领域字典。",
+    "novelty": 0.78,
+    "coherence": 0.71,
+    "member_count": 3,
+    "status": "needs_review",
+    "growing_share": 0.34,
+    "dynamic_evaluated_skills": 6,
+    "dynamic_sample_available": true,
+    "core_responsibilities": [
+      "搭建检索增强流水线并维护向量索引",
+      "设计提示词模板并评估回答质量",
+      "编排推理服务并监控延迟与成本"
+    ],
+    "application_scenarios": [
+      "企业知识库问答",
+      "智能客服"
+    ],
+    "members": [
+      {
+        "job_id": "job_llm_platform_001",
+        "name": "大模型应用平台工程师",
+        "field": "artificial_intelligence",
+        "novelty": 0.78,
+        "weight": 1.0
+      },
+      {
+        "job_id": "job_rag_engineer_002",
+        "name": "RAG 应用工程师",
+        "field": "artificial_intelligence",
+        "novelty": 0.78,
+        "weight": 1.0
+      }
+    ],
+    "skills": [
+      {
+        "skill_id": "skill_rag",
+        "name": "RAG 检索增强",
+        "requirement_type": "required",
+        "weight": 0.88,
+        "member_count": 3
+      },
+      {
+        "skill_id": "skill_prompt",
+        "name": "提示工程",
+        "requirement_type": "required",
+        "weight": 0.81,
+        "member_count": 3
+      },
+      {
+        "skill_id": "skill_vector_db",
+        "name": "向量数据库",
+        "requirement_type": "preferred",
+        "weight": 0.64,
+        "member_count": 2
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_mock_emerging_role_detail_001",
+    "timestamp": "2026-09-04T10:30:00+08:00"
+  }
+}

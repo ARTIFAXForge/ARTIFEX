@@ -33,7 +33,14 @@ from artifex.models.emerging_role import (
 )
 from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import ExtractionRevision, ExtractionRevisionIdempotency
-from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
+from artifex.models.job import (
+    Job,
+    JobResponsibility,
+    JobScenario,
+    JobVersion,
+    JobVersionSkill,
+    JobVersionSource,
+)
 from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
@@ -116,6 +123,10 @@ class EmergingRoleDiscoveryRepository:
             .order_by(Job.job_id, JobVersion.job_version_id, Skill.skill_id)
         )
         rows = (await self._session.execute(statement)).all()
+        # 岗位五要素里的职责 / 场景单独按已发布头版本读取：并进上面的技能连接会
+        # 让行数按「技能 × 职责 × 场景」膨胀。
+        responsibilities = await self._list_published_head_texts(JobResponsibility)
+        scenarios = await self._list_published_head_texts(JobScenario)
 
         grouped: dict[str, list[list[object]]] = {}
         for row in rows:
@@ -145,9 +156,36 @@ class EmergingRoleDiscoveryRepository:
                     name=str(first.job_name or first.normalized_name),
                     field=str(first.field),
                     skills=tuple(skills),
+                    responsibilities=responsibilities.get(job_version_id, ()),
+                    application_scenarios=scenarios.get(job_version_id, ()),
                 )
             )
         return tuple(listings)
+
+    async def _list_published_head_texts(
+        self,
+        model: type[JobResponsibility] | type[JobScenario],
+    ) -> dict[str, tuple[str, ...]]:
+        """按已发布岗位的权威头版本读取职责 / 场景文本（保持 sort_order 顺序）。"""
+        rows = (
+            await self._session.execute(
+                select(model.job_version_id, model.content)
+                .select_from(model)
+                .join(JobVersion, JobVersion.job_version_id == model.job_version_id)
+                .join(Job, Job.job_id == JobVersion.job_id)
+                .where(
+                    Job.status == PUBLISHED_JOB_STATUS,
+                    Job.published_version.is_not(None),
+                    JobVersion.version == Job.published_version,
+                    JobVersion.review_status == PUBLISHED_JOB_STATUS,
+                )
+                .order_by(model.job_version_id, model.sort_order, model.content)
+            )
+        ).all()
+        grouped: dict[str, list[str]] = {}
+        for row in rows:
+            grouped.setdefault(str(row.job_version_id), []).append(str(row.content))
+        return {key: tuple(values) for key, values in grouped.items()}
 
     async def list_generation_references(
         self,
@@ -344,6 +382,8 @@ class EmergingRoleDiscoveryRepository:
                 dynamic_evaluated_skills=candidate.dynamic_evaluated_skills,
                 dynamic_sample_available=candidate.dynamic_sample_available,
                 status=candidate.status,
+                core_responsibilities=list(candidate.core_responsibilities),
+                application_scenarios=list(candidate.application_scenarios),
             )
             for member in candidate.members:
                 orm_candidate.members.append(
@@ -543,7 +583,16 @@ def _candidate_record(
         dynamic_sample_available=bool(candidate.dynamic_sample_available),
         members=members,
         skills=skills,
+        core_responsibilities=_string_items(candidate.core_responsibilities),
+        application_scenarios=_string_items(candidate.application_scenarios),
     )
+
+
+def _string_items(value: object) -> tuple[str, ...]:
+    """JSONB 数组回读为字符串元组；非列表或非字符串条目一律丢弃，不猜。"""
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str) and item.strip())
 
 
 __all__ = ["EmergingRoleDiscoveryRepository"]

@@ -37,21 +37,37 @@ def _listing(
     *,
     field: str = FIELD,
     name: str | None = None,
+    preferred_skill_names: list[str] | None = None,
+    responsibilities: list[str] | None = None,
+    application_scenarios: list[str] | None = None,
 ) -> JobListing:
     return JobListing(
         job_id=job_id,
         job_version_id=f"v_{job_id}",
         name=name if name is not None else job_id,
         field=field,
-        skills=tuple(
-            ListingSkill(
-                skill_id=skill,
-                name=skill,
-                weight=1.0,
-                requirement_type="required",
+        skills=(
+            tuple(
+                ListingSkill(
+                    skill_id=skill,
+                    name=skill,
+                    weight=1.0,
+                    requirement_type="required",
+                )
+                for skill in skill_names
             )
-            for skill in skill_names
+            + tuple(
+                ListingSkill(
+                    skill_id=skill,
+                    name=skill,
+                    weight=1.0,
+                    requirement_type="preferred",
+                )
+                for skill in preferred_skill_names or ()
+            )
         ),
+        responsibilities=tuple(responsibilities or ()),
+        application_scenarios=tuple(application_scenarios or ()),
     )
 
 
@@ -192,10 +208,13 @@ def test_run_discovery_flags_only_emerging_themes() -> None:
     assert skill_names.isdisjoint({"Python", "PostgreSQL"})
 
 
-def test_candidate_skill_aggregation_marks_majority_as_required() -> None:
+def test_candidate_skill_aggregation_keeps_real_required_preferred_labels() -> None:
+    # F035：必备 / 加分沿用成员岗位版本上的真实标注。此前按出现频次把低频的必备
+    # 技能"降级"为加分，等于凭空捏造加分集合；只在成员里以 preferred 出现的技能
+    # 才是候选的加分技能。
     members = (
-        _listing("x1", ["技能A", "技能B"]),
-        _listing("x2", ["技能A", "技能C"]),
+        _listing("x1", ["技能A", "技能B"], preferred_skill_names=["技能E"]),
+        _listing("x2", ["技能A", "技能C"], preferred_skill_names=["技能E"]),
         _listing("x3", ["技能A", "技能D"]),
     )
     from artifex.discovery.define import _aggregate_skills
@@ -203,7 +222,242 @@ def test_candidate_skill_aggregation_marks_majority_as_required() -> None:
     skills = _aggregate_skills(members, min_members=1)
     skills_by_id = {skill.skill_id: skill for skill in skills}
     assert skills_by_id["技能A"].requirement_type == "required"
+    # 只出现 1 次（少于半数成员）的必备技能仍是必备，不因频次被降级。
+    assert skills_by_id["技能B"].requirement_type == "required"
+    assert skills_by_id["技能D"].requirement_type == "required"
+    # 加分技能来自岗位版本上真实的 preferred 标注。
+    assert skills_by_id["技能E"].requirement_type == "preferred"
+    assert {
+        skill.skill_id for skill in skills if skill.requirement_type == "preferred"
+    } == {"技能E"}
+    # 输出先必备后加分，同类内确定性排序。
+    assert [skill.skill_id for skill in skills] == [
+        "技能A",
+        "技能B",
+        "技能C",
+        "技能D",
+        "技能E",
+    ]
+
+
+def test_candidate_skill_aggregation_promotes_a_mixed_label_skill_to_required() -> None:
+    # 同一技能在部分成员上是必备、在另一些成员上是加分：只要有成员把它标为必备，
+    # 候选就按必备处理（宁可高估要求，不能把真实的必备说成加分）。
+    members = (
+        _listing("x1", ["技能A"], preferred_skill_names=["技能B"]),
+        _listing("x2", [], preferred_skill_names=["技能A", "技能B"]),
+        _listing("x3", [], preferred_skill_names=["技能A", "技能B"]),
+    )
+    from artifex.discovery.define import _aggregate_skills
+
+    skills_by_id = {
+        skill.skill_id: skill for skill in _aggregate_skills(members, min_members=1)
+    }
+    assert skills_by_id["技能A"].requirement_type == "required"
+    assert skills_by_id["技能A"].member_count == 3
     assert skills_by_id["技能B"].requirement_type == "preferred"
+
+
+def test_candidate_skills_ignore_requirement_types_outside_the_job_contract() -> None:
+    # 岗位版本上只有 required / preferred 两种标注；其他取值（脏数据）一律不入画像。
+    from artifex.discovery.define import _aggregate_skills
+
+    members = (
+        JobListing(
+            job_id="x1",
+            job_version_id="v_x1",
+            name="x1",
+            field=FIELD,
+            skills=(
+                ListingSkill(
+                    skill_id="技能A",
+                    name="技能A",
+                    weight=1.0,
+                    requirement_type="required",
+                ),
+                ListingSkill(
+                    skill_id="技能未知",
+                    name="技能未知",
+                    weight=1.0,
+                    requirement_type="nice_to_have",
+                ),
+            ),
+        ),
+    )
+
+    assert [skill.skill_id for skill in _aggregate_skills(members, min_members=1)] == [
+        "技能A"
+    ]
+
+
+def test_candidate_brief_aggregates_by_member_coverage_and_drops_blanks() -> None:
+    # F034：核心职责 / 应用场景由成员岗位版本聚合。覆盖成员多的排前面，同覆盖度
+    # 按首次出现顺序；大小写与空白差异视为同一条；空白条目丢弃。
+    from artifex.discovery.define import _aggregate_brief
+
+    members = (
+        _listing(
+            "m1",
+            ["技能A"],
+            responsibilities=["搭建 RAG 流水线", "  ", "维护向量索引"],
+        ),
+        _listing(
+            "m2",
+            ["技能A"],
+            responsibilities=["评估回答质量", "搭建  rag   流水线"],
+        ),
+        _listing("m3", ["技能A"], responsibilities=["搭建 RAG 流水线"]),
+    )
+
+    assert _aggregate_brief(members, attribute="responsibilities", limit=8) == (
+        "搭建 RAG 流水线",
+        "维护向量索引",
+        "评估回答质量",
+    )
+
+
+def test_candidate_brief_counts_a_repeated_item_once_per_member_and_caps() -> None:
+    from artifex.discovery.define import (
+        MAX_CANDIDATE_RESPONSIBILITIES,
+        MAX_CANDIDATE_SCENARIOS,
+        _aggregate_brief,
+    )
+
+    # 同一成员内重复的条目只记 1 次覆盖，不能靠自我重复挤掉别人。
+    members = (
+        _listing("m1", ["技能A"], responsibilities=["职责X", "职责X", "职责X"]),
+        _listing("m2", ["技能A"], responsibilities=["职责Y"]),
+        _listing("m3", ["技能A"], responsibilities=["职责Y"]),
+    )
+    assert _aggregate_brief(members, attribute="responsibilities", limit=8) == (
+        "职责Y",
+        "职责X",
+    )
+
+    # 与岗位工具一致的条数上限：职责 <= 8、场景 <= 5。
+    wide = (
+        _listing(
+            "m1",
+            ["技能A"],
+            responsibilities=[f"职责{index}" for index in range(12)],
+            application_scenarios=[f"场景{index}" for index in range(12)],
+        ),
+    )
+    assert (
+        len(
+            _aggregate_brief(
+                wide,
+                attribute="responsibilities",
+                limit=MAX_CANDIDATE_RESPONSIBILITIES,
+            )
+        )
+        == 8
+    )
+    assert (
+        len(
+            _aggregate_brief(
+                wide,
+                attribute="application_scenarios",
+                limit=MAX_CANDIDATE_SCENARIOS,
+            )
+        )
+        == 5
+    )
+
+
+def test_pipeline_candidate_carries_core_responsibilities_and_scenarios() -> None:
+    # F034：候选必须带齐岗位五要素里的核心职责与典型行业应用场景，
+    # 而不只是名称 / 摘要 / 技能画像。
+    ordinary = tuple(
+        _listing(f"o{index}", ["Python", "PostgreSQL", "Redis", "Docker", "Linux"])
+        for index in range(1, 6)
+    )
+    emerging = (
+        _listing(
+            "e1",
+            ["安全审计", "越权测试", "权限边界"],
+            responsibilities=["评估大模型应用的越权风险", "编写红队测试用例"],
+            application_scenarios=["金融风控", "政务问答"],
+        ),
+        _listing(
+            "e2",
+            ["安全审计", "对抗样本", "权限边界"],
+            responsibilities=["评估大模型应用的越权风险", "维护对抗样本库"],
+            application_scenarios=["金融风控"],
+        ),
+        _listing(
+            "e3",
+            ["越权测试", "提示注入", "权限边界"],
+            responsibilities=["评估大模型应用的越权风险"],
+            application_scenarios=["金融风控", "医疗问诊"],
+        ),
+    )
+
+    result = run_discovery((*ordinary, *emerging))
+
+    candidate = next(c for c in result.candidates if c.name == "e1")
+    assert candidate.core_responsibilities[0] == "评估大模型应用的越权风险"
+    assert set(candidate.core_responsibilities) == {
+        "评估大模型应用的越权风险",
+        "编写红队测试用例",
+        "维护对抗样本库",
+    }
+    assert candidate.application_scenarios[0] == "金融风控"
+    assert set(candidate.application_scenarios) == {
+        "金融风控",
+        "政务问答",
+        "医疗问诊",
+    }
+
+
+def test_candidate_brief_survives_run_record_and_detail_response() -> None:
+    # F034：职责 / 场景必须一路透传到候选详情响应，不能在落库记录或 API 投影里蒸发。
+    from artifex.api.routers.emerging_jobs import _candidate_detail_schema
+    from artifex.discovery.service import build_run_record
+
+    ordinary = tuple(
+        _listing(f"o{index}", ["Python", "PostgreSQL", "Redis", "Docker", "Linux"])
+        for index in range(1, 6)
+    )
+    emerging = (
+        _listing(
+            "e1",
+            ["安全审计", "越权测试", "权限边界"],
+            responsibilities=["评估大模型应用的越权风险"],
+            application_scenarios=["金融风控"],
+        ),
+        _listing(
+            "e2",
+            ["安全审计", "对抗样本", "权限边界"],
+            responsibilities=["评估大模型应用的越权风险"],
+            application_scenarios=["金融风控"],
+        ),
+        _listing(
+            "e3",
+            ["越权测试", "提示注入", "权限边界"],
+            responsibilities=["维护对抗样本库"],
+            application_scenarios=["医疗问诊"],
+        ),
+    )
+
+    record = build_run_record("ws_1", run_discovery((*ordinary, *emerging)))
+    candidate_record = next(
+        item for item in record.candidates if item.name == "e1"
+    )
+    assert candidate_record.core_responsibilities == (
+        "评估大模型应用的越权风险",
+        "维护对抗样本库",
+    )
+    assert candidate_record.application_scenarios == ("金融风控", "医疗问诊")
+
+    service = EmergingRoleService(SimpleNamespace(), SimpleNamespace())
+    detail = service._candidate_detail(candidate_record)
+    payload = _candidate_detail_schema(detail).model_dump(mode="json")
+    assert payload["core_responsibilities"] == [
+        "评估大模型应用的越权风险",
+        "维护对抗样本库",
+    ]
+    assert payload["application_scenarios"] == ["金融风控", "医疗问诊"]
 
 
 def test_eval_metrics_on_golden_emerging_labels() -> None:

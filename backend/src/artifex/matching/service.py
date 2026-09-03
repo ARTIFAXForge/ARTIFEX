@@ -73,6 +73,17 @@ from artifex.storage.postgres.matching import (
 from artifex.storage.postgres.resumes import ResumeRepository
 
 
+# 三档"支持"裁定与证据强度：评分时把裁定折成权重；简历工作台的差距报告用同一张
+# 表决定「已具备 / 待提升」的归属（DIRECT / EQUIVALENT → 已具备，TRANSFERABLE →
+# 待提升，见 artifex.matching.gaps），不再另用模型自报置信度的一套阈值。
+REQUIREMENT_EVIDENCE_STRENGTHS: Mapping[RequirementVerdict, float] = {
+    RequirementVerdict.DIRECT: 1.0,
+    RequirementVerdict.EQUIVALENT: 0.85,
+    RequirementVerdict.TRANSFERABLE: 0.65,
+}
+SUPPORTED_REQUIREMENT_VERDICTS = frozenset(REQUIREMENT_EVIDENCE_STRENGTHS)
+
+
 @dataclass(frozen=True, slots=True)
 class MatchedSkillDetail:
     skill_id: str
@@ -1685,16 +1696,8 @@ class MatchingService:
         missing: list[MissingSkillDetail] = []
         supported_weight = 0.0
         total_weight = 0.0
-        supported_verdicts = {
-            RequirementVerdict.DIRECT,
-            RequirementVerdict.EQUIVALENT,
-            RequirementVerdict.TRANSFERABLE,
-        }
-        evidence_strengths = {
-            RequirementVerdict.DIRECT: 1.0,
-            RequirementVerdict.EQUIVALENT: 0.85,
-            RequirementVerdict.TRANSFERABLE: 0.65,
-        }
+        supported_verdicts = SUPPORTED_REQUIREMENT_VERDICTS
+        evidence_strengths = REQUIREMENT_EVIDENCE_STRENGTHS
         skills_by_id = {item.skill_id: item for item in job_skills}
         relevant_groups = [
             group

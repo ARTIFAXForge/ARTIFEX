@@ -72,6 +72,24 @@ function GapTag({ required }: { required: GapRequired }) {
   )
 }
 
+/**
+ * 阶段明细的紧凑清单（学习主题 / 实练任务 / 验收标准 / 交付物）。
+ * 规划引擎没产出这一项时整块不渲染——留一个空标题等于告诉读者「这里本该有东西」。
+ */
+function StageDetail({ label, items }: { label: string; items: string[] }) {
+  if (items.length === 0) return null
+  return (
+    <div className="rpx-report__stage-detail">
+      <span className="rpx-report__stage-detail-label">{label}</span>
+      <ul className="rpx-report__stage-detail-list">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 type GapTone = 'green' | 'amber' | 'red'
 
 function GapColumn({
@@ -198,9 +216,9 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
   const owned = foldGap(report.gaps.owned, 4, ownedExpanded)
   const improve = foldGap(report.gaps.improve, 3, improveExpanded)
   const missing = foldGap(report.gaps.missing, 4, missingExpanded)
-  const displayedPath = plan
-    ? { strategy: plan.strategy, stages: plan.stages }
-    : report.path
+  // 刚生成的计划优先于报告里的旧计划；整体替换而不是只挑 strategy/stages，
+  // 否则来源标记会退回上一份计划的取值，把兜底方案说成 AI 规划。
+  const displayedPath = plan ?? report.path
 
   return (
     <div className="rpx rpx-report">
@@ -392,12 +410,53 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
         </GapColumn>
       </div>
 
+      {report.gaps.advantage.length > 0 && (
+        <section
+          className="rpx-report__advantage"
+          aria-label={text('额外优势', 'Extra advantages')}
+        >
+          <header className="rpx-report__advantage-head">
+            <h2 className="rpx-report__advantage-title">{text('额外优势', 'Extra advantages')}</h2>
+            <span className="rpx-report__advantage-count">
+              {`${report.gaps.advantage.length} ${text('项', 'items')}`}
+            </span>
+          </header>
+          {/* 岗位没有要求、候选人却具备的技能。刻意不并进上面三列：那三列是岗位
+              要求集合的划分，混进来会让「已具备」看起来覆盖了并不存在的要求。 */}
+          <p className="rpx-report__advantage-hint">
+            {text('岗位未要求，候选人具备；不计入上方三列的要求覆盖。', 'Not required by the job but present in the resume; excluded from the three requirement columns above.')}
+          </p>
+          <ul className="rpx-report__advantage-list">
+            {report.gaps.advantage.map((item) => (
+              <li key={item.skill} className="rpx-report__advantage-item">
+                <span className="rpx-report__gap-skill">{item.skill}</span>
+                <span className="rpx-report__gap-note">{item.note}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="rpx-report__path" aria-label={text('学习路径规划', 'Learning path planning')}>
         <header className="rpx-report__path-head">
           <h2 className="rpx-report__path-title">{text('学习路径规划', 'Learning path planning')}</h2>
           {displayedPath && (
             <span className="rpx-report__path-strategy">
               {displayedPath.strategy}
+            </span>
+          )}
+          {displayedPath?.generator === 'evidence_fallback' && (
+            <span
+              className="rpx-badge rpx-badge--amber rpx-report__path-generator"
+              title={
+                displayedPath.generation_warning ??
+                text(
+                  '无可用规划模型，按既有证据拼出的保守方案',
+                  'No planning model available; assembled conservatively from existing evidence',
+                )
+              }
+            >
+              {text('保守兜底方案', 'Conservative fallback plan')}
             </span>
           )}
           <button
@@ -419,6 +478,11 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
             {planError}
           </p>
         )}
+        {displayedPath?.generation_warning && (
+          <p className="rpx-report__plan-warning">
+            {displayedPath.generation_warning}
+          </p>
+        )}
         {displayedPath ? (
           <ol className="rpx-report__stages">
             {displayedPath.stages.map((stage) => (
@@ -430,6 +494,22 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                 <div className="rpx-report__stage-body">
                   <p className="rpx-report__stage-title">{stage.title}</p>
                   <p className="rpx-report__stage-content">{stage.content}</p>
+                  <StageDetail
+                    label={text('学习主题', 'Topics')}
+                    items={stage.topics}
+                  />
+                  <StageDetail
+                    label={text('实练任务', 'Tasks')}
+                    items={stage.tasks}
+                  />
+                  <StageDetail
+                    label={text('验收标准', 'Acceptance criteria')}
+                    items={stage.acceptance_criteria}
+                  />
+                  <StageDetail
+                    label={text('交付物', 'Deliverables')}
+                    items={stage.deliverables}
+                  />
                   {stage.retest_from !== null && stage.retest_to !== null ? (
                     <p className="rpx-report__stage-resources">
                       {text(`预估复测：${stage.retest_from} → `, `Estimated retest: ${stage.retest_from} → `)}

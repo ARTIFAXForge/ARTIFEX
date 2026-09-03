@@ -16,6 +16,7 @@ from artifex.agent.action_integrity import (
     validate_matching_create_action,
     validate_persisted_action_decision,
 )
+from artifex.agent.action_runtime import _supervised_decision_is_live
 from artifex.agent.action_service import (
     AgentActionService,
     HumanActionDecisionCommand,
@@ -221,14 +222,7 @@ def test_human_decision_is_formal_atomic_wakeup_and_never_executes_tool() -> Non
         next_attempt_at=None,
         updated_at=NOW,
     )
-    supervision = SimpleNamespace(
-        supervision_session_id="supervision_1",
-        status="waiting_decision",
-        command_sequence=0,
-        pending_action_id=action.action_id,
-        pending_action_version=action.action_version,
-        updated_at=NOW,
-    )
+    supervision = _supervision(action)
     repository = MagicMock(spec=AgentActionRepository)
     repository.get_owned_action_bundle = AsyncMock(
         return_value=(run, supervision, invocation, action)
@@ -306,14 +300,7 @@ def test_matching_action_decision_uses_exact_analysis_permission() -> None:
         next_attempt_at=None,
         updated_at=NOW,
     )
-    supervision = SimpleNamespace(
-        supervision_session_id="supervision_1",
-        status="waiting_decision",
-        command_sequence=0,
-        pending_action_id=action.action_id,
-        pending_action_version=action.action_version,
-        updated_at=NOW,
-    )
+    supervision = _supervision(action)
     repository = MagicMock(spec=AgentActionRepository)
     repository.get_owned_action_bundle = AsyncMock(
         return_value=(run, supervision, invocation, action)
@@ -370,6 +357,197 @@ def test_matching_action_decision_uses_exact_analysis_permission() -> None:
         "analysis.run",
         "agent.run",
     ]
+
+
+# ---------------------------------------------------------------------------
+# F061 审批与运行控制解耦：approve → pause → resume 之后批准仍然有效
+# ---------------------------------------------------------------------------
+
+
+def _approve(supervision: SimpleNamespace) -> tuple[
+    AgentToolInvocation,
+    AgentActionRequest,
+    AgentActionDecision,
+]:
+    """走真实的 AgentActionService.decide 落一次人工批准，返回决策与 Action。"""
+
+    invocation, action = _action_bundle(actor_id="dev:local")
+    supervision.pending_action_id = action.action_id
+    supervision.pending_action_version = action.action_version
+    run = SimpleNamespace(
+        workspace_id="workspace_1",
+        run_id="run_1",
+        session_id="session_1",
+        status="waiting_decision",
+        state_version=3,
+        event_sequence=2,
+        last_event_hash="d" * 64,
+        next_attempt_at=None,
+        updated_at=NOW,
+    )
+    repository = MagicMock(spec=AgentActionRepository)
+    repository.get_owned_action_bundle = AsyncMock(
+        return_value=(run, supervision, invocation, action)
+    )
+    repository.get_idempotent_decision = AsyncMock(return_value=None)
+    repository.get_current_decision = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    session = MagicMock()
+    session.scalar = AsyncMock(
+        return_value=SimpleNamespace(
+            workspace_id="workspace_1",
+            deleted_at=None,
+            updated_at=NOW,
+            reviewer_can_run_agent=False,
+        )
+    )
+    service = AgentActionService(
+        repository,
+        MagicMock(spec=AgentControlRepository),
+        MagicMock(spec=OutboxRepository),
+        session,
+        AgentRuntimeReadiness(
+            worker_ready=True,
+            checkpointer_ready=True,
+            run_lease_ready=True,
+        ),
+        environment="development",
+        auth_mode="dev_auto_login",
+        dev_workspace_id="workspace_1",
+    )
+    asyncio.run(
+        service.decide(
+            HumanActionDecisionCommand(
+                workspace_id="workspace_1",
+                actor_type="development",
+                actor_id="dev:local",
+                action_id=action.action_id,
+                outcome=DecisionOutcome.APPROVE,
+                expected_action_digest=action.action_digest,
+                expected_action_version=1,
+                idempotency_key="decision_1",
+                reason="确认创建",
+                request_id="request_1",
+            )
+        )
+    )
+    return invocation, action, repository.add_decision.call_args.args[0]
+
+
+def test_approval_binds_the_decision_boundary_not_the_command_counter() -> None:
+    # F061：决策契约绑定 decision_sequence。运行控制命令已经把 command_sequence
+    # 推到 5，本次批准的契约修订号仍然只跟决策边界走（2 → 3）。
+    supervision = _supervision(
+        _action_bundle()[1], command_sequence=5, decision_sequence=2
+    )
+
+    _, _, decision = _approve(supervision)
+
+    contract = validate_persisted_action_decision(decision, _current_action(decision))
+    assert contract.supervision_ref.revision == 3
+    assert supervision.decision_sequence == 3
+    # command_sequence 的对外语义不变，仍然逐条命令前移。
+    assert supervision.command_sequence == 6
+
+
+def test_approved_action_survives_pause_and_resume_and_still_executes() -> None:
+    # F061：approve → pause → resume 之后，执行前的活体校验必须仍然认这次批准。
+    # 此前它比对的是 command_sequence，pause / resume 各推进一次就让批准永久失效。
+    supervision = _supervision(_action_bundle()[1])
+    _, action, decision = _approve(supervision)
+    contract = validate_persisted_action_decision(decision, action)
+
+    # pause + resume：RunControlService 只前移 command_sequence
+    # （见 test_agent_control.py::test_pause_and_resume_do_not_move_the_decision_boundary）。
+    supervision.command_sequence += 2
+
+    assert (
+        _supervised_decision_is_live(
+            contract,
+            decision=decision,
+            action=action,
+            supervision=supervision,
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    ("mutate", "why"),
+    [
+        # 取消运行关闭挂起的决策边界：已批准未执行的 Action 不得再执行。
+        (
+            lambda supervision, decision, action: setattr(
+                supervision, "decision_sequence", supervision.decision_sequence + 1
+            ),
+            "决策边界前移",
+        ),
+        # 决策被后续决策取代（不再是 current）。
+        (
+            lambda supervision, decision, action: setattr(
+                decision, "status", AgentDecisionStatus.SUPERSEDED.value
+            ),
+            "决策不再是 current",
+        ),
+        # Action 的当前决策已经换成了另一条。
+        (
+            lambda supervision, decision, action: setattr(
+                action, "current_decision_id", "agdec_other"
+            ),
+            "Action 换了当前决策",
+        ),
+    ],
+)
+def test_genuinely_stale_approval_is_still_rejected(mutate, why: str) -> None:
+    supervision = _supervision(_action_bundle()[1])
+    _, action, decision = _approve(supervision)
+    contract = validate_persisted_action_decision(decision, action)
+    mutate(supervision, decision, action)
+
+    assert (
+        _supervised_decision_is_live(
+            contract,
+            decision=decision,
+            action=action,
+            supervision=supervision,
+        )
+        is False
+    ), why
+
+
+def _current_action(decision: AgentActionDecision) -> AgentActionRequest:
+    """从落库决策反查它所属的 Action（decide 已把 Action 改成 approved）。"""
+
+    _, action = _action_bundle(actor_id="dev:local")
+    action.current_decision_id = decision.decision_id
+    action.status = AgentActionStatus.APPROVED.value
+    return action
+
+
+def _supervision(
+    action: AgentActionRequest,
+    *,
+    command_sequence: int = 0,
+    decision_sequence: int | None = None,
+) -> SimpleNamespace:
+    """待决策的监督会话。
+
+    ``decision_sequence`` 是与 ``command_sequence`` 解耦的决策边界修订号：
+    pause / resume 只前移后者，不能让已批准但尚未执行的 Action 过期（F061）。
+    默认与 command_sequence 相同，模拟迁移回填后的常见状态。
+    """
+
+    return SimpleNamespace(
+        supervision_session_id="supervision_1",
+        status="waiting_decision",
+        command_sequence=command_sequence,
+        decision_sequence=(
+            command_sequence if decision_sequence is None else decision_sequence
+        ),
+        pending_action_id=action.action_id,
+        pending_action_version=action.action_version,
+        updated_at=NOW,
+    )
 
 
 def _action_bundle(

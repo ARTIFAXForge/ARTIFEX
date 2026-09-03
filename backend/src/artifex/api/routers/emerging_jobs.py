@@ -291,6 +291,8 @@ def _candidate_detail_schema(item: CandidateDetailView) -> EmergingRoleCandidate
         growing_share=item.growing_share,
         dynamic_evaluated_skills=item.dynamic_evaluated_skills,
         dynamic_sample_available=item.dynamic_sample_available,
+        core_responsibilities=list(item.core_responsibilities),
+        application_scenarios=list(item.application_scenarios),
         members=[
             EmergingRoleMember(
                 job_id=member.job_id,

@@ -990,6 +990,7 @@ class RunControlService:
             effective_mode=SupervisionMode.ASK_ME.value,
             status=AgentSupervisionStatus.ACTIVE.value,
             command_sequence=0,
+            decision_sequence=0,
             created_at=now,
             updated_at=now,
         )
@@ -1627,6 +1628,11 @@ class RunControlService:
         run.event_sequence += 1
         run.updated_at = occurred_at
         supervision.command_sequence += 1
+        if command_type is AgentControlCommand.CANCEL:
+            # 取消关闭了监督会话的决策边界：已批准但尚未执行的 Action 不得再执行。
+            # pause / resume 只前移 command_sequence，不碰决策序号，已批准的 Action
+            # 在恢复后照常执行。
+            supervision.decision_sequence += 1
         supervision.updated_at = occurred_at
         payload = _control_event_payload(
             run,

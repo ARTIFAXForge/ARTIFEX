@@ -97,15 +97,24 @@ const matchReport: MatchReport = {
         jd_evidence_count: null,
       },
     ],
+    // 岗位没要求、候选人却具备的技能单列，不混进「已具备」。
+    advantage: [{ skill: 'Kafka', note: '超出岗位要求' }],
   },
   path: {
     strategy: '策略：先补必备缺失 → 再提升核心 → 项目实战复测',
+    generator: 'structured_llm',
+    generation_warning: null,
     stages: [
       {
         label: '阶段一 · 第 1–4 周',
         title: '补齐必备缺失',
         content: 'Kubernetes 基础与实操 · Milvus 向量检索入门',
         resources: '2 门课程 · 1 个容器化部署实战',
+        topics: ['Kubernetes 工作负载模型', 'Milvus 索引与召回'],
+        tasks: ['把一个推理服务容器化并部署到 K8s'],
+        acceptance_criteria: ['滚动更新期间服务不中断'],
+        deliverables: ['一份可复现的部署清单'],
+        evidence_to_collect: ['部署清单与压测报告'],
         retest_from: null,
         retest_to: null,
       },
@@ -114,6 +123,11 @@ const matchReport: MatchReport = {
         title: '核心能力进阶',
         content: 'DeepSpeed 分布式训练 · RAG 工程化（检索 + 重排 + 评估）',
         resources: '2 门课程 · 2 个开源项目复现',
+        topics: [],
+        tasks: [],
+        acceptance_criteria: [],
+        deliverables: [],
+        evidence_to_collect: [],
         retest_from: null,
         retest_to: null,
       },
@@ -122,6 +136,11 @@ const matchReport: MatchReport = {
         title: '综合项目实战',
         content: '端到端大模型应用（微调 + RAG + 部署）· 复测匹配度',
         resources: '',
+        topics: [],
+        tasks: [],
+        acceptance_criteria: [],
+        deliverables: [],
+        evidence_to_collect: [],
         retest_from: 78,
         retest_to: 90,
       },
@@ -145,12 +164,19 @@ describe('MatchReportPage（UI-W5 匹配诊断报告）', () => {
     vi.mocked(generateLearningPlan).mockResolvedValue({
       learning_path_id: 'path_2101',
       strategy: '生成策略：先强化检索，再完成项目复测',
+      generator: 'structured_llm',
+      generation_warning: null,
       stages: [
         {
           label: '生成阶段 · 第 1–2 周',
           title: '检索工程强化',
           content: '完成向量检索与重排实战',
           resources: '1 个真实项目',
+          topics: [],
+          tasks: [],
+          acceptance_criteria: [],
+          deliverables: [],
+          evidence_to_collect: [],
           retest_from: null,
           retest_to: null,
         },
@@ -307,6 +333,112 @@ describe('MatchReportPage（UI-W5 匹配诊断报告）', () => {
     expect(screen.getByText('生成阶段 · 第 1–2 周')).toBeVisible()
     expect(screen.getByText('检索工程强化')).toBeVisible()
     expect(screen.queryByText('尚未生成学习路径')).toBeNull()
+  })
+
+  it('逐阶段渲染学习主题 / 实练任务 / 验收标准 / 交付物', async () => {
+    renderPage()
+    await screen.findByText('78')
+
+    // 规划引擎产出的四类明细各自成清单，标题与条目都可见。
+    expect(screen.getByText('学习主题')).toBeVisible()
+    expect(screen.getByText('Kubernetes 工作负载模型')).toBeVisible()
+    expect(screen.getByText('Milvus 索引与召回')).toBeVisible()
+    expect(screen.getByText('实练任务')).toBeVisible()
+    expect(screen.getByText('把一个推理服务容器化并部署到 K8s')).toBeVisible()
+    expect(screen.getByText('验收标准')).toBeVisible()
+    expect(screen.getByText('滚动更新期间服务不中断')).toBeVisible()
+    expect(screen.getByText('交付物')).toBeVisible()
+    expect(screen.getByText('一份可复现的部署清单')).toBeVisible()
+
+    // 引擎没给这一项时不渲染空标题：只有阶段一带明细，四个标题各出现一次。
+    expect(screen.getAllByText('学习主题')).toHaveLength(1)
+    expect(screen.getAllByText('交付物')).toHaveLength(1)
+  })
+
+  it('模型生成的路径不标兜底；evidence_fallback 显式标注并给出说明', async () => {
+    renderPage()
+    await screen.findByText('78')
+    expect(screen.queryByText('保守兜底方案')).toBeNull()
+
+    vi.mocked(getMatchReport).mockResolvedValueOnce({
+      ...matchReport,
+      path: {
+        ...matchReport.path!,
+        generator: 'evidence_fallback',
+        generation_warning: '未配置规划模型，按既有证据生成保守方案',
+      },
+    })
+    renderPage()
+
+    const badge = (await screen.findAllByText('保守兜底方案'))[0]
+    expect(badge).toBeVisible()
+    expect(badge).toHaveAttribute(
+      'title',
+      '未配置规划模型，按既有证据生成保守方案',
+    )
+    expect(
+      screen.getByText('未配置规划模型，按既有证据生成保守方案'),
+    ).toBeVisible()
+  })
+
+  it('新生成的兜底方案立即接管来源标记，不沿用报告里的旧标记', async () => {
+    renderPage()
+    await screen.findByText('78')
+    expect(screen.queryByText('保守兜底方案')).toBeNull()
+
+    vi.mocked(generateLearningPlan).mockResolvedValueOnce({
+      learning_path_id: 'path_2102',
+      strategy: '生成策略：按既有证据拼出的保守方案',
+      generator: 'evidence_fallback',
+      generation_warning: '规划模型不可用，已降级',
+      stages: [
+        {
+          label: '生成阶段 · 第 1–2 周',
+          title: '检索工程强化',
+          content: '完成向量检索与重排实战',
+          resources: '',
+          topics: ['向量索引选型'],
+          tasks: [],
+          acceptance_criteria: [],
+          deliverables: [],
+          evidence_to_collect: [],
+          retest_from: null,
+          retest_to: null,
+        },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '生成详细学习计划' }))
+
+    expect(await screen.findByText('保守兜底方案')).toBeVisible()
+    expect(screen.getByText('规划模型不可用，已降级')).toBeVisible()
+    expect(screen.getByText('向量索引选型')).toBeVisible()
+  })
+
+  it('额外优势单列展示，不混进差距三列', async () => {
+    renderPage()
+    await screen.findByText('78')
+
+    const advantage = screen.getByRole('region', { name: '额外优势' })
+    expect(within(advantage).getByText('Kafka')).toBeVisible()
+    expect(within(advantage).getByText('超出岗位要求')).toBeVisible()
+
+    // 岗位没有要求的技能不能出现在三列里，否则三列不再是岗位要求集合的划分。
+    for (const column of ['已具备', '待提升', '缺失']) {
+      expect(
+        within(screen.getByRole('region', { name: column })).queryByText('Kafka'),
+      ).toBeNull()
+    }
+  })
+
+  it('没有额外优势时整块不渲染', async () => {
+    vi.mocked(getMatchReport).mockResolvedValue({
+      ...matchReport,
+      gaps: { ...matchReport.gaps, advantage: [] },
+    })
+    renderPage()
+    await screen.findByText('78')
+
+    expect(screen.queryByRole('region', { name: '额外优势' })).toBeNull()
   })
 
   it('「返回人才画像」回到上一级，也是重新选岗的入口', async () => {

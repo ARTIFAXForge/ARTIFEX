@@ -71,6 +71,10 @@ export type EmergingRoleCandidateSummary = {
 }
 
 export type EmergingRoleCandidateDetail = EmergingRoleCandidateSummary & {
+  /** 岗位五要素之「核心职责」：由成员岗位版本聚合，最多 8 条，可能为空数组。 */
+  core_responsibilities: string[]
+  /** 岗位五要素之「典型行业应用场景」：最多 5 条，可能为空数组。 */
+  application_scenarios: string[]
   members: EmergingRoleMember[]
   skills: EmergingRoleSkill[]
 }

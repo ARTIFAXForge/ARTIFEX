@@ -591,13 +591,11 @@ class PostgresToolActionPort:
                         expected_action_digest=action.action_digest,
                         current_workspace_authz_epoch=live.epoch,
                         current_time=locked.now,
-                        live_validator=lambda candidate: (
-                            decision.status == AgentDecisionStatus.CURRENT.value
-                            and action.current_decision_id == candidate.decision_id
-                            and locked.supervision.command_sequence
-                            == candidate.supervision_ref.revision
-                            and candidate.policy_ref.id == "agent_policy_ask_me"
-                            and candidate.policy_ref.revision == 1
+                        live_validator=lambda candidate: _supervised_decision_is_live(
+                            candidate,
+                            decision=decision,
+                            action=action,
+                            supervision=locked.supervision,
                         ),
                     )
                 except (AgentFoundationError, TypeError, ValueError):
@@ -1661,13 +1659,11 @@ class PostgresToolActionPort:
                     expected_action_digest=action.action_digest,
                     current_workspace_authz_epoch=live.epoch,
                     current_time=locked.now,
-                    live_validator=lambda candidate: (
-                        decision.status == AgentDecisionStatus.CURRENT.value
-                        and action.current_decision_id == candidate.decision_id
-                        and locked.supervision.command_sequence
-                        == candidate.supervision_ref.revision
-                        and candidate.policy_ref.id == "agent_policy_ask_me"
-                        and candidate.policy_ref.revision == 1
+                    live_validator=lambda candidate: _supervised_decision_is_live(
+                        candidate,
+                        decision=decision,
+                        action=action,
+                        supervision=locked.supervision,
                     ),
                 )
             except (AgentFoundationError, TypeError, ValueError):
@@ -1938,6 +1934,29 @@ def _validated_decision_contract(
     if decision.source != DecisionSource.HUMAN.value:
         raise RuntimeError("Persisted Agent Decision columns violate its contract")
     return contract
+
+
+def _supervised_decision_is_live(
+    candidate: ActionDecisionContract,
+    *,
+    decision: AgentActionDecision,
+    action: AgentActionRequest,
+    supervision: AgentSupervisionSession,
+) -> bool:
+    """执行前的活体校验：决策仍是 Action 的当前决策，且监督会话的决策边界没有前移。
+
+    比对的是 ``decision_sequence`` 而不是 ``command_sequence``：pause / resume 这类
+    运行控制命令只推进后者，不能让已批准但尚未执行的 Action 过期；只有新的决策落库
+    或取消运行关闭挂起边界时，决策序号才前移并让旧决策失效。
+    """
+
+    return (
+        decision.status == AgentDecisionStatus.CURRENT.value
+        and action.current_decision_id == candidate.decision_id
+        and supervision.decision_sequence == candidate.supervision_ref.revision
+        and candidate.policy_ref.id == "agent_policy_ask_me"
+        and candidate.policy_ref.revision == 1
+    )
 
 
 def _receipt_authorization(

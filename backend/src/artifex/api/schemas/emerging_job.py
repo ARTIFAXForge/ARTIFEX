@@ -163,6 +163,10 @@ class EmergingRolePage(BaseModel):
 
 
 class EmergingRoleCandidateDetail(EmergingRoleCandidateSummary):
+    # 岗位五要素：名称 / 摘要在 Summary 里，技能画像在 skills 里，这里补齐
+    # 「核心职责」与「典型行业应用场景」，均由成员岗位版本聚合而来。
+    core_responsibilities: list[str]
+    application_scenarios: list[str]
     members: list[EmergingRoleMember]
     skills: list[EmergingRoleSkill]
 
