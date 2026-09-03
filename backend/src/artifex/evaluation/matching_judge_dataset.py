@@ -90,11 +90,14 @@ def build_matching_judge_cases(
                     "scoring_policy": (
                         {
                             "name": "required_skill_coverage_plus_project_scenario",
+                            # 与金标数据集 1.0.2 / 方案 §5.4 同一把尺：四个必备锚点命中
+                            # 3–4 个为 excellent、2 个 good、1 个 fair、0 个 poor。
                             "required_skill_level_map": {
                                 "4": "excellent",
-                                "3": "good",
-                                "2": "fair",
-                                "0-1": "poor",
+                                "3": "excellent",
+                                "2": "good",
+                                "1": "fair",
+                                "0": "poor",
                             },
                             "preferred_is_non_gating": True,
                             "unknown_is_not_contradiction": True,
