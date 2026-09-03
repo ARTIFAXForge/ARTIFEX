@@ -59,7 +59,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+# 启动依赖检查会真实调用每个 LLM profile，单个 profile 最长 timeout × (max_retries + 1)
+# （出厂配置 180s，各 profile 并发检查），期间 /api/v1/health 还没开始应答。
+# start-period 必须盖住这个上限，否则网络不佳时容器会在真正就绪前被判 unhealthy。
+HEALTHCHECK --interval=30s --timeout=5s --start-period=240s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).read()"
 
 USER artifex
