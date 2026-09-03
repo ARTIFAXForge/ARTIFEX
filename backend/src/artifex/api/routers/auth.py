@@ -440,14 +440,37 @@ async def complete_owner_bootstrap(
             "model": ErrorResponse,
         },
         status.HTTP_410_GONE: {"description": "邀请无效或已过期"},
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "description": "尝试次数过多，需等待后重试",
+            "headers": {
+                "Retry-After": {
+                    "description": "允许再次尝试前需等待的秒数",
+                    "schema": {"type": "integer", "minimum": 1},
+                }
+            },
+        },
     },
 )
 async def accept_workspace_invitation(
     payload: InvitationAcceptRequest,
+    request: Request,
     response: Response,
     service: FromDishka[AuthService],
+    rate_limiter: FromDishka[LoginRateLimiter],
     settings: FromDishka[Settings],
 ) -> dict[str, object]:
+    # 接受邀请同样会校验既有账号口令（401 = 账号存在但密码错），必须和 /auth/login
+    # 走同一套账号 + IP 限流，否则它就是一个不限速的口令预言机。邀请令牌本身是桶键。
+    client_ip = request.client.host if request.client is not None else "unknown"
+    subject = f"invitation:{payload.token}"
+    try:
+        await rate_limiter.reserve_subject(subject=subject, client_ip=client_ip)
+    except LoginRateLimitExceededError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": str(error.retry_after_seconds)},
+        ) from error
     try:
         issued = await service.accept_invitation(
             token=payload.token,
@@ -466,6 +489,7 @@ async def accept_workspace_invitation(
         ) from error
     except AuthMethodDisabledError as error:
         raise auth_method_disabled_exception(error) from error
+    await rate_limiter.clear_subject(subject)
     set_session_cookie(response, issued, settings)
     return api_success(session_data(issued))
 
@@ -511,14 +535,35 @@ async def preview_workspace_invite_link(
             "model": ErrorResponse,
         },
         status.HTTP_410_GONE: {"description": "邀请码无效或已失效"},
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "description": "尝试次数过多，需等待后重试",
+            "headers": {
+                "Retry-After": {
+                    "description": "允许再次尝试前需等待的秒数",
+                    "schema": {"type": "integer", "minimum": 1},
+                }
+            },
+        },
     },
 )
 async def join_workspace_via_invite_link(
     payload: InviteLinkJoinRequest,
+    request: Request,
     response: Response,
     service: FromDishka[AuthService],
+    rate_limiter: FromDishka[LoginRateLimiter],
     settings: FromDishka[Settings],
 ) -> dict[str, object]:
+    # 持有一条群发邀请码的人可以对任意邮箱试口令；与 /auth/login 共用账号 + IP 限流。
+    client_ip = request.client.host if request.client is not None else "unknown"
+    try:
+        await rate_limiter.reserve(email=str(payload.email), client_ip=client_ip)
+    except LoginRateLimitExceededError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": str(error.retry_after_seconds)},
+        ) from error
     try:
         issued = await service.join_via_invite_link(
             code=payload.code,
@@ -543,6 +588,7 @@ async def join_workspace_via_invite_link(
         ) from error
     except AuthMethodDisabledError as error:
         raise auth_method_disabled_exception(error) from error
+    await rate_limiter.clear_account(str(payload.email))
     set_session_cookie(response, issued, settings)
     return api_success(session_data(issued))
 

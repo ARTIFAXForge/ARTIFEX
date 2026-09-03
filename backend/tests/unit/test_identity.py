@@ -1016,6 +1016,37 @@ def test_login_rate_limiter_uses_shared_account_and_ip_buckets() -> None:
     repository.clear_account.assert_awaited_once_with(reserve["account_key"])
 
 
+def test_login_rate_limiter_gives_invitation_tokens_their_own_account_bucket() -> None:
+    repository = MagicMock(spec=LoginThrottleRepository)
+    repository.reserve_attempt = AsyncMock(return_value=None)
+    repository.clear_account = AsyncMock()
+    session = MagicMock()
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=None)
+    session.begin.return_value = transaction_context
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    limiter = LoginRateLimiter(
+        session_factory,
+        _settings(),
+        repository_factory=lambda _session: repository,
+    )
+
+    asyncio.run(limiter.reserve_subject(subject="invitation:tok_1", client_ip="10.0.0.9"))
+    asyncio.run(limiter.reserve_subject(subject="invitation:tok_2", client_ip="10.0.0.9"))
+    asyncio.run(limiter.clear_subject("invitation:tok_1"))
+
+    first, second = (c.kwargs for c in repository.reserve_attempt.await_args_list)
+    # 每个邀请令牌一个账号桶（不像无效邮箱那样全部落进同一个兜底桶），IP 桶共用
+    assert first["account_key"] != second["account_key"]
+    assert first["ip_key"] == second["ip_key"]
+    assert first["account_limit"] == 5
+    repository.clear_account.assert_awaited_once_with(first["account_key"])
+
+
 def test_login_rate_limiter_returns_retry_after_when_bucket_is_blocked() -> None:
     repository = MagicMock(spec=LoginThrottleRepository)
 
@@ -1256,6 +1287,31 @@ def test_websocket_authorization_rejects_cross_origin_and_api_keys(
 
     assert error.value.status_code == 403
     repository.get_session_by_token_hash.assert_not_called()
+
+
+def test_dev_auto_login_ignores_loopback_claims_that_came_through_a_proxy() -> None:
+    # uvicorn --proxy-headers 会按 X-Forwarded-For 改写 request.client；信任整个网段时，
+    # 一行伪造的 `X-Forwarded-For: 127.0.0.1` 就能让任意内网调用方看起来像本机。
+    repository = MagicMock(spec=IdentityRepository)
+    authorizer = RequestAuthorizer(
+        repository,
+        _settings(auth_mode="dev_auto_login"),
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            authorizer.authorize(
+                _request(method="GET", cookie="", forwarded_for="127.0.0.1"),
+                AccessRequirement(
+                    permissions=frozenset({Permission.AUDIT_READ}),
+                    workspace_source=WorkspaceSource.HEADER,
+                    allow_api_key=True,
+                ),
+            )
+        )
+
+    assert excinfo.value.status_code == 401
+    assert repository.mock_calls == []
 
 
 def test_dev_auto_login_uses_zero_query_workspace_fast_path() -> None:
@@ -3222,8 +3278,11 @@ def _request(
     workspace_id: str | None = None,
     path_workspace_id: str | None = None,
     client_host: str = "127.0.0.1",
+    forwarded_for: str | None = None,
 ) -> Request:
     headers: list[tuple[bytes, bytes]] = []
+    if forwarded_for is not None:
+        headers.append((b"x-forwarded-for", forwarded_for.encode("ascii")))
     if cookie:
         headers.append((b"cookie", cookie.encode("ascii")))
     if csrf_token is not None:

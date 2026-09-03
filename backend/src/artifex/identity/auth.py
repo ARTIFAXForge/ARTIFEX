@@ -96,7 +96,14 @@ class LoginRateLimiter:
         self._repository_factory = repository_factory
 
     async def reserve(self, *, email: str, client_ip: str) -> None:
-        account_key = self._account_key(email)
+        await self._reserve(self._account_key(email), client_ip)
+
+    async def reserve_subject(self, *, subject: str, client_ip: str) -> None:
+        """给没有邮箱可作桶键的入口（如邀请令牌）保留同一套账号/IP 配额。"""
+
+        await self._reserve(self._subject_key(subject), client_ip)
+
+    async def _reserve(self, account_key: str, client_ip: str) -> None:
         ip_key = hash_secret(f"ip:{client_ip.strip().lower() or 'unknown'}")
         now = datetime.now(UTC)
         async with self._session_factory() as session:
@@ -118,11 +125,19 @@ class LoginRateLimiter:
             )
 
     async def clear_account(self, email: str) -> None:
+        await self._clear(self._account_key(email))
+
+    async def clear_subject(self, subject: str) -> None:
+        await self._clear(self._subject_key(subject))
+
+    async def _clear(self, account_key: str) -> None:
         async with self._session_factory() as session:
             async with session.begin():
-                await self._repository_factory(session).clear_account(
-                    self._account_key(email)
-                )
+                await self._repository_factory(session).clear_account(account_key)
+
+    @staticmethod
+    def _subject_key(subject: str) -> str:
+        return hash_secret(f"subject:{subject.strip()}")
 
     @staticmethod
     def _account_key(email: str) -> str:

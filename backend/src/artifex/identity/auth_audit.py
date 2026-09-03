@@ -2,10 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.storage.postgres import AsyncSessionFactory
-from artifex.storage.postgres.audit import AuditLogRepository
-from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.storage.postgres.audit import AuthAuditLogRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,7 +14,7 @@ class AuthRequestContext:
 
 
 class AuthAuditService:
-    """Persist global authentication events in the existing audit log store."""
+    """Persist global authentication events in their own, workspace-free table."""
 
     def __init__(self, session_factory: AsyncSessionFactory) -> None:
         self._session_factory = session_factory
@@ -34,9 +32,8 @@ class AuthAuditService:
     ) -> None:
         context = context or AuthRequestContext()
         async with self._session_factory() as session:
-            set_workspace_scope(session, DEFAULT_WORKSPACE_ID)
             async with session.begin():
-                AuditLogRepository(session).record_auth_event(
+                AuthAuditLogRepository(session).record(
                     action=action,
                     result=result,
                     auth_method=auth_method,

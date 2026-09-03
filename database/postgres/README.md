@@ -1067,7 +1067,8 @@ CREATE INDEX ix_graph_snapshots_created_at
     工作区创建幂等回执；`20260901_0089` 简历解析成功即直接可用并为编辑建版本；
     `20260901_0090` 组织生命周期与审计；`20260901_0091` Agent 工作台偏好与通知收件箱；
     `20260902_0092` 移除用户可配置的 Agent 运行预算；`20260902_0093` 用户头像；
-    `20260902_0094` Agent 会话置顶与可逆归档。
+    `20260902_0094` Agent 会话置顶与可逆归档；`20260904_0095` 把全局认证事件从
+    工作区级 audit_logs 搬到无工作区的 auth_audit_logs（含历史行迁移）。
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
@@ -1090,7 +1091,7 @@ CREATE INDEX ix_graph_snapshots_created_at
 
 ## 附录：当前 head 的完整表清单
 
-上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-03，迁移链末端 `20260902_0094`，共 137 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
+上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-04，迁移链末端 `20260904_0095`，共 138 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
 
 ```bash
 cd backend && uv run python -c "import artifex.models; from artifex.models.base import Base; print('\n'.join(sorted(Base.metadata.tables)))"
@@ -1114,6 +1115,7 @@ cd backend && uv run python -c "import artifex.models; from artifex.models.base 
 | `agent_workbench_preferences` | `AgentWorkbenchPreference` | `agent` | 10 | Server-owned Agent defaults for one actor inside one Workspace. |
 | `agent_workspace_event_streams` | `AgentWorkspaceEventStream` | `agent` | 4 |  |
 | `audit_logs` | `AuditLog` | `audit` | 11 |  |
+| `auth_audit_logs` | `AuthAuditLog` | `audit` | 11 | 全局认证事件（登录、登出、SSO、邀请）。 |
 | `auth_identities` | `AuthIdentity` | `identity` | 18 |  |
 | `auth_login_throttles` | `AuthLoginThrottle` | `identity` | 5 |  |
 | `auth_sessions` | `AuthSession` | `identity` | 9 |  |
