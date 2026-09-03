@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection, ResumeSegment
 from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
-from artifex.llm import create_llm_runtime
+from artifex.llm import build_llm_model_settings, create_llm_runtime
 from artifex.ontology import load_field_catalog
 from artifex.ontology.resume_skill import (
     ResumeSkillCatalogEntry,
