@@ -1,8 +1,19 @@
-import { lazy, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { formatVersionTimestamp } from '../buildInfo'
 import { GlobalNavigationPanel } from '../components/navigation/GlobalNavigationPanel'
 import { RecentNavigationPanel } from '../components/navigation/RecentNavigationPanel'
 import { WorkspaceRail } from '../components/navigation/WorkspaceRail'
+import {
+  isRailHidden,
+  subscribeToRailVisibility,
+} from '../components/navigation/railVisibility.ts'
 import {
   canRoleReachSection,
   navigationItemBySection,
@@ -62,7 +73,7 @@ const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportP
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
 const AgentWorkbenchPage = lazy(() => import('../features/agent-workbench/AgentWorkbenchPage').then((module) => ({ default: module.AgentWorkbenchPage })))
-const WorkspaceOverviewPage = lazy(() => import('../features/dashboard-panorama/DashboardPanoramaPage').then((module) => ({ default: module.DashboardPanoramaPage })))
+const DashboardPanoramaPage = lazy(() => import('../features/dashboard-panorama/DashboardPanoramaPage').then((module) => ({ default: module.DashboardPanoramaPage })))
 const NoWorkspacePage = lazy(() => import('./NoWorkspacePage'))
 
 type NavigationPanel = 'global' | 'recent'
@@ -104,6 +115,16 @@ function WorkbenchApp({
   onWorkspaceChanged,
 }: WorkbenchAppProps) {
   const english = useLanguagePreference() === 'en-US'
+  /*
+   * 侧栏在 <960px 被 CSS 隐藏，顶栏用户菜单在同一断点显示。SSO 绑定回调必须交给
+   * 当前可见的那一个：挂在隐藏组件上等于绑完什么都看不到，而 sessionStorage 的
+   * 标记已被消费，连重放都不行。两处互斥，回调只会被消费一次。
+   */
+  const railHidden = useSyncExternalStore(
+    subscribeToRailVisibility,
+    isRailHidden,
+    () => false,
+  )
   const resumeUploadPendingMessage = english
     ? 'Resume files are still uploading. Wait for the upload to finish before leaving this page.'
     : '简历文件仍在上传，请等待上传完成后再离开本页。'
@@ -421,7 +442,7 @@ function WorkbenchApp({
     switch (route.section) {
       case 'dashboard':
         return (
-          <WorkspaceOverviewPage
+          <DashboardPanoramaPage
             role={role}
             canRunAgent={can('agent.run')}
             // 重构后的概览只跳整块（agent / jobs），不再带资源 ID。
@@ -798,7 +819,7 @@ function WorkbenchApp({
           />
           <div className="app-topbar__workbench-user">
             <UserMenu
-              handleSSOBindingCallback={false}
+              handleSSOBindingCallback={railHidden}
               user={user}
               isLogoutPending={isLogoutPending}
               onLogout={handleLogout}
@@ -853,6 +874,7 @@ function WorkbenchApp({
 
         <WorkspaceRail
           activeSection={activeSection}
+          handleSSOBindingCallback={!railHidden}
           user={user}
           currentWorkspace={currentWorkspace}
           switchingWorkspaceId={switchingWorkspaceId}

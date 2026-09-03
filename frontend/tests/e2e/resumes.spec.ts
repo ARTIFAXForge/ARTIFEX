@@ -145,9 +145,9 @@ test('解析队列批量删除会调用 Mock API 并刷新列表', async ({ page
   ).toHaveCount(0)
 })
 
-// 待产品决策：MobileExperiencePage 现为「解析成功即入库」的单步流程，没有「01 / 03 · 上传」
-// 与「解析确认」三步向导；该场景是保留三步确认向导还是改为直接入库，确认后再改写本用例。
-test.fixme('移动端快速上传进入解析确认且没有横向溢出', async ({ page }) => {
+// 移动端是「解析成功即入库」的单步流程（MobileExperiencePage），不是三步确认向导：
+// 上传受理后直接排队解析，后续修改都走人才详情编辑器。本用例按源码这套流程断言。
+test('移动端快速上传直接入库且没有横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await loginAsPreviewOwner(page)
   await page.getByRole('button', { name: '打开功能导航' }).click()
@@ -155,19 +155,25 @@ test.fixme('移动端快速上传进入解析确认且没有横向溢出', async
   await expect(page).toHaveURL('/app/parse/import')
   await expectNoHorizontalOverflow(page)
 
-  await page.getByRole('button', { name: '移动端快速上传与确认 ›' }).click()
+  await page.getByRole('button', { name: '移动端快速上传 ›' }).click()
   await expect(page).toHaveURL('/app/parse/mobile')
-  await expect(page.getByRole('region', { name: '上传' })).toBeVisible()
-  await expect(page.getByText('01 / 03 · 上传')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '快速解析简历' })).toBeVisible()
+  await expect(page.getByText('解析成功后直接入库；请到人才详情编辑内容并管理版本。')).toBeVisible()
+  await expect(page.getByRole('region', { name: '解析设置' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
-  await page.getByLabel('选择简历文件').setInputFiles({
-    name: '移动端候选人.txt',
+  const fileName = '移动端候选人.txt'
+  await page.getByLabel('选择一份简历').setInputFiles({
+    name: fileName,
     mimeType: 'text/plain',
     buffer: Buffer.from('熟悉 Python 后端开发，参与 FastAPI 与 Neo4j 项目。'),
   })
-  const confirmation = page.getByRole('region', { name: '解析确认' })
-  await expect(confirmation).toBeVisible({ timeout: 10_000 })
-  await expect(confirmation.getByText(/解析完成 · 置信度/)).toBeVisible()
-  await expect(confirmation.getByRole('heading', { name: '基本信息' })).toBeVisible()
+
+  // 受理回执必须点名文件并说清它会直接进人才库——单步流程里这是用户唯一的确认信号。
+  // 页面上同时存在路由加载态的 status 区域，按文本收窄到受理回执这一条。
+  const notice = page.getByRole('status').filter({ hasText: '已受理' })
+  await expect(notice).toContainText(`已受理 ${fileName}`, { timeout: 10_000 })
+  await expect(notice).toContainText('解析成功后会直接进入人才库')
+  await expect(page.getByText(fileName)).toBeVisible()
   await expectNoHorizontalOverflow(page)
 })
