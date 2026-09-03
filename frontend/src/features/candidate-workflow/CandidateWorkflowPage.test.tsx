@@ -537,7 +537,7 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
+        onStartMatching={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -677,12 +677,31 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     } as Awaited<ReturnType<typeof getPublishedJobs>>)
     vi.mocked(getJob).mockResolvedValue({
       job_id: 'job_optical',
-      job_name: '光电软件工程师',
       job_number: 'JOB-001',
+      note: null,
+      job_name: '光电软件工程师',
+      normalized_name: 'optical_software_engineer',
+      field: 'optoelectronics',
+      field_name: '光电',
+      level: 'senior',
+      status: 'published',
+      confidence: 0.9,
+      published_at: '2026-08-01T00:00:00Z',
+      job_version_id: 'jobv_optical',
       version: 1,
+      definition: '负责光电仪器上位机与驱动软件开发。',
+      review_status: 'published',
+      change_reason: null,
+      core_responsibilities: [],
+      application_scenarios: [],
+      sources: [],
       required_skills: [],
       preferred_skills: [],
-    } as Awaited<ReturnType<typeof getJob>>)
+      quality_scores: null,
+      generated_quality: null,
+      created_at: '2026-08-01T00:00:00Z',
+      updated_at: '2026-08-01T00:00:00Z',
+    })
     vi.mocked(createMatch).mockRejectedValue(
       new ApiRequestError(
         503,

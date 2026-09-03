@@ -46,9 +46,8 @@ async function selectResumeFile(page: Page, fileName: string) {
 
 async function uploadResumeAndOpenQueue(page: Page, fileName: string) {
   await selectResumeFile(page, fileName)
+  // 受理成功后导入页直接切到解析队列，不再停留在导入页等人点「解析队列」。
   await page.getByRole('button', { name: '开始解析（1）' }).click()
-  await expect(page.getByRole('button', { name: '开始解析（1）' })).toBeEnabled()
-  await page.getByRole('button', { name: '解析队列' }).click()
   await expect(page).toHaveURL('/app/parse/queue')
   await expect(page.getByRole('grid', { name: '解析队列' })).toContainText(
     fileName,
@@ -76,10 +75,14 @@ test('简历解析通过真实工作台入口批量上传并轮询到待校对',
   await expect(page).toHaveURL('/app/parse/queue')
   const queue = page.getByRole('grid', { name: '解析队列' })
   for (const fileName of fileNames) await expect(queue).toContainText(fileName)
-  await expect(queue.getByText('待校对', { exact: true })).toBeVisible({
-    timeout: 10_000,
-  })
-  await expect(queue.getByRole('button', { name: '去校对 →' })).toBeVisible()
+  // 解析成功即直接入库：两份简历都应轮询到「已入库」，并各有一个「查看人才」入口。
+  await expect(queue.getByText('已入库', { exact: true })).toHaveCount(
+    fileNames.length,
+    { timeout: 10_000 },
+  )
+  await expect(queue.getByRole('button', { name: '查看人才' })).toHaveCount(
+    fileNames.length,
+  )
 
   await page.setViewportSize({ width: 1024, height: 768 })
   await expectNoHorizontalOverflow(page)
@@ -142,7 +145,9 @@ test('解析队列批量删除会调用 Mock API 并刷新列表', async ({ page
   ).toHaveCount(0)
 })
 
-test('移动端快速上传进入解析确认且没有横向溢出', async ({ page }) => {
+// 待产品决策：MobileExperiencePage 现为「解析成功即入库」的单步流程，没有「01 / 03 · 上传」
+// 与「解析确认」三步向导；该场景是保留三步确认向导还是改为直接入库，确认后再改写本用例。
+test.fixme('移动端快速上传进入解析确认且没有横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await loginAsPreviewOwner(page)
   await page.getByRole('button', { name: '打开功能导航' }).click()

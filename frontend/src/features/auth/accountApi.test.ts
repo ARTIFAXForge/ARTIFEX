@@ -187,7 +187,7 @@ describe('SSO binding callback routing', () => {
         '?sso_result=error&error=INVALID_SSO_STATE',
         storage,
         11_000,
-      )?.feedback.provider,
+      )?.feedback?.provider,
       'dingtalk',
     )
     assert.equal(storage.getItem(SSO_BINDING_PENDING_STORAGE_KEY), null)
