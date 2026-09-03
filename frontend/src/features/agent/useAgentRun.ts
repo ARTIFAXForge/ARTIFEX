@@ -701,7 +701,9 @@ export function useAgentRun({
 
   useEffect(() => {
     let active = true
-    if (initialRunId) {
+    // 深链回写（onRunChange → 路由 → initialRunId）会把当前正在跑的 run 再传回来；
+    // 它已经是活动 run，不必再恢复一次。
+    if (initialRunId && runIdRef.current !== initialRunId) {
       queueMicrotask(() => {
         if (active) void restoreRun(initialRunId)
       })

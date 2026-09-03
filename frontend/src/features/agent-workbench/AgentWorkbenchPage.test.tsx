@@ -570,6 +570,55 @@ function renderPage(overrides: Record<string, unknown> = {}) {
   return render(<AgentWorkbenchPage canRunAgent workspaceId="ws_1" {...overrides} />)
 }
 
+describe('通知轮询', () => {
+  it('一轮只呈现最新一条并只把它标记已读，其余留在未读队列', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
+    await act(async () => {})
+
+    const base = {
+      session_id: 'sess_1',
+      kind: 'completed' as const,
+      read_at: null,
+    }
+    mockedFn(listAgentNotifications).mockResolvedValueOnce({
+      items: [
+        {
+          ...base,
+          notification_id: 'ntf_2',
+          run_id: 'run_9',
+          source_event_sequence: 5,
+          title: '第二条运行完成',
+          body: '最新的一条。',
+          created_at: '2026-08-14T00:00:05Z',
+        },
+        {
+          ...base,
+          notification_id: 'ntf_1',
+          run_id: 'run_8',
+          source_event_sequence: 3,
+          title: '第一条运行完成',
+          body: '更早的一条。',
+          created_at: '2026-08-14T00:00:01Z',
+        },
+      ],
+      unread_count: 2,
+    })
+    // 切回前台立即补一轮，而不是再叠加一条 30 秒定时链
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    await waitFor(() =>
+      expect(markAgentNotificationRead).toHaveBeenCalledWith('ntf_2'),
+    )
+    expect(await screen.findByText(/第二条运行完成/)).toBeInTheDocument()
+    // 更早的那条不能被顺手标成已读后丢掉，要留给下一轮呈现。
+    expect(markAgentNotificationRead).toHaveBeenCalledTimes(1)
+    expect(markAgentNotificationRead).not.toHaveBeenCalledWith('ntf_1')
+  })
+})
+
 describe('对话列表', () => {
   it('在工作区树中渲染真实会话列表', async () => {
     renderPage()
