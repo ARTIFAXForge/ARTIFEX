@@ -94,5 +94,6 @@ JD 预测可直接使用 `JobExtractionResult 1.3.0`；简历预测可直接使�
 
 ## 修订记录
 
+- 1.0.2（2026-09-04）：评分策略升到 `xh-202621-semantic-acceptance/1.3.0`——评分前强制核对 `manifest.files` 哈希、`metric_readiness` 缺失即拒评、清单只能抬高不能下调三项 0.90 门槛，并新增图谱门禁（`role_graph_cases.json` 结构、边的来源编号、证据门禁失败必须 `no_publish`）。本包 `role_graph_gate` 为 `report_only`：`role_graph_existing_001` 的图边尚无来源编号，结果里如实报告但不阻断三项指标（待重标注）。合成匹配用例改为与方案一致的 3–4/2/1/0 命中分档；JD 用例补 `title` 与 `segment_type`。
 - 1.0.1（2026-09-03）：`taxonomy.json` 的 `intermediate` 级别去掉别名「工程师」。它是职位名后缀而非级别，登记为别名会让「高级工程师 / 初级工程师」的级别被一律映射成中级；`manifest.json` 的哈希与 `dataset_version` 同步更新，生成器 `generate_competition_acceptance_data.py` 同步修改。评分器自检（`examples/semantic_equivalent_predictions`）仍为 1.000。
 - 1.0.0：初版。
