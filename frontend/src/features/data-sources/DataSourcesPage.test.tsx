@@ -214,6 +214,36 @@ describe('DataSourcesPage discovery controls', () => {
     expect(await screen.findByText(/已导入 3 个岗位/)).toBeInTheDocument()
   })
 
+  it('keeps tracking the other runs when one run status query fails', async () => {
+    const otherSource = { ...source, source_id: 'src_bytedance', name: '字节招聘' }
+    vi.mocked(getDataSources).mockResolvedValue({
+      items: [source, otherSource],
+      page: 1,
+      page_size: 20,
+      total: 2,
+      has_next: false,
+    })
+    vi.mocked(startDataSourceDiscovery).mockImplementation(async (sourceId) => ({
+      run_id: sourceId === source.source_id ? 'crawl_tencent_fail' : 'crawl_bytedance_ok',
+      status: 'pending',
+    }))
+    vi.mocked(getDiscoveryRun).mockImplementation(async (runId) => {
+      if (runId === 'crawl_tencent_fail') throw new Error('状态查询超时')
+      return { ...completedRun, run_id: runId, source_id: otherSource.source_id }
+    })
+
+    const user = userEvent.setup()
+    render(<DataSourcesPage onManageImports={() => undefined} />)
+
+    await screen.findByText('字节招聘')
+    const buttons = screen.getAllByRole('button', { name: '发现岗位' })
+    await user.click(buttons[0] as HTMLElement)
+    await user.click(buttons[1] as HTMLElement)
+
+    // 腾讯那条查询失败，字节那条的完成通知仍然要送达（此前 Promise.all 会把两条一起丢掉）。
+    expect(await screen.findByText(/已导入 3 个岗位/)).toBeInTheDocument()
+  })
+
   it('keeps manual import available regardless of source status', async () => {
     vi.mocked(getDataSources).mockResolvedValue({
       items: [{ ...source, status: 'unsupported', crawl_enabled: false }],

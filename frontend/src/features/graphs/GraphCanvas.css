@@ -889,6 +889,10 @@
 .graph-canvas__legend-swatch.is-axis-6 { background: var(--graph-axis-6); }
 .graph-canvas__legend-swatch.is-axis-7 { background: var(--graph-axis-7); }
 .graph-canvas__legend-swatch.is-axis-8 { background: var(--graph-axis-8); }
+.graph-canvas__legend-swatch.is-axis-9 { background: var(--graph-axis-9); }
+.graph-canvas__legend-swatch.is-axis-10 { background: var(--graph-axis-10); }
+.graph-canvas__legend-swatch.is-axis-11 { background: var(--graph-axis-11); }
+.graph-canvas__legend-swatch.is-axis-12 { background: var(--graph-axis-12); }
 
 /* ---- 画布内节点检查器 ---- */
 

@@ -133,9 +133,20 @@ function WorkbenchApp({
   const [navigationNotice, setNavigationNotice] = useState('')
   const [isGlobalNavigationOpen, setIsGlobalNavigationOpen] = useState(false)
   const [isRecentNavigationOpen, setIsRecentNavigationOpen] = useState(false)
+  // 「最近访问」按用户 + 工作区隔离存储，共享设备上不再泄漏他人的浏览痕迹（登出时整体清除）。
+  const recentNavigationScope = `${user.user_id}:${currentWorkspace.workspace_id}`
   const [recentEntries, setRecentEntries] = useState(() =>
-    addRecentNavigationEntry(readRecentNavigationEntries(), initialRoute.section),
+    addRecentNavigationEntry(
+      readRecentNavigationEntries(recentNavigationScope),
+      initialRoute.section,
+    ),
   )
+  const [recentEntriesScope, setRecentEntriesScope] = useState(recentNavigationScope)
+  if (recentEntriesScope !== recentNavigationScope) {
+    // 切换工作区/账号：换成该作用域自己的记录（派生状态，在渲染期重置）。
+    setRecentEntriesScope(recentNavigationScope)
+    setRecentEntries(readRecentNavigationEntries(recentNavigationScope))
+  }
   const [isRecentNavigationHidden, setIsRecentNavigationHidden] =
     useState(readRecentNavigationHidden)
   const navigationToggleRef = useRef<HTMLButtonElement>(null)
@@ -213,7 +224,7 @@ function WorkbenchApp({
           currentEntries,
           normalizedRoute.section,
         )
-        writeRecentNavigationEntries(nextEntries)
+        writeRecentNavigationEntries(nextEntries, recentNavigationScope)
         return nextEntries
       })
       window.requestAnimationFrame(() => workspaceContentRef.current?.focus())
@@ -221,7 +232,7 @@ function WorkbenchApp({
 
     window.addEventListener('popstate', handleHistoryNavigation)
     return () => window.removeEventListener('popstate', handleHistoryNavigation)
-  }, [resumeUploadPendingMessage, route, startContentTransition, upgradeRoute])
+  }, [recentNavigationScope, resumeUploadPendingMessage, route, startContentTransition, upgradeRoute])
 
   function resetWorkspaceScroll() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
@@ -335,7 +346,7 @@ function WorkbenchApp({
         currentEntries,
         nextRoute.section,
       )
-      writeRecentNavigationEntries(nextEntries)
+      writeRecentNavigationEntries(nextEntries, recentNavigationScope)
       return nextEntries
     })
     setIsGlobalNavigationOpen(false)
@@ -389,8 +400,8 @@ function WorkbenchApp({
 
   const clearRecentNavigation = useCallback(() => {
     setRecentEntries([])
-    clearRecentNavigationEntries()
-  }, [])
+    clearRecentNavigationEntries(recentNavigationScope)
+  }, [recentNavigationScope])
 
   function renderWorkspaceContent() {
     // A deep link can still point at a section this role cannot read. The
@@ -663,6 +674,7 @@ function WorkbenchApp({
           <DiscoveryRecordsPage
             initialSourceId={route.discoverySourceId}
             initialStatus={route.discoveryStatus}
+            initialWindowDays={route.discoveryWindowDays}
           />
         )
       case 'extraction-runs':

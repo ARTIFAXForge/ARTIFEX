@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { parseJobPostingsBatch } from './batchImport.ts'
+import {
+  maxBatchImportItems,
+  parseJobPostingsBatch,
+} from './batchImport.ts'
 
 describe('parseJobPostingsBatch', () => {
   it('accepts an array and normalizes the raw JD plus optional fields', () => {
@@ -78,5 +81,17 @@ describe('parseJobPostingsBatch', () => {
 
     assert.equal(result.items.length, 0)
     assert.equal(result.issues.length, 3)
+  })
+
+  it('rejects a batch larger than the server limit before anything is submitted', () => {
+    const rows = Array.from({ length: maxBatchImportItems + 1 }, (_, index) => ({
+      raw_jd: `岗位描述 ${index}`,
+    }))
+
+    const result = parseJobPostingsBatch(JSON.stringify(rows))
+
+    assert.equal(result.items.length, 0)
+    assert.equal(result.issues.length, 1)
+    assert.match(result.issues[0] ?? '', /最多 20 条/)
   })
 })

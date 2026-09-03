@@ -112,6 +112,9 @@ function normalizePublishedAt(
   return new Date(timestamp).toISOString()
 }
 
+/** 与后端 MAX_IMPORT_ITEMS / OpenAPI `items.maxItems` 一致；超过会被服务端整批拒绝。 */
+export const maxBatchImportItems = 20
+
 export function parseJobPostingsBatch(
   rawValue: string,
 ): BatchImportParseResult {
@@ -152,6 +155,15 @@ export function parseJobPostingsBatch(
     return {
       items: [],
       issues: ['批量内容至少需要包含一条岗位描述'],
+    }
+  }
+
+  if (rows.length > maxBatchImportItems) {
+    return {
+      items: [],
+      issues: [
+        `批量导入一次最多 ${maxBatchImportItems} 条，当前文件有 ${rows.length} 条，请拆分后分批提交`,
+      ],
     }
   }
 

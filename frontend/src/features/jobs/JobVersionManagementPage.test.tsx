@@ -280,6 +280,28 @@ describe('JobVersionManagementPage', () => {
     expect(await screen.findByText('这是第一条修订，没有可比对的上一版。')).toBeVisible()
   })
 
+  it('sends the revision the user saw as If-Match instead of refetching it first', async () => {
+    // 页面打开时当前修订是 3；此后服务端已经前进到 5（别人发布了新版本）。
+    vi.mocked(getCurrentExtraction)
+      .mockResolvedValueOnce(current)
+      .mockResolvedValue({ ...current, revision_no: 5 })
+    const user = userEvent.setup()
+    render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '版本管理' })
+    await user.click(screen.getByRole('button', { name: '恢复' }))
+    const dialog = await screen.findByRole('dialog', { name: '恢复修订 2' })
+    await user.click(within(dialog).getByRole('button', { name: '确认恢复' }))
+
+    // 带的是用户看到的 3，服务端才有机会用 409 拒绝；重新拉取会把它变成 5 而永不冲突。
+    await waitFor(() => expect(restoreExtractionRevision).toHaveBeenCalledWith(
+      job.job_id,
+      2,
+      expect.anything(),
+      expect.objectContaining({ revisionNo: 3 }),
+    ))
+  })
+
   it('restores an older revision through the real optimistic-concurrency contract', async () => {
     const user = userEvent.setup()
     render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)

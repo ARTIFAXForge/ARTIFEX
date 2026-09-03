@@ -31,7 +31,7 @@ import {
   resolveDataSourceName,
   type NamedDataSource,
 } from '../data-sources/dataSourceNames'
-import { ImportJobPostingsForm } from './ImportJobPostingsForm'
+import { ImportJobPostingsForm, type ImportAcceptedSummary } from './ImportJobPostingsForm'
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
   cancelImportTasks,
@@ -214,6 +214,10 @@ export function ImportsPage({
   const [isClearing, setIsClearing] = useState(false)
   const [clearError, setClearError] = useState('')
   const [clearFeedback, setClearFeedback] = useState('')
+  const [importFeedback, setImportFeedback] = useState<{
+    tone: 'success' | 'error'
+    message: string
+  } | null>(null)
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
     () => new Set(),
   )
@@ -455,7 +459,15 @@ export function ImportsPage({
     setSourceIdFilter(normalizedSourceId)
   }
 
-  function handleImportAccepted() {
+  function handleImportAccepted(summary: ImportAcceptedSummary) {
+    // 表单里的受理摘要会随抽屉关闭同帧卸载，用户看不到有多少条被拒；改由本页展示。
+    setImportFeedback({
+      tone: summary.rejectedCount > 0 ? 'error' : 'success',
+      message: text(
+        `本次提交 ${summary.submittedCount} 条：服务已接收 ${summary.acceptedCount} 条，拒绝 ${summary.rejectedCount} 条。`,
+        `Submitted ${summary.submittedCount}: accepted ${summary.acceptedCount}, rejected ${summary.rejectedCount}.`,
+      ),
+    })
     setIsComposerOpen(false)
     startForegroundRequest()
     setStatusFilter('')
@@ -583,6 +595,15 @@ export function ImportsPage({
           ) : undefined
         }
       />
+
+      {importFeedback && (
+        <ResourceFeedback
+          tone={importFeedback.tone}
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setImportFeedback(null)}>{text('知道了', 'Dismiss')}</button>}
+        >
+          {importFeedback.message}
+        </ResourceFeedback>
+      )}
 
       {clearFeedback && (
         <ResourceFeedback

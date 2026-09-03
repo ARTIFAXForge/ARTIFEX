@@ -787,6 +787,18 @@
 .graphs-snapshot-distribution__segment.is-axis-8,
 .graphs-snapshot-distribution__swatch.is-axis-8 { --snapshot-distribution-color: var(--graph-axis-8); }
 
+.graphs-snapshot-distribution__segment.is-axis-9,
+.graphs-snapshot-distribution__swatch.is-axis-9 { --snapshot-distribution-color: var(--graph-axis-9); }
+
+.graphs-snapshot-distribution__segment.is-axis-10,
+.graphs-snapshot-distribution__swatch.is-axis-10 { --snapshot-distribution-color: var(--graph-axis-10); }
+
+.graphs-snapshot-distribution__segment.is-axis-11,
+.graphs-snapshot-distribution__swatch.is-axis-11 { --snapshot-distribution-color: var(--graph-axis-11); }
+
+.graphs-snapshot-distribution__segment.is-axis-12,
+.graphs-snapshot-distribution__swatch.is-axis-12 { --snapshot-distribution-color: var(--graph-axis-12); }
+
 .graphs-split.is-canvas-open .graphs-snapshot-composition__grid {
   grid-template-columns: minmax(0, 1fr);
 }

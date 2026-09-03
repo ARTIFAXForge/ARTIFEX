@@ -132,6 +132,15 @@ describe('EvaluationPage', () => {
     expect(onOpenRun).toHaveBeenCalledWith('evalrun_1')
   })
 
+  it('opens an evaluation result deep link even when no dataset is registered', async () => {
+    vi.mocked(listEvaluationDatasets).mockResolvedValue({ ...datasetPage, items: [], total: 0 })
+    render(<EvaluationPage runId="evalrun_1" onOpenRun={vi.fn()} />)
+
+    // 全新部署（评测集为空）也必须能打开结果深链，此前结果面板嵌在「列表非空」分支里。
+    expect(await screen.findByRole('table', { name: '评测指标' })).toBeInTheDocument()
+    expect(screen.getByText('没有已注册的评测集')).toBeInTheDocument()
+  })
+
   it('judges each metric against its own threshold and refuses to judge without one', async () => {
     render(<EvaluationPage runId="evalrun_1" onOpenRun={vi.fn()} />)
 
