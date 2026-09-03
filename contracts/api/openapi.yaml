@@ -3646,6 +3646,10 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/JobLevel"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
       responses:
         "200":
           description: 岗位分页列表
@@ -4880,7 +4884,7 @@ paths:
             type: [array, "null"]
             items:
               type: string
-              enum: [Job, Field, Skill, Evidence, Source]
+              enum: [Job, Field, Skill]
         - name: field
           in: query
           schema:
@@ -5044,7 +5048,7 @@ paths:
             type: [array, "null"]
             items:
               type: string
-              enum: [Job, Field, Skill, Evidence, Source]
+              enum: [Job, Field, Skill]
         - name: rel_types
           in: query
           description: 缺省为全部可遍历关系类型
@@ -5583,7 +5587,7 @@ paths:
           description: 队列状态过滤；parsing 同时覆盖 waiting 与 parsing 两种运行态
           schema:
             type: [string, "null"]
-            enum: [parsing, review, confirmed, failed, null]
+            enum: [waiting, parsing, confirmed, failed, null]
         - name: keyword
           in: query
           required: false
@@ -7836,7 +7840,7 @@ components:
         data:
           $ref: "#/components/schemas/EmergingRoleAnalyzeData"
         error:
-          type: null
+          type: "null"
         meta:
           $ref: "#/components/schemas/ApiMeta"
 
@@ -7998,7 +8002,7 @@ components:
         data:
           $ref: "#/components/schemas/EmergingRolePage"
         error:
-          type: null
+          type: "null"
         meta:
           $ref: "#/components/schemas/ApiMeta"
 
@@ -8012,7 +8016,7 @@ components:
         data:
           $ref: "#/components/schemas/EmergingRoleCandidateDetail"
         error:
-          type: null
+          type: "null"
         meta:
           $ref: "#/components/schemas/ApiMeta"
 
@@ -8042,7 +8046,7 @@ components:
         data:
           $ref: "#/components/schemas/EmergingRoleCandidateDetail"
         error:
-          type: null
+          type: "null"
         meta:
           $ref: "#/components/schemas/ApiMeta"
 

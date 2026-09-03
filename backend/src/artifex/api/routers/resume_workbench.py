@@ -76,7 +76,7 @@ async def get_queue(
     service: FromDishka[ResumeService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    status_filter: Literal["parsing", "confirmed", "failed"] | None = Query(
+    status_filter: Literal["waiting", "parsing", "confirmed", "failed"] | None = Query(
         default=None, alias="status"
     ),
     keyword: str | None = Query(default=None, max_length=200),
