@@ -79,8 +79,8 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   await expect(page.getByLabel('指令输入')).toBeEnabled()
 
   const sidebar = page.locator('.dsh-sidebar')
-  await sidebar.getByRole('button', { name: '设置', exact: true }).click()
-  let settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
+  await sidebar.getByRole('button', { name: 'Agent 设置', exact: true }).click()
+  let settings = page.getByRole('dialog', { name: 'Agent 设置' })
   await expect(settings).toBeVisible()
   await settings.getByRole('button', { name: '模型' }).click()
   await chooseSettingsOption(page, 'Agent 模型', 'Preview Agent Fast')
@@ -89,7 +89,7 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   await expect(settings.getByRole('status')).toHaveText(
     '本次新会话配置将在发送第一条消息时保存。',
   )
-  await settings.getByRole('button', { name: '关闭设置' }).click()
+  await settings.getByRole('button', { name: '关闭 Agent 设置' }).click()
 
   const repeatedPrompt = 'E2E 同会话续聊验收：生成岗位能力预览摘要'
   await page.getByLabel('指令输入').fill(repeatedPrompt)
@@ -118,16 +118,16 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   await expect(page).toHaveURL(firstRunUrl)
   await expect(page.getByRole('group', { name: 'Agent 追问' })).toBeVisible()
   await page.locator('.dsh-sidebar').getByRole('button', {
-    name: '设置',
+    name: 'Agent 设置',
     exact: true,
   }).click()
-  settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
+  settings = page.getByRole('dialog', { name: 'Agent 设置' })
   await settings.getByRole('button', { name: '模型' }).click()
   await expect(settings.getByLabel('Agent 模型')).toContainText('Preview Agent Fast')
   await expect(settings.getByLabel('默认推理档位')).toContainText('低')
   await expect(settings.getByLabel('Agent 模型')).toBeDisabled()
   await expect(settings.getByLabel('默认推理档位')).toBeDisabled()
-  await settings.getByRole('button', { name: '关闭设置' }).click()
+  await settings.getByRole('button', { name: '关闭 Agent 设置' }).click()
 
   await answerPreviewQuestions(page)
   await expect(page.getByRole('group', { name: '等待人工审批' })).toBeVisible()

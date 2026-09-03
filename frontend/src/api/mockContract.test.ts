@@ -294,7 +294,7 @@ async function openAgentEventSocket(
     port: Number(apiUrl.port),
   })
   const frames: WebSocketFrame[] = []
-  let buffer = Buffer.alloc(0)
+  let buffer: Buffer = Buffer.alloc(0)
   let handshakeComplete = false
   let handshakeResolve: (() => void) | null = null
   let handshakeReject: ((error: Error) => void) | null = null
@@ -1473,6 +1473,8 @@ test('preview job evidence quality is workspace scoped and preserves auditable e
       evaluated_source_count: number
     }
     dimensions: {
+      cross_source: { low_trust_only: boolean }
+      noise: { missing_result_document_count: number }
       grounding: { semantic_verification: string }
     }
     claim_support: Array<{
@@ -1493,6 +1495,8 @@ test('preview job evidence quality is workspace scoped and preserves auditable e
       duplicate_classification: string
     }>
     policy: {
+      max_comparison_characters: number
+      reliable_trust_levels: string[]
       non_penalized_cleaning_warnings: string[]
       duplication_interpretation: string
     }
@@ -2655,6 +2659,7 @@ type AgentRunData = {
   pending_action_id: string | null
   pending_action_version: number | null
   checkpoint_version: number | null
+  command_sequence: number
   last_event_sequence: number
   budget_limits: { max_turns: number; max_llm_requests: number }
   terminal_reason: string | null

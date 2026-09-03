@@ -146,8 +146,8 @@ ARTIFEX_POSTGRES_PORT=5432
 ARTIFEX_POSTGRES_USER=artifex
 ARTIFEX_POSTGRES_PASSWORD=your_postgres_password
 ARTIFEX_POSTGRES_DB=artifex
-ARTIFEX_POSTGRES_POOL_SIZE=10
-ARTIFEX_POSTGRES_MAX_OVERFLOW=5
+ARTIFEX_POSTGRES_POOL_SIZE=30
+ARTIFEX_POSTGRES_MAX_OVERFLOW=10
 ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS=30
 ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS=1800
 
@@ -309,8 +309,13 @@ Session 幂等保存”三个阶段。任务调度、LLM 请求和数据库操�
 并发提高到 200 不会产生 200 个长期数据库连接。`ARTIFEX_IMPORT_WORKER_CONCURRENCY`
 和 `ARTIFEX_IMPORT_WORKER_STALE_AFTER_SECONDS` 仍作为旧部署的兼容别名，但新部署
 应使用上表中的新名称。数据库操作并发不能大于
-`ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`；建议不超过常驻池大小，
-为 HTTP 请求和其他后台操作保留溢出连接。
+`ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW`。内嵌 Worker 启用时，
+所有 Worker 共用同一个连接池，因此
+`ARTIFEX_DB_OPERATION_CONCURRENCY + ARTIFEX_RESUME_WORKER_CONCURRENCY +
+ARTIFEX_ROLE_CAPABILITY_SUPPLEMENT_FETCH_CONCURRENCY`（补充采集关闭时不计最后一项）
+同样不能大于连接池总容量，否则配置校验会拒绝启动并在报错里给出合计与容量；
+默认值 `10 + 4 + 8 = 22` 落在默认常驻池 `30` 之内。建议这一合计不超过常驻池大小，
+为 HTTP 请求和单通道后台 Worker 保留余量。
 
 水平扩容 API 时，不应让每个副本都按进程级上限启动 LLM Worker。非开发环境未配置
 该变量时默认按 API-only 启动；保留一个单副本、显式配置为 `true` 的 Worker-bearing
@@ -456,15 +461,18 @@ Neo4j 主要用于存储岗位、技能、行业及其关联关系，并支持�
 | `ARTIFEX_POSTGRES_USER`     | PostgreSQL 用户名   | `artifex`                |
 | `ARTIFEX_POSTGRES_PASSWORD` | PostgreSQL 密码    | `your_postgres_password` |
 | `ARTIFEX_POSTGRES_DB`       | PostgreSQL 数据库名称 | `artifex`                |
-| `ARTIFEX_POSTGRES_POOL_SIZE` | 常驻连接池大小 | `10` |
-| `ARTIFEX_POSTGRES_MAX_OVERFLOW` | 连接池临时溢出上限 | `5` |
+| `ARTIFEX_POSTGRES_POOL_SIZE` | 常驻连接池大小 | `30` |
+| `ARTIFEX_POSTGRES_MAX_OVERFLOW` | 连接池临时溢出上限 | `10` |
 | `ARTIFEX_POSTGRES_POOL_TIMEOUT_SECONDS` | 等待连接超时秒数 | `30` |
 | `ARTIFEX_POSTGRES_POOL_RECYCLE_SECONDS` | 连接回收周期秒数 | `1800` |
 
 PostgreSQL 用于存储数据源、导入任务、原始岗位数据、结构化岗位信息、技能信息、评估记录和审计日志等事务型数据。
 自动技能解析在整轮内用一个无事务连接持有全局锁，因此
 `ARTIFEX_POSTGRES_POOL_SIZE + ARTIFEX_POSTGRES_MAX_OVERFLOW` 必须至少为 2；
-否则配置校验会拒绝启动，避免全局锁连接与短事务互相等待。
+否则配置校验会拒绝启动，避免全局锁连接与短事务互相等待。内嵌 Worker 启用时，
+配置校验还会把 `ARTIFEX_DB_OPERATION_CONCURRENCY`、`ARTIFEX_RESUME_WORKER_CONCURRENCY`
+和 `ARTIFEX_ROLE_CAPABILITY_SUPPLEMENT_FETCH_CONCURRENCY` 相加后与连接池总容量比较
+（默认 `10 + 4 + 8 = 22`，总容量 `30 + 10 = 40`），见「导入 Worker 配置」。
 
 > `.env` 文件包含数据库密码和 API Key，已经被 Git 忽略。不要将真实的 `.env` 文件、密码或 API Key 提交到代码仓库。
 

@@ -1440,7 +1440,7 @@ describe('JobsPage detail actions', () => {
   })
 
   it('renders required and preferred skills as separate groups with server weights', async () => {
-    const detail = {
+    const detail: JobDetail = {
       ...jobDetail,
       preferred_skills: [{
         skill_id: 'skill_langgraph',

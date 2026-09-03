@@ -44,6 +44,7 @@ import {
   rerunImportTask,
   retryFailedImportTask,
 } from '../features/imports/api.ts'
+import type { ImportJobPostingsInput } from '../features/imports/api.ts'
 import {
   getPanoramaJobs,
   getPanoramaOverview,
@@ -357,13 +358,12 @@ describe('feature API mutation routes', () => {
       display_name: 'AI',
     }
     const fieldUpdateInput = { description: null }
-    const importInput = {
+    const importInput: ImportJobPostingsInput = {
       source_id: 'source_1',
       items: [
         {
           external_id: 'job_1',
-          title: 'AI 工程师',
-          raw_text: '岗位职责',
+          raw_jd: '岗位职责',
         },
       ],
     }

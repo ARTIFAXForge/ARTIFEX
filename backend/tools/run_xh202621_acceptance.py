@@ -457,6 +457,20 @@ def _prepare_job_input(
         if isinstance(item, Mapping) and item.get("segment_type") != "title"
     )
     title = str(case.get("title") or "")
+    warnings: list[str] = []
+    if not title:
+        # 没有 title 字段时退回标题段落；再没有就明确记一条警告，而不是静默空标题
+        title = next(
+            (
+                str(item["text"])
+                for item in case.get("segments") or []
+                if isinstance(item, Mapping) and item.get("segment_type") == "title"
+            ),
+            "",
+        )
+        warnings.append("acceptance_case_missing_title")
+    if not type_by_source_id or set(type_by_source_id.values()) == {"body"}:
+        warnings.append("acceptance_case_missing_segment_types")
     return (
         {
             "schema_version": "1.0.0",
@@ -465,7 +479,7 @@ def _prepare_job_input(
             "content_hash": sha256(f"{title}\n{body}".encode()).hexdigest(),
             "segments": segments,
             "removed_duplicate_count": 0,
-            "warnings": [],
+            "warnings": warnings,
         },
         mapping,
         type_by_source_id,

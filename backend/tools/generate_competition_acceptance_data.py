@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 
 DATASET_ID = "xh-202621-acceptance-v1"
-DATASET_VERSION = "1.0.1"
+DATASET_VERSION = "1.0.2"
 AS_OF_DATE = "2026-08-01"
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parents[2] / "data" / "gold" / "competition_acceptance_v1"
@@ -1006,6 +1006,7 @@ def _jd_cases() -> tuple[
             preferred_ids = list(archetype["preferred"])
             title_segment = {
                 "segment_id": _segment_id(case_id, "title"),
+                "segment_type": "title",
                 "text": (
                     f"岗位：{_label('role', archetype['role'], variant)}；"
                     f"职级：{_label('level', level_id, variant)}；"
@@ -1015,12 +1016,14 @@ def _jd_cases() -> tuple[
             responsibility_segments = [
                 {
                     "segment_id": _segment_id(case_id, f"responsibility_{index}"),
+                    "segment_type": "responsibility",
                     "text": f"职责{index + 1}：{_label('responsibility', concept_id, variant)}。",
                 }
                 for index, concept_id in enumerate(archetype["responsibilities"])
             ]
             required_segment = {
                 "segment_id": _segment_id(case_id, "required"),
+                "segment_type": "requirement",
                 "text": "必备技能："
                 + "、".join(
                     _label("skill", concept_id, variant)
@@ -1030,6 +1033,7 @@ def _jd_cases() -> tuple[
             }
             preferred_segment = {
                 "segment_id": _segment_id(case_id, "preferred"),
+                "segment_type": "preferred",
                 "text": "加分技能："
                 + "、".join(
                     _label("skill", concept_id, variant + 1)
@@ -1039,10 +1043,12 @@ def _jd_cases() -> tuple[
             }
             scenario_segment = {
                 "segment_id": _segment_id(case_id, "scenario"),
+                "segment_type": "scenario",
                 "text": f"典型应用场景：{_label('scenario', scenario_id, variant)}。",
             }
             noise_segment = {
                 "segment_id": _segment_id(case_id, "noise"),
+                "segment_type": "body",
                 "text": "说明：本岗位不要求PHP，候选人无需逐字复述岗位说明。",
             }
             segments = [
@@ -1068,6 +1074,7 @@ def _jd_cases() -> tuple[
             inputs.append(
                 {
                     "case_id": case_id,
+                    "title": _label("role", archetype["role"], variant),
                     "dataset_split": "acceptance",
                     "source": {
                         "source_id": f"synthetic_board_{(case_number - 1) % 4 + 1}",
@@ -1369,10 +1376,12 @@ def _matching_cases(
     expected_records: list[dict[str, Any]] = []
     predictions: list[dict[str, Any]] = []
     level_specs = {
-        "excellent": {"matched": 4, "range": [0.80, 1.00], "score": 0.88},
-        "good": {"matched": 3, "range": [0.60, 0.79], "score": 0.69},
-        "fair": {"matched": 2, "range": [0.40, 0.59], "score": 0.49},
-        "poor": {"matched": 1, "range": [0.00, 0.39], "score": 0.22},
+        # 与方案 §5.4 / 真实工作台生成器一致：四个锚点命中 3–4 个为 excellent、2 个 good、
+        # 1 个 fair、0 个 poor；此前整整错开一档（4/3/2/1），两套数据的匹配准确率不可比
+        "excellent": {"matched": 3, "range": [0.80, 1.00], "score": 0.88},
+        "good": {"matched": 2, "range": [0.60, 0.79], "score": 0.69},
+        "fair": {"matched": 1, "range": [0.40, 0.59], "score": 0.49},
+        "poor": {"matched": 0, "range": [0.00, 0.39], "score": 0.22},
     }
     ordered_levels = ["excellent", "good", "fair", "poor"]
     all_skill_ids = [str(item["id"]) for item in SKILLS if item["id"] != "skill_php"]
@@ -1824,7 +1833,8 @@ def _role_graph_cases() -> dict[str, Any]:
 
 def _write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    # 固定 LF：Windows 上按平台换行写出会让清单哈希与仓库文件不一致
+    path.write_text(content, encoding="utf-8", newline="\n")
 
 
 def _sha256(path: Path) -> str:
@@ -1912,7 +1922,29 @@ def generate(output_dir: Path) -> dict[str, Any]:
             "合成数据不能单独证明真实市场业务准确率达到90%",
             "正式自动成绩必须在预测锁定后使用冻结机器oracle复算并声明其代理边界",
             "semantic_equivalent_predictions 仅验证评分器容忍同义表述，不是模型成绩",
+            "role_graph_existing_001 的图边尚无 evidence_source_ids，图谱门禁在本包只报告不阻断（待重标注）",
         ],
+        "metric_readiness": {
+            "jd_semantic_accuracy": {
+                "ready": True,
+                "reference": "expected/jd_expected.jsonl",
+                "oracle": "deterministic-synthetic/1.0.0",
+                "scope": "合成回归包，只验证评分机制",
+            },
+            "resume_semantic_accuracy": {
+                "ready": True,
+                "reference": "expected/resume_expected.jsonl",
+                "oracle": "deterministic-synthetic/1.0.0",
+                "scope": "合成回归包，只验证评分机制",
+            },
+            "matching_accuracy": {
+                "ready": True,
+                "reference": "expected/matching_expected.jsonl",
+                "oracle": "explicit-skill-coverage/1.0.0",
+                "scope": "四个显式技能锚点，3–4/2/1/0 命中分档",
+            },
+        },
+        "role_graph_gate": "report_only",
         "counts": {
             "jd_cases": len(jd_inputs),
             "unique_jd_raw_texts": len({record["raw_text"] for record in jd_inputs}),

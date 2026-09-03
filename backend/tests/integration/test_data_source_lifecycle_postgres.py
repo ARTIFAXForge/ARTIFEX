@@ -373,16 +373,27 @@ def test_archive_restore_and_delete_source_owned_job_transactionally() -> None:
                         )
                         is None
                     )
-                    assert (
-                        await session.scalar(
-                            select(func.count())
-                            .select_from(OutboxEvent)
+                    # 归档 → 恢复 → 删除各落一条主事件；发布/归档类事件还会各带一条
+                    # 检索索引伴生事件（job.retrieval.updated / job.retrieval.deleted）。
+                    job_event_types = list(
+                        await session.scalars(
+                            select(OutboxEvent.event_type)
                             .where(
                                 OutboxEvent.aggregate_type == "job",
                                 OutboxEvent.aggregate_id == job_id,
                             )
+                            .order_by(OutboxEvent.created_at, OutboxEvent.event_type)
                         )
-                        == 3
+                    )
+                    assert sorted(job_event_types) == sorted(
+                        [
+                            "job.archived",
+                            "job.retrieval.deleted",
+                            "job.published",
+                            "job.retrieval.updated",
+                            "job.archived",
+                            "job.retrieval.deleted",
+                        ]
                     )
                 finally:
                     await session.close()

@@ -91,6 +91,9 @@ describe('evidence quality API', () => {
     const requestedUrls: string[] = []
     const job: JobDetail = {
       job_id: evidenceQualityReportFixture.job_id,
+      job_number: 'JOB-001',
+      note: null,
+      published_at: '2026-08-10T00:00:00Z',
       job_version_id: evidenceQualityReportFixture.job_version_id,
       job_name: evidenceQualityReportFixture.job_name,
       normalized_name: 'ai_application_engineer',
@@ -139,6 +142,9 @@ describe('evidence quality API', () => {
     const requestedUrls: string[] = []
     const job: JobDetail = {
       job_id: 'job_01',
+      job_number: 'JOB-001',
+      note: null,
+      published_at: '2026-08-10T00:00:00Z',
       job_version_id: 'jobv_01',
       job_name: 'AI 应用工程师',
       normalized_name: 'ai_application_engineer',

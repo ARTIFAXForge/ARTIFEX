@@ -124,8 +124,26 @@ describe('ImportsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(getAllDataSources).mockResolvedValue([
-      { source_id: 'source_internal_001', name: '示例招聘官网' },
-      { source_id: 'source_internal_002', name: '行业岗位样本' },
+      {
+        source_id: 'source_internal_001',
+        name: '示例招聘官网',
+        source_type: 'company_site',
+        base_url: null,
+        license: null,
+        trust_level: 'high',
+        description: null,
+        status: 'active',
+      },
+      {
+        source_id: 'source_internal_002',
+        name: '行业岗位样本',
+        source_type: 'public_dataset',
+        base_url: null,
+        license: null,
+        trust_level: 'medium',
+        description: null,
+        status: 'active',
+      },
     ])
     vi.mocked(getImportTasks).mockResolvedValue(taskPage)
     vi.mocked(clearImportTasks).mockResolvedValue({

@@ -763,24 +763,58 @@ def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
                         ).all()
                     )
                     assert len(runs) == 2
-                    window = int(now.timestamp()) // source.crawl_interval_seconds
+                    # dedupe_key = scheduled:<source>:<scheduled_for ISO 微秒>:<run_type>:<profile>；
+                    # 两次调度都是该 profile 的首次全量扫描，scheduled_for 取调度时刻本身。
+                    first_scheduled_for = now.isoformat(timespec="microseconds")
+                    second_scheduled_for = later.isoformat(timespec="microseconds")
                     assert {
                         (run.profile_id, run.run_type, run.dedupe_key) for run in runs
                     } == {
                         (
                             first_profile_id,
                             CrawlRunType.FULL.value,
-                            f"scheduled:full:{source_id}:{first_profile_id}:{window}",
+                            f"scheduled:{source_id}:{first_scheduled_for}"
+                            f":full:{first_profile_id}",
                         ),
                         (
                             second_profile_id,
                             CrawlRunType.FULL.value,
-                            "scheduled:full:"
-                            f"{source_id}:{second_profile_id}:{window}",
+                            f"scheduled:{source_id}:{second_scheduled_for}"
+                            f":full:{second_profile_id}",
                         ),
                     }
 
+                    # #195 之后 dedupe_key 按 scheduled_for 而不是按时间窗口：把
+                    # next_discovery_at 拨到重试时刻会真正排一次增量运行；而同一
+                    # scheduled_for 重复调度只命中唯一约束、不会再插一行。
                     retry_at = later + timedelta(minutes=1)
+                    source.next_discovery_at = retry_at
+                    await session.flush()
+                    assert await repository.schedule_due_runs(now=retry_at) == 1
+                    await session.flush()
+                    retry_scheduled_for = retry_at.isoformat(timespec="microseconds")
+                    retry_runs = list(
+                        (
+                            await session.scalars(
+                                select(CrawlRun).where(
+                                    CrawlRun.source_id == source_id,
+                                    CrawlRun.run_type == CrawlRunType.INCREMENTAL.value,
+                                )
+                            )
+                        ).all()
+                    )
+                    assert [
+                        (run.profile_id, run.reason, run.dedupe_key) for run in retry_runs
+                    ] == [
+                        (
+                            second_profile_id,
+                            "scheduled_interval",
+                            f"scheduled:{source_id}:{retry_scheduled_for}"
+                            f":incremental:{second_profile_id}",
+                        )
+                    ]
+                    assert source.next_discovery_at == retry_at + timedelta(days=1)
+
                     source.next_discovery_at = retry_at
                     await session.flush()
                     assert await repository.schedule_due_runs(now=retry_at) == 1
@@ -791,7 +825,7 @@ def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
                             .select_from(CrawlRun)
                             .where(CrawlRun.source_id == source_id)
                         )
-                        == 2
+                        == 3
                     )
                     assert source.next_discovery_at == retry_at + timedelta(days=1)
                 finally:
@@ -939,6 +973,7 @@ def test_discovery_listing_status_tracks_only_automatically_imported_jobs() -> N
                                 origin=ImportTaskOrigin.DISCOVERY.value,
                                 review_status=ImportReviewStatus.APPROVED.value,
                                 discovery_run_id=initial_run.run_id,
+                                discovery_run_count=1,
                                 accepted_count=2,
                                 processed_count=2,
                                 progress=Decimal("1"),

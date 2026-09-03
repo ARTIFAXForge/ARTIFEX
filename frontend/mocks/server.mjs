@@ -1640,26 +1640,34 @@ function workspaceResponseData(record, role) {
   }
 }
 
+// 组织与工作区已拆分：新建 Organization 默认不带工作区，所以组织成员关系不能只从
+// user.workspaces 推导；user.organizations 记录显式的组织级成员关系（创建者即 owner）。
 function organizationAccessForUser(user, organizationId) {
+  const explicit = (user.organizations ?? []).find(
+    (membership) => membership.organization_id === organizationId,
+  )
   const memberships = user.workspaces.filter(
     (workspace) => workspace.organization_id === organizationId,
   )
-  if (memberships.length === 0) return null
-  const role = memberships.some((workspace) => workspace.role === 'owner')
+  if (!explicit && memberships.length === 0) return null
+  const role = explicit?.role === 'owner' || memberships.some((workspace) => workspace.role === 'owner')
     ? 'owner'
-    : memberships.some((workspace) => workspace.role === 'admin')
+    : explicit?.role === 'admin' || memberships.some((workspace) => workspace.role === 'admin')
       ? 'admin'
       : 'member'
   return {
     role,
     can_create_workspace: role === 'owner' || role === 'admin',
-    organization_name: memberships[0].organization_name,
+    organization_name: explicit?.organization_name ?? memberships[0].organization_name,
   }
 }
 
 function organizationListForUser(user) {
   const organizationIds = [
-    ...new Set(user.workspaces.map((workspace) => workspace.organization_id)),
+    ...new Set([
+      ...(user.organizations ?? []).map((membership) => membership.organization_id),
+      ...user.workspaces.map((workspace) => workspace.organization_id),
+    ]),
   ]
   return organizationIds.map((organizationId) => {
     const access = organizationAccessForUser(user, organizationId)
@@ -4428,40 +4436,52 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (identity.session.bootstrap_restricted) {
       return fail(403, 'HTTP_403', '首次登录必须先完成 owner 账号初始化', 'req_preview_organization_restricted')
     }
+    // 契约 CreateOrganizationRequest：organization_name 必填；workspace_name 是旧客户端的
+    // 兼容字段（可省略或为 null），提供时才在同一请求里创建首个 Workspace。
+    const validName = (value) =>
+      typeof value === 'string' && value.trim() && value.trim().length <= 200
     if (
       body === null ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
       Object.keys(body).some((field) => !organizationRequestFields.has(field)) ||
-      [...organizationRequestFields].some(
-        (field) =>
-          typeof body[field] !== 'string' ||
-          !body[field].trim() ||
-          body[field].trim().length > 200,
-      )
+      !validName(body.organization_name) ||
+      (body.workspace_name !== undefined
+        && body.workspace_name !== null
+        && !validName(body.workspace_name))
     ) {
       return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_organization_validation')
     }
 
     const organizationId = nextId('org')
-    const workspaceId = nextId('ws')
     const organizationName = body.organization_name.trim()
-    const workspaceName = body.workspace_name.trim()
-    const workspaceAccess = {
+    identity.user.organizations = identity.user.organizations ?? []
+    identity.user.organizations.push({
       organization_id: organizationId,
       organization_name: organizationName,
-      workspace_id: workspaceId,
-      workspace_name: workspaceName,
       role: 'owner',
-    }
-    workspaceRecords.set(workspaceId, {
-      workspace_id: workspaceId,
-      organization_id: organizationId,
-      name: workspaceName,
-      slug: workspaceName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
-      reviewer_can_run_agent: false,
     })
-    identity.user.workspaces.push(workspaceAccess)
+    const workspaces = []
+    if (typeof body.workspace_name === 'string') {
+      const workspaceId = nextId('ws')
+      const workspaceName = body.workspace_name.trim()
+      const record = {
+        workspace_id: workspaceId,
+        organization_id: organizationId,
+        name: workspaceName,
+        slug: workspaceName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
+        reviewer_can_run_agent: false,
+      }
+      workspaceRecords.set(workspaceId, record)
+      identity.user.workspaces.push({
+        organization_id: organizationId,
+        organization_name: organizationName,
+        workspace_id: workspaceId,
+        workspace_name: workspaceName,
+        role: 'owner',
+      })
+      workspaces.push(workspaceResponseData(record, 'owner'))
+    }
     return {
       status: 201,
       body: ok(
@@ -4470,16 +4490,9 @@ function handleRoute(method, pathname, requestUrl, body, request) {
             organization_id: organizationId,
             name: organizationName,
             slug: organizationName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || organizationId,
-            workspaces: [
-              {
-                workspace_id: workspaceId,
-                organization_id: organizationId,
-                name: workspaceName,
-                slug: workspaceName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
-                reviewer_can_run_agent: false,
-                role: 'owner',
-              },
-            ],
+            role: 'owner',
+            can_create_workspace: true,
+            workspaces,
           },
         },
         'req_preview_organization_created',

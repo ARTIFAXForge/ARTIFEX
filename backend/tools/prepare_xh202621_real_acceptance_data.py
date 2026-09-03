@@ -1840,6 +1840,7 @@ def prepare(
         "dataset_id": DATASET_ID,
         "dataset_version": DATASET_VERSION,
         "evaluation_mode": "automatic_oracle",
+        "role_graph_gate": "required",
         "counts": {
             "jd_cases": len(jd_inputs),
             "unique_jd_source_records": len(

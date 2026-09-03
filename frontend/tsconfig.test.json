@@ -17,27 +17,13 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Linting */
+    /* Linting：与 tsconfig.app.json 同一档，测试与 fixture 的类型标注才有约束力。 */
+    "strict": true,
+    "noImplicitOverride": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"],
-  /*
-   * 测试文件此前被完全排除在类型检查外，fixture 的类型标注形同虚设。默认纳入后，
-   * 下列存量测试暴露出与本次交付无关的旧 fixture 漂移（各自模块的契约已经变过）。
-   * 先按文件挂账，避免历史欠账挡住本次交付的验证；各模块清理后从这里删掉即可。
-   */
-  "exclude": [
-    "src/api/featureApis.test.ts",
-    "src/api/mockContract.test.ts",
-    "src/features/auth/accountApi.test.ts",
-    "src/features/candidate-workflow/CandidateWorkflowPage.test.tsx",
-    "src/features/evidence-quality/api.test.ts",
-    "src/features/fields/OccupationFieldsPage.test.tsx",
-    "src/features/imports/ImportTaskDetail.test.tsx",
-    "src/features/imports/ImportsPage.test.tsx",
-    "src/features/jobs/JobsPage.test.tsx"
-  ]
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
 }

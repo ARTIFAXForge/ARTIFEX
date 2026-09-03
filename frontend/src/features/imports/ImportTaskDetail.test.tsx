@@ -151,7 +151,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getImportTask).mockResolvedValue(task)
   vi.mocked(getImportTaskItems).mockImplementation((_taskId, options) =>
-    Promise.resolve(options.status === 'failed' ? emptyFailedItems : reviewItems),
+    Promise.resolve(options?.status === 'failed' ? emptyFailedItems : reviewItems),
   )
   vi.mocked(reviewDiscoveryImportTask).mockResolvedValue({
     task_id: task.task_id,
@@ -278,8 +278,8 @@ describe('ImportTaskDetail discovery review', () => {
       has_next: false,
     }
     vi.mocked(getImportTaskItems).mockImplementation((_taskId, options) => {
-      if (options.status === 'failed') return Promise.resolve(emptyFailedItems)
-      if (options.page === 2) return Promise.resolve(secondPage)
+      if (options?.status === 'failed') return Promise.resolve(emptyFailedItems)
+      if (options?.page === 2) return Promise.resolve(secondPage)
       return Promise.resolve({
         ...reviewItems,
         total: 101,

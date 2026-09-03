@@ -615,6 +615,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 assert {event.event_type for event in events} == {
                     "job.published",
                     "extraction.revision.changed",
+                    "job.retrieval.updated",
                 }
                 assert audit is not None
                 assert audit.action == "extraction_revision.created"
