@@ -719,13 +719,14 @@ def test_safe_fetcher_detects_dns_rebinding_after_response() -> None:
             "RESPONSE_TOO_LARGE",
         ),
         (
+            # gzip/deflate/br 本身可解码；叠加编码无法逐层封顶解压，仍然拒绝。
             {
                 "status": 200,
                 "headers": {
                     "content-type": "text/html",
-                    "content-encoding": "gzip",
+                    "content-encoding": "gzip, gzip",
                 },
-                "body": gzip.compress(b"compressed"),
+                "body": gzip.compress(gzip.compress(b"compressed")),
             },
             "CONTENT_ENCODING_NOT_ALLOWED",
         ),

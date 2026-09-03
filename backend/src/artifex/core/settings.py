@@ -549,8 +549,16 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
-    postgres_pool_size: int = Field(default=10, ge=1)
-    postgres_max_overflow: int = Field(default=5, ge=0)
+    # 常驻池 30 + 溢出 10 = 总容量 40。默认配置下内嵌 Worker 可同时占用的连接合计为
+    # db_operation_concurrency 10 + resume_worker_concurrency 4
+    # + role_capability_supplement_fetch_concurrency 8 = 22（见
+    # embedded_worker_db_concurrency），全部落在常驻池内；常驻池余下 8 个加溢出 10 个
+    # 留给 HTTP 请求和单通道 Worker（技能解析全局锁 + 短事务、状态刷新、来源发现、
+    # 图同步/投影、证据投影、质量评分、通知投递）。40 仍远低于 PostgreSQL 默认
+    # max_connections=100。旧默认 10 + 5 = 15 连 22 都装不下，会在抽取高峰期让
+    # 其他 Worker 在 pool_timeout 上排队。
+    postgres_pool_size: int = Field(default=30, ge=1)
+    postgres_max_overflow: int = Field(default=10, ge=0)
     postgres_pool_timeout_seconds: float = Field(default=30.0, gt=0)
     postgres_pool_recycle_seconds: int = Field(default=1800, ge=1)
 
@@ -787,6 +795,22 @@ class Settings(BaseSettings):
                 _validate_redirect_uri(name, value, production=production)
         if self.embedded_workers_enabled is None:
             self.embedded_workers_enabled = normalized_environment == "development"
+        if self.embedded_workers_enabled:
+            # 所有内嵌 Worker 共用同一个 SQLAlchemy 连接池，只校验
+            # db_operation_concurrency 会漏掉简历解析和补充采集各自的并发。
+            budget = self.embedded_worker_db_concurrency()
+            budget_total = sum(budget.values())
+            if budget_total > pool_capacity:
+                breakdown = " + ".join(
+                    f"{name} {value}" for name, value in budget.items()
+                )
+                raise ValueError(
+                    f"内嵌 Worker 可同时占用的 PostgreSQL 连接数合计 {budget_total}"
+                    f"（{breakdown}）大于连接池总容量 {pool_capacity}"
+                    f"（postgres_pool_size {self.postgres_pool_size} + "
+                    f"postgres_max_overflow {self.postgres_max_overflow}）；"
+                    "请调大连接池或调低对应并发"
+                )
         if (
             self.auth_mode == "dev_auto_login"
             and self.environment.lower() != "development"
@@ -828,6 +852,35 @@ class Settings(BaseSettings):
                 f"LLM 场景 {scenario!r} 的可用模型目录无法解析: {error}"
             ) from error
         return tuple(_profile_settings(item) for item in resolved)
+
+    def embedded_worker_db_concurrency(self) -> dict[str, int]:
+        """内嵌 Worker 各自可同时持有 PostgreSQL Session 的上限，按设置项列出。
+
+        只统计在并发范围内真正打开 Session 的设置：
+
+        - ``db_operation_concurrency``：ImportWorker 的全部数据库操作都经此信号量；
+        - ``resume_worker_concurrency``：每个并行解析任务在领取、推进阶段、召回和
+          保存时各自开启短事务；
+        - ``role_capability_supplement_fetch_concurrency``：每个并行抓取在信号量内
+          用独立短事务写回 retrieval 状态，仅在补充采集启用时计入。
+
+        不计入：``extraction_task_concurrency``（仅调度）、``llm_concurrency`` 与
+        ``skill_resolution_llm_concurrency``（仅 LLM 调用，Session 已释放）、
+        ``ecosystem_trend_scan_source_concurrency``（信号量内只抓网页，缓存与结果在
+        采集结束后用单个 Session 写入）、status_fetch/agent_websearch 并发（仅网络）、
+        ``agent_checkpoint_pool_*``（独立 psycopg 池）。单通道 Worker 与 HTTP 请求
+        各占一个连接，由连接池余量覆盖。
+        """
+
+        budget = {
+            "db_operation_concurrency": self.db_operation_concurrency,
+            "resume_worker_concurrency": self.resume_worker_concurrency,
+        }
+        if self.role_capability_web_supplement_enabled:
+            budget["role_capability_supplement_fetch_concurrency"] = (
+                self.role_capability_supplement_fetch_concurrency
+            )
+        return budget
 
     @property
     def import_worker_concurrency(self) -> int:
