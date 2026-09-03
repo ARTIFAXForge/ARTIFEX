@@ -270,12 +270,50 @@ class ResumeEditSkill(StrictRequestModel):
     level: str | None = Field(default=None, max_length=30)
 
 
+class _ResumeEditEntry(StrictRequestModel):
+    """One structured history row as the manual editor sees it.
+
+    ``source_index`` points at the row's position in the current version's
+    ``parsed_result`` collection. The service merges the edited fields onto that
+    record instead of rebuilding it, so keys the editor does not expose
+    (evidence anchors, block ids, per-item confidence) survive a manual edit.
+    ``None`` means the row was added by hand and has no ancestor.
+    """
+
+    source_index: int | None = Field(default=None, ge=0)
+    start_date: str | None = Field(default=None, max_length=100)
+    end_date: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class ResumeEditEducation(_ResumeEditEntry):
+    school: str | None = Field(default=None, max_length=200)
+    major: str | None = Field(default=None, max_length=200)
+    degree: str | None = Field(default=None, max_length=100)
+
+
+class ResumeEditExperience(_ResumeEditEntry):
+    company: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+
+
+class ResumeEditProject(_ResumeEditEntry):
+    project_name: str | None = Field(default=None, max_length=200)
+    role: str | None = Field(default=None, max_length=200)
+
+
 class ResumeEditRequest(StrictRequestModel):
     candidate_name: str = Field(min_length=1, max_length=200)
     work_experience_years: float = Field(ge=0, le=100)
-    education: list[str] = Field(default_factory=list, max_length=100)
-    work_experiences: list[str] = Field(default_factory=list, max_length=100)
-    project_experiences: list[str] = Field(default_factory=list, max_length=100)
+    education: list[ResumeEditEducation] = Field(
+        default_factory=list, max_length=100
+    )
+    work_experiences: list[ResumeEditExperience] = Field(
+        default_factory=list, max_length=100
+    )
+    project_experiences: list[ResumeEditProject] = Field(
+        default_factory=list, max_length=100
+    )
     skills: list[ResumeEditSkill] = Field(default_factory=list, max_length=300)
     change_reason: str = Field(min_length=1, max_length=500)
     expected_parse_run_id: str = Field(min_length=1, max_length=64)
@@ -410,6 +448,9 @@ __all__ = [
     "ResumePreviewPage",
     "ResumeSummary",
     "ResumeDetail",
+    "ResumeEditEducation",
+    "ResumeEditExperience",
+    "ResumeEditProject",
     "ResumeEditRequest",
     "ResumeEditSkill",
     "ResumeProgressResponse",

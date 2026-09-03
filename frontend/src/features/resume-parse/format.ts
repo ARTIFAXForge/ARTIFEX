@@ -40,6 +40,27 @@ export function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(kb))} KB`
 }
 
+/**
+ * 浏览器所在的 IANA 时区名，读不出来时返回 null。
+ *
+ * 「今日概览」在服务端按时区切自然日（`/resume-workbench/stats/today` 的
+ * `timezone` 参数，默认 Asia/Shanghai），而队列时间是用浏览器本地时区渲染的
+ * （下面的 formatTimeHM / formatDateMD 都走 Date 的本地方法）。前端从不传
+ * timezone 时，非 UTC+8 的机器上两者互相矛盾：界面显示的时刻属于今天，
+ * 「今日解析量」却按另一个自然日统计。把浏览器时区送上去，两边就对齐了。
+ *
+ * 拿不到（或拿到空串）时返回 null，让请求省掉这个参数、退回服务端默认值，
+ * 而不是编一个时区名去换一个 400。
+ */
+export function resolveBrowserTimeZone(): string | null {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return typeof zone === 'string' && zone.trim() ? zone.trim() : null
+  } catch {
+    return null
+  }
+}
+
 /** ISO 时间 → 「10:24」。解析失败原样返回。 */
 export function formatTimeHM(iso: string): string {
   const date = new Date(iso)

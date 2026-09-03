@@ -11,6 +11,7 @@ import {
   formatTruncationNotice,
   formatYearsLabel,
   isOcrFile,
+  resolveBrowserTimeZone,
   talentSkillLevelNotice,
   validateUploadFile,
 } from './format.ts'
@@ -35,6 +36,12 @@ describe('resume-parse formatters', () => {
     assert.equal(formatTimeHM('2026-08-27T10:24:00+08:00'), '10:24')
     assert.equal(formatDateMD('2026-08-27'), '08-27')
     assert.equal(formatTimeHM('not-a-date'), 'not-a-date')
+  })
+
+  it('reports the runtime time zone so the day boundary matches the rendered times', () => {
+    // 「今日概览」在服务端按时区切自然日，队列时间却是浏览器本地时区渲染的。
+    // 两者对齐的前提是前端真的把自己的时区送上去。
+    assert.equal(resolveBrowserTimeZone(), Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 
   it('renders queue_position as the 1-based rank the backend means', () => {

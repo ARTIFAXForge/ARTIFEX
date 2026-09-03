@@ -2420,6 +2420,50 @@ function previewResumeVersionSummary(record, version) {
   }
 }
 
+// 人工编辑器提交的结构化经历字段，与后端 resume_service 的三组常量一一对应。
+const EDUCATION_EDIT_FIELDS = ['school', 'major', 'degree', 'start_date', 'end_date', 'description']
+const WORK_EXPERIENCE_EDIT_FIELDS = ['company', 'title', 'start_date', 'end_date', 'description']
+const PROJECT_EXPERIENCE_EDIT_FIELDS = ['project_name', 'role', 'start_date', 'end_date', 'description']
+
+function isResumeEditEntry(entry, fields) {
+  if (!isRequestObject(entry)) return false
+  if (entry.source_index !== null && entry.source_index !== undefined) {
+    if (!Number.isInteger(entry.source_index) || entry.source_index < 0) return false
+  }
+  return Object.keys(entry).every((key) => key === 'source_index' || fields.includes(key))
+    && fields.every((field) => {
+      const value = entry[field]
+      return value === null || value === undefined || typeof value === 'string'
+    })
+}
+
+/**
+ * 以 source_index 指向的原记录为底改写，镜像后端 _merge_edited_entries：
+ * 编辑器没有暴露的键（证据锚点、block_id）在人工编辑后必须仍然在。
+ */
+function mergeResumeEditEntries(entries, sourceRecords, fields) {
+  const source = Array.isArray(sourceRecords) ? sourceRecords : []
+  const merged = []
+  for (const entry of entries) {
+    const index = entry.source_index
+    const base = Number.isInteger(index) && index >= 0 && index < source.length
+      ? structuredClone(source[index])
+      : {}
+    let hasValue = false
+    for (const field of fields) {
+      const text = typeof entry[field] === 'string' ? entry[field].trim() : ''
+      if (text) {
+        base[field] = text
+        hasValue = true
+      } else {
+        delete base[field]
+      }
+    }
+    if (hasValue) merged.push(base)
+  }
+  return merged
+}
+
 function previewEditedSkill(skill, index) {
   return {
     resume_run_skill_id: `preview_edit_skill_${index + 1}`,
@@ -5312,11 +5356,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           && Number.isFinite(body.work_experience_years)
           && body.work_experience_years >= 0
           && Array.isArray(body.education)
-          && body.education.every((item) => typeof item === 'string')
+          && body.education.every((item) => isResumeEditEntry(item, EDUCATION_EDIT_FIELDS))
           && Array.isArray(body.work_experiences)
-          && body.work_experiences.every((item) => typeof item === 'string')
+          && body.work_experiences.every((item) => isResumeEditEntry(item, WORK_EXPERIENCE_EDIT_FIELDS))
           && Array.isArray(body.project_experiences)
-          && body.project_experiences.every((item) => typeof item === 'string')
+          && body.project_experiences.every((item) => isResumeEditEntry(item, PROJECT_EXPERIENCE_EDIT_FIELDS))
           && Array.isArray(body.skills)
           && body.skills.every((skill) => (
             isRequestObject(skill)
@@ -5334,12 +5378,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           return fail(409, 'RESUME_VERSION_CONFLICT', '当前简历版本已变化，请刷新后重试', 'req_preview_resume_edit_conflict')
         }
         const current = previewResumeDetail(record)
+        const currentProfile = current.candidate_profile ?? {}
         const profile = {
-          ...structuredClone(current.candidate_profile),
-          education: body.education.map((text) => ({ text: text.trim() })).filter((item) => item.text),
+          ...structuredClone(currentProfile),
+          education: mergeResumeEditEntries(body.education, currentProfile.education, EDUCATION_EDIT_FIELDS),
           work_experience_years: body.work_experience_years,
-          work_experiences: body.work_experiences.map((text) => ({ text: text.trim() })).filter((item) => item.text),
-          project_experiences: body.project_experiences.map((text) => ({ text: text.trim() })).filter((item) => item.text),
+          work_experiences: mergeResumeEditEntries(body.work_experiences, currentProfile.work_experiences, WORK_EXPERIENCE_EDIT_FIELDS),
+          project_experiences: mergeResumeEditEntries(body.project_experiences, currentProfile.project_experiences, PROJECT_EXPERIENCE_EDIT_FIELDS),
           skills: body.skills.map(previewEditedSkill),
           warnings: [],
         }

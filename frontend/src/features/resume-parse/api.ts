@@ -2,6 +2,7 @@ import { apiRequest } from '../../api/client.ts'
 import { deleteResume, getResume } from '../candidate-workflow/api.ts'
 import type { ResumeDetail } from '../candidate-workflow/types.ts'
 import { toReviewResume } from './adapters.ts'
+import { resolveBrowserTimeZone } from './format.ts'
 import type {
   AddReviewSkillInput,
   AddReviewSkillResult,
@@ -52,9 +53,17 @@ export async function getParseQueue(
   )
 }
 
+/**
+ * 今日概览。必须带上浏览器时区：服务端用它划自然日，而队列时间是按浏览器本地
+ * 时区渲染的，不传就等于让两个口径各走各的（见 resolveBrowserTimeZone）。
+ */
 export async function getTodayStats(signal?: AbortSignal): Promise<TodayStats> {
+  const timezone = resolveBrowserTimeZone()
+  const query = timezone
+    ? `?${new URLSearchParams({ timezone }).toString()}`
+    : ''
   return apiRequest<TodayStats>(
-    '/resume-workbench/stats/today',
+    `/resume-workbench/stats/today${query}`,
     { signal },
   )
 }
