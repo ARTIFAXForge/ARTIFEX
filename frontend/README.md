@@ -3,11 +3,11 @@
 ARTIFEX 前端是岗位能力图谱工作台的 Web 界面。未认证用户先进入真实 Cookie Session
 身份入口；登录后的 `/app` 进入 V2 暖中性工作区。数据源、导入、岗位、证据质量、简历、
 匹配、图谱、治理、审计和 Agent 已有实际入口。Agent Session / Run / Event / Action / Decision
-均已有后端契约；正式 `/app` 工作台已接入会话、Run、事件、追问和运行控制，R2 Action
-批准/拒绝目前只在开发态 `/agent-test` 验证页接入。当前只启用 `ask_me`，
+均已有后端契约；正式 `/app` 工作台已接入会话、Run、事件、追问和运行控制，以及 R2 Action
+的脱敏摘要与批准/拒绝；开发态 `/agent-test` 只作完整协议验证。当前只启用 `ask_me`，
 `review_for_me` / `full_access` 仍未开放。
 
-> 当前事实核对：2026-08-28，`origin/main@6ae554d`。完整业务边界见
+> 当前事实核对：2026-09-03，`origin/main@7b03ca12`。完整业务边界见
 > [`current-implementation-status.md`](../docs/evaluation/current-implementation-status.md)；界面基线见
 > [`UI_MIGRATION_TRACKER.md`](../docs/rag/UI_MIGRATION_TRACKER.md)。本 README 后半部保留了旧接口接入明细和历史开发清单，
 > 已明确标为历史的段落不得再当作当前完成度。
@@ -223,7 +223,7 @@ frontend/
 │   │   ├── data-sources/          # 数据源配置、手工导入和生命周期
 │   │   ├── imports/               # 导入创建、轮询、条目明细与任务操作
 │   │   ├── jobs/                  # 岗位、AI 生成/优化、版本差异与归档恢复
-│   │   ├── emerging-jobs/         # 新岗位发现分析、候选池与人工复核
+│   │   ├── emerging-jobs/         # 新岗位发现候选池 API 客户端（无页面，经 Agent Tool 触达）
 │   │   ├── evidence-quality/      # JD 质量、原因、证据和跨源复用
 │   │   ├── candidate-workflow/    # 简历解析、匹配、差距与成长建议
 │   │   ├── graphs/                # 实时领域/岗位图谱浏览与快照
@@ -248,11 +248,11 @@ frontend/
 | 数据源与导入 | 已实现查看、编辑、手工导入、归档、恢复、删除、任务/条目状态和重试 | 导入 Worker、来源发现、清洗、抽取、评分和状态观察已形成后端链路 |
 | 岗位库 | 已实现列表/详情、创建/编辑、AI 新岗位、AI 能力更新、归档/恢复 | 新岗位和既有岗位均为证据门控后直接发布 `JobVersion`；当前无单岗位硬删除 API |
 | JD 证据质量 | 已实现五维分数、原因、证据片段和跨源内容复用展示 | v4 只判定跨数据源关系；同源重复只做去重/版本治理，不标为抄袭 |
-| 简历与人岗匹配 | 已实现文件解析、经历证据、匹配诊断、缺口、追问和成长建议 | 简历提取 `3.0.0`，匹配 `evidence-grounded/2.2.0`；正式 100/100 验收尚未执行 |
-| 图谱、全景与 RAG | 已实现岗位/领域图谱、全景、GraphRAG 可视化和 Evidence Debug | PostgreSQL 为事实源，Neo4j/Qdrant 是可重建投影；当前数据 readiness 必须按带日期运行判定 |
+| 简历与人岗匹配 | 已实现文件解析、经历证据、匹配诊断、缺口、追问和成长建议 | 简历提取 Prompt `3.6.0`（v2 管线 `2.0.0`），匹配 `evidence-grounded/2.3.0`；正式 100/100 验收尚未执行 |
+| 图谱、全景与 RAG | 已实现岗位/领域图谱与全景；GraphRAG 可视化与 Evidence Debug 没有浏览器入口（`/dev/graphrag/*`、`/dev/evidence/*` 在契约测试中登记为无前端消费方） | PostgreSQL 为事实源，Neo4j/Qdrant 是可重建投影；当前数据 readiness 必须按带日期运行判定 |
 | 治理与记录 | 已实现领域、技能、发现记录、抽取记录、审计和工作区设置 | 生命周期、Workspace 隔离和权限仍由后端最终校验 |
 | Agent | 正式工作台已实现会话、Run、事件恢复、追问、运行控制和 R2 Action 脱敏摘要与批准/拒绝 | 当前 Registry 为 25 个精确 Tool；只启用 `ask_me`，其他监督模式未开放 |
-| Dashboard 与评测 | Dashboard 已读取真实聚合和 unavailable/空值；新岗位发现已独立成页，岗位动态整块已下线 | 评测数据集/运行 API 已实现但前端未接入；120 JD、100 简历、100 匹配对的正式推理未执行 |
+| Dashboard 与评测 | Dashboard 已读取真实聚合和 unavailable/空值；新岗位发现候选池没有页面入口（仅 API 与 Agent Tool），岗位动态整块已下线 | 评测数据集/运行 API 已实现但前端未接入；120 JD、100 简历、100 匹配对的正式推理未执行 |
 
 上表只表示代码、契约、持久化和页面的实现状态，不代表比赛准确率、测试覆盖率或目标部署已验收。
 
@@ -260,7 +260,7 @@ frontend/
 
 > 下表是早期接入记录，已存在多项后续变化（例如 Agent、Dashboard、岗位生成/演化、
 > 数据源生命周期和评测）。它仅用于追溯历史设计，不得用于当前路由或完成度判定；
-> 当前静态和运行时 OpenAPI 均为 133 paths / 152 operations。
+> 当前静态 OpenAPI 为 191 paths / 224 operations（2026-09-03 按 `contracts/api/openapi.yaml` 统计）。
 
 | 接口 | 前端 | 仓库后端 | 当前结论 |
 | --- | --- | --- | --- |

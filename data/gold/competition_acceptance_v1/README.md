@@ -13,6 +13,8 @@
 
 全部 JD 原文唯一。数据许可为 CC0-1.0，不含爬取网页、真实个人简历、Cookie、账号或联系方式。
 
+> 简历输入的定位：本目录 100 份简历均为 `text/plain` 合成文本，只用于验证评分机制，不覆盖 PDF/Word 抽取。PDF 抽取链路由 `data/acceptance/resume-smoke-v2/`（100 份 `application/pdf`）覆盖，简历提取报告 [`docs/evaluation/20260902-report-resume-extraction.md`](../../../docs/evaluation/20260902-report-resume-extraction.md) 的 0.9624 / 0.9670 即基于该数据集。
+
 ## 目录
 
 ```text
