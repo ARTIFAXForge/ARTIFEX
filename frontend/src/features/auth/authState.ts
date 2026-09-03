@@ -1,3 +1,4 @@
+import { authText } from './authText.ts'
 import type {
   AuthMethods,
   CurrentUser,
@@ -27,17 +28,48 @@ export type AuthRestoreDecision =
   | { type: 'not-enabled' }
   | { type: 'unavailable'; error: unknown; clearSession: boolean }
 
-const ssoErrorMessages: Record<string, string> = {
-  AUTH_METHOD_DISABLED: '该登录方式当前未启用，请刷新后选择其他方式。',
-  EXPIRED_SSO_STATE: '第三方登录请求已过期，请重新发起。',
-  INVALID_SSO_STATE: '第三方登录请求已失效，请重新发起。',
-  SSO_AUTHORIZATION_FAILED: '第三方授权未完成，请重新尝试。',
-  SSO_IDENTITY_ALREADY_BOUND: '该第三方账号已经绑定其他账号。',
-  SSO_IDENTITY_CONFLICT: '该第三方账号无法用于当前账号登录。',
-  SSO_STATE_ALREADY_USED: '该第三方登录请求已经使用，请重新发起。',
-  SSO_TOKEN_EXCHANGE_FAILED: '第三方登录服务暂时不可用，请稍后重试。',
-  SSO_USERINFO_FAILED: '暂时无法读取第三方账号信息，请稍后重试。',
-  UNSUPPORTED_SSO_PROVIDER: '当前不支持该第三方登录方式。',
+// [中文, English]；由 authText 按当前语言偏好取用，英文界面不再混出中文回执。
+const ssoErrorMessages: Record<string, readonly [string, string]> = {
+  AUTH_METHOD_DISABLED: [
+    '该登录方式当前未启用，请刷新后选择其他方式。',
+    'This sign-in method is currently disabled. Refresh and choose another method.',
+  ],
+  EXPIRED_SSO_STATE: [
+    '第三方登录请求已过期，请重新发起。',
+    'The third-party sign-in request has expired. Start again.',
+  ],
+  INVALID_SSO_STATE: [
+    '第三方登录请求已失效，请重新发起。',
+    'The third-party sign-in request is no longer valid. Start again.',
+  ],
+  SSO_AUTHORIZATION_FAILED: [
+    '第三方授权未完成，请重新尝试。',
+    'Third-party authorization was not completed. Try again.',
+  ],
+  SSO_IDENTITY_ALREADY_BOUND: [
+    '该第三方账号已经绑定其他账号。',
+    'This third-party account is already linked to another account.',
+  ],
+  SSO_IDENTITY_CONFLICT: [
+    '该第三方账号无法用于当前账号登录。',
+    'This third-party account cannot be used to sign in to the current account.',
+  ],
+  SSO_STATE_ALREADY_USED: [
+    '该第三方登录请求已经使用，请重新发起。',
+    'This third-party sign-in request has already been used. Start again.',
+  ],
+  SSO_TOKEN_EXCHANGE_FAILED: [
+    '第三方登录服务暂时不可用，请稍后重试。',
+    'The third-party sign-in service is temporarily unavailable. Try again later.',
+  ],
+  SSO_USERINFO_FAILED: [
+    '暂时无法读取第三方账号信息，请稍后重试。',
+    'Third-party account information could not be read. Try again later.',
+  ],
+  UNSUPPORTED_SSO_PROVIDER: [
+    '当前不支持该第三方登录方式。',
+    'This third-party sign-in method is not supported.',
+  ],
 }
 
 const ssoAuthorizationHosts: Record<SSOProvider, string> = {
@@ -227,17 +259,23 @@ export function getSSOLoginFeedback(search: string): SSOLoginFeedback | null {
 
   if (result === 'error') {
     const code = parameters.get('error') ?? ''
+    const [chinese, english] = ssoErrorMessages[code] ?? [
+      '第三方登录未完成，请重新尝试。',
+      'Third-party sign-in was not completed. Try again.',
+    ]
     return {
       tone: 'error',
-      message:
-        ssoErrorMessages[code] ?? '第三方登录未完成，请重新尝试。',
+      message: authText(chinese, english),
     }
   }
 
   if (result === 'success' && parameters.get('operation') === 'login') {
     return {
       tone: 'error',
-      message: '第三方授权已完成，但登录会话未能恢复，请重新登录。',
+      message: authText(
+        '第三方授权已完成，但登录会话未能恢复，请重新登录。',
+        'Third-party authorization completed, but the sign-in session could not be restored. Sign in again.',
+      ),
     }
   }
 
@@ -270,12 +308,18 @@ export function resolveSSOAuthorizationUrl(
     authorization.provider !== expectedProvider ||
     authorization.operation !== 'login'
   ) {
-    throw new Error('身份服务返回了不匹配的第三方登录信息。')
+    throw new Error(authText(
+      '身份服务返回了不匹配的第三方登录信息。',
+      'The identity service returned mismatched third-party sign-in details.',
+    ))
   }
 
   const expiresAt = Date.parse(authorization.expires_at)
   if (!Number.isFinite(expiresAt) || expiresAt <= now) {
-    throw new Error('第三方登录请求已经过期，请重新发起。')
+    throw new Error(authText(
+      '第三方登录请求已经过期，请重新发起。',
+      'The third-party sign-in request has expired. Start again.',
+    ))
   }
 
   const target = new URL(authorization.authorization_url, origin)
@@ -286,7 +330,10 @@ export function resolveSSOAuthorizationUrl(
     target.username !== '' ||
     target.password !== ''
   ) {
-    throw new Error('身份服务返回了不安全的第三方登录地址。')
+    throw new Error(authText(
+      '身份服务返回了不安全的第三方登录地址。',
+      'The identity service returned an unsafe third-party sign-in address.',
+    ))
   }
 
   return target.href

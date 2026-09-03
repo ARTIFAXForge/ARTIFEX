@@ -46,14 +46,10 @@ import {
   type AuthStatus,
   type AuthUnavailable,
 } from './authContext'
-import { readLanguagePreference } from '../settings/settingsPreferences'
+import { authText } from './authText.ts'
 
 const csrfCookieName =
   import.meta.env.VITE_AUTH_CSRF_COOKIE_NAME?.trim() || 'artifex_csrf'
-
-function authText(chinese: string, english: string): string {
-  return readLanguagePreference() === 'en-US' ? english : chinese
-}
 
 function getSessionStorage(): SessionMetadataStorage | null {
   try {
@@ -124,17 +120,25 @@ function getIssuedSessionUnavailable(error: unknown): AuthUnavailable {
   }
 }
 
-const missingCsrfUnavailable: AuthUnavailable = {
-  reason: 'csrf-missing',
-  message: authText(
-    '登录会话有效，但浏览器缺少安全校验信息，暂时不能执行写操作。请重新检查，或返回登录后重新登录。',
-    'The session is valid, but the browser is missing security verification data, so write actions are unavailable. Check again or return to sign-in.',
-  ),
+// 每次取用时才求值：模块级常量会把 authText 在首次导入时选定的语言固化下来，
+// 之后切换语言这条提示仍是旧语言。
+function missingCsrfUnavailable(): AuthUnavailable {
+  return {
+    reason: 'csrf-missing',
+    message: authText(
+      '登录会话有效，但浏览器缺少安全校验信息，暂时不能执行写操作。请重新检查，或返回登录后重新登录。',
+      'The session is valid, but the browser is missing security verification data, so write actions are unavailable. Check again or return to sign-in.',
+    ),
+  }
 }
 
-const noAuthMethodsUnavailable: AuthUnavailable = {
-  reason: 'not-enabled',
-  message: authText('当前运行环境没有启用任何登录方式，请联系系统管理员。', 'No sign-in method is enabled in this environment. Contact the system administrator.'),
+// 每次取用时才求值：模块级常量会把 authText 在首次导入时选定的语言固化下来，
+// 之后切换语言这条提示仍是旧语言。
+function noAuthMethodsUnavailable(): AuthUnavailable {
+  return {
+    reason: 'not-enabled',
+    message: authText('当前运行环境没有启用任何登录方式，请联系系统管理员。', 'No sign-in method is enabled in this environment. Contact the system administrator.'),
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -231,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applyRequestContext(csrfToken, null)
 
       if (!csrfToken) {
-        setUnavailable(missingCsrfUnavailable)
+        setUnavailable(missingCsrfUnavailable())
         setStatus('unavailable')
         return
       }
@@ -309,7 +313,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null)
             setBootstrapSession(null)
             setCurrentWorkspace(null)
-            setUnavailable(missingCsrfUnavailable)
+            setUnavailable(missingCsrfUnavailable())
             setStatus('unavailable')
             return
           }
@@ -324,7 +328,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (decision.type === 'not-enabled') {
           clearAuthenticatedState()
-          setUnavailable(noAuthMethodsUnavailable)
+          setUnavailable(noAuthMethodsUnavailable())
           setStatus('unavailable')
           return
         }
@@ -473,7 +477,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (controller.signal.aborted) return
       setAuthMethods(nextAuthMethods)
       if (nextAuthMethods.methods.length === 0) {
-        setUnavailable(noAuthMethodsUnavailable)
+        setUnavailable(noAuthMethodsUnavailable())
         setStatus('unavailable')
         return
       }

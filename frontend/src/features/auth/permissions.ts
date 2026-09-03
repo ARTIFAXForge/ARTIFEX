@@ -102,7 +102,25 @@ export const workspaceRoleLabels: Record<WorkspaceRole, string> = {
  * Explains why a control is unavailable, so a disabled button can say which
  * roles may use it rather than leaving the user to guess.
  */
-export function describeMissingPermission(permission: Permission): string {
+export const workspaceRoleLabelsEn: Record<WorkspaceRole, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  data_manager: 'Data manager',
+  reviewer: 'Reviewer',
+  analyst: 'Analyst',
+  viewer: 'Viewer',
+}
+
+export function describeMissingPermission(
+  permission: Permission,
+  english = false,
+): string {
+  if (english) {
+    const labels = permissionRoles[permission]
+      .map((role) => workspaceRoleLabelsEn[role])
+      .join(', ')
+    return `Your current role does not have this permission; only ${labels} can perform this action.`
+  }
   const labels = permissionRoles[permission]
     .map((role) => workspaceRoleLabels[role])
     .join('、')
