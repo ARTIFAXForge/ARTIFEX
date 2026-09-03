@@ -9,11 +9,11 @@
   },
   "data_nature": "deterministic_synthetic_anonymized",
   "dataset_id": "xh-202621-acceptance-v1",
-  "dataset_version": "1.0.0",
+  "dataset_version": "1.0.1",
   "files": [
     {
       "path": "taxonomy.json",
-      "sha256": "a46357b9ba188da55f034345dc14d9b142e902f35809d3d8462c062925fdbbb0"
+      "sha256": "1e271b5e4378611e2fd1094fc1ca4476c39a319aef077500c9a19fda1a800d55"
     },
     {
       "path": "inputs/jd_cases.jsonl",

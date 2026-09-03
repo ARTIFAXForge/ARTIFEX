@@ -1,12 +1,16 @@
 import asyncio
 import logging
 import sys
+
+from artifex.core.event_loop import ensure_selector_event_loop_policy
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextlib import suppress
 
 if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    # 导入 artifex 包时已切过一次（core/event_loop.py）；这里再显式调用，
+    # 让 uvicorn 直接加载本模块时不依赖导入顺序。
+    ensure_selector_event_loop_policy()
 
 from dishka import AsyncContainer
 from dishka.integrations.fastapi import setup_dishka

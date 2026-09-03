@@ -91,3 +91,8 @@ JD 预测可直接使用 `JobExtractionResult 1.3.0`；简历预测可直接使�
 ## 正式成绩边界
 
 该公开合成集适合检查格式兼容、回归、反幻觉和评分器正确性，但不能单独证明真实招聘数据上的业务准确率。提交“≥90%”自动验收结论前，必须在预测文件锁定后使用完整测试方案中的冻结机器 oracle 运行同一评分策略，并同时披露 oracle 规则边界、失败样例和 95% 置信区间；全过程不依赖人工复核。
+
+## 修订记录
+
+- 1.0.1（2026-09-03）：`taxonomy.json` 的 `intermediate` 级别去掉别名「工程师」。它是职位名后缀而非级别，登记为别名会让「高级工程师 / 初级工程师」的级别被一律映射成中级；`manifest.json` 的哈希与 `dataset_version` 同步更新，生成器 `generate_competition_acceptance_data.py` 同步修改。评分器自检（`examples/semantic_equivalent_predictions`）仍为 1.000。
+- 1.0.0：初版。
