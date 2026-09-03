@@ -70,13 +70,15 @@ class PanoramaRepository:
             conditions.append(Job.level == level)
         if category:
             conditions.append(Skill.category == category)
-        return (
+        query = (
             select(Job, JobVersionSkill, Skill)
             .join(latest, latest.job_id == Job.job_id)
             .join(JobVersionSkill, JobVersionSkill.job_version_id == latest.job_version_id)
             .join(Skill, Skill.skill_id == JobVersionSkill.skill_id)
             .where(*conditions)
         )
+        # 一并交出最新版本别名，调用方才能选出可读的 job_name（而不是 slug）
+        return query, latest
 
     async def scan(
         self,
@@ -87,13 +89,14 @@ class PanoramaRepository:
         max_rows: int | None = None,
     ) -> list[ScanRow]:
         """扁平扫描：每个 (岗位, 技能点) 一条，用于聚合视图。"""
-        query = self._scan_query(
+        query, latest = self._scan_query(
             field=field,
             level=level,
             category=category,
-        ).with_only_columns(
+        )
+        query = query.with_only_columns(
             Job.job_id.label("job_id"),
-            Job.normalized_name.label("job_name"),
+            latest.job_name.label("job_name"),
             Job.level.label("job_level"),
             Job.field.label("job_field"),
             Skill.skill_id.label("skill_id"),
@@ -128,7 +131,7 @@ class PanoramaRepository:
     def _field_counts_query(self, *, field: str | None, level: str | None,
                             category: str | None) -> Any:
         """按领域(行业)聚合岗位数的查询（同步构造，供编译测试复用）。"""
-        query = self._scan_query(field=field, level=level, category=category)
+        query, _latest = self._scan_query(field=field, level=level, category=category)
         return (
             query.with_only_columns(
                 Job.field, func.count(func.distinct(Job.job_id))
@@ -140,7 +143,7 @@ class PanoramaRepository:
     def _level_counts_query(self, *, field: str | None, level: str | None,
                             category: str | None) -> Any:
         """按岗位级别聚合岗位数的查询（同步构造，供编译测试复用）。"""
-        query = self._scan_query(field=field, level=level, category=category)
+        query, _latest = self._scan_query(field=field, level=level, category=category)
         return query.with_only_columns(
             Job.level, func.count(func.distinct(Job.job_id))
         ).group_by(Job.level)

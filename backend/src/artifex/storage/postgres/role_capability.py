@@ -331,6 +331,7 @@ class RoleCapabilityRepository:
                 requirement_level=item.requirement_level,  # type: ignore[arg-type]
                 trend_state=item.trend_state,  # type: ignore[arg-type]
                 scope=item.scope,  # type: ignore[arg-type]
+                name=item.name,
             )
             for item in profile.items
         )

@@ -2186,3 +2186,85 @@ async def _add_matching_resources(session: AsyncSession) -> None:
         ]
     )
     await session.flush()
+
+
+def test_pin_and_archive_keep_agent_session_activity_timestamp_in_postgres() -> None:
+    """置顶/归档只是侧栏元数据：必须压住 ORM 的 onupdate，不能改写 updated_at。
+
+    单测里的 SimpleNamespace 假对象触发不了 onupdate，只有真 Postgres 能证明这一点。
+    """
+
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+
+            def build_service(session: AsyncSession) -> RunControlService:
+                return RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                )
+
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                created = await build_service(session).create_session(
+                    CreateAgentSessionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type="user",
+                        actor_id="user_001",
+                        title="置顶不算活动",
+                    )
+                )
+                await session.commit()
+
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                pinned = await build_service(session).set_session_pinned(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    session_id=created.session_id,
+                    pinned=True,
+                )
+                await session.commit()
+            assert pinned.updated_at == created.updated_at
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                stored = await observer.scalar(
+                    select(AgentSession).where(
+                        AgentSession.session_id == created.session_id
+                    )
+                )
+                assert stored is not None
+                assert stored.pinned_at is not None
+                assert stored.updated_at == created.updated_at
+
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                archived = await build_service(session).set_session_archived(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    session_id=created.session_id,
+                    archived=True,
+                )
+                await session.commit()
+            assert archived.updated_at == created.updated_at
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                stored = await observer.scalar(
+                    select(AgentSession).where(
+                        AgentSession.session_id == created.session_id
+                    )
+                )
+                assert stored is not None
+                assert stored.archived_at is not None
+                assert stored.pinned_at is None
+                assert stored.updated_at == created.updated_at
+
+    asyncio.run(exercise())

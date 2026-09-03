@@ -1603,7 +1603,7 @@ def _build_events(
                 event_type="ITEM_REMOVED",
                 item_type=old.item_type,
                 item_id=old.item_id,
-                name=old.item_id,
+                name=old.name or old.item_id,
                 before_requirement_level=old.requirement_level,
                 after_requirement_level="excluded",
                 before_trend_state=old.trend_state,
