@@ -15,10 +15,16 @@ SCHEMA_VERSION = "1.0.0"
 
 _HTML_DOCTYPE_RE = re.compile(r"<!doctype\s+html\b", re.IGNORECASE)
 _HTML_PAIRED_TAG_RE = re.compile(
-    r"<(?P<tag>html|body|p|div|li|ul|ol|h[1-6]|section|article|script|style)"
+    r"<(?P<tag>html|body|p|div|li|ul|ol|h[1-6]|section|article|script|style"
+    r"|span|table|thead|tbody|tr|td|th|a|b|strong|em|i|u|font|center|pre|blockquote"
+    r"|dl|dt|dd)"
     r"\b[^>]*>.*?</(?P=tag)\s*>",
     re.IGNORECASE | re.DOTALL,
 )
+# 相当一部分招聘页正文只有 <span> + <br>，没有任何成对块级标签；单个 <br> 可能只是
+# 正文里提到的标签名，出现两次以上才当成标记。
+_HTML_LINE_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_HTML_LINE_BREAK_MIN_COUNT = 2
 _BULLET_RE = re.compile(r"^(?:(?:\d+[.)、])|[\-*•●▪◦·])\s*")
 _SEPARATOR_RE = re.compile(r"^[\-=_*~·•]{3,}$")
 _REMOVED_FORMAT_CHARACTERS = {"\ufeff", "\u200b", "\u200c", "\u200d", "\u2060"}
@@ -197,6 +203,7 @@ def _looks_like_html(value: str) -> bool:
     return (
         _HTML_DOCTYPE_RE.search(value) is not None
         or _HTML_PAIRED_TAG_RE.search(value) is not None
+        or len(_HTML_LINE_BREAK_RE.findall(value)) >= _HTML_LINE_BREAK_MIN_COUNT
     )
 
 

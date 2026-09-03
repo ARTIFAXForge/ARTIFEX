@@ -15,6 +15,7 @@ from urllib.parse import SplitResult, urljoin, urlsplit
 
 import httpx2
 
+from artifex.websearch.encoding import decode_http_body
 from artifex.websearch.models import (
     SSRFBlockedError,
     WebFetchError,
@@ -614,16 +615,7 @@ def _media_type(value: str | None) -> str:
 
 
 def _decode_content(content: bytes, content_type: str | None) -> str:
-    charset = "utf-8"
-    for part in (content_type or "").split(";")[1:]:
-        key, _, value = part.partition("=")
-        if key.strip().casefold() == "charset" and value.strip():
-            charset = value.strip().strip("\"'")
-            break
-    try:
-        return content.decode(charset, errors="replace")
-    except LookupError:
-        return content.decode("utf-8", errors="replace")
+    return decode_http_body(content, content_type)
 
 
 def _looks_like_html(value: str) -> bool:

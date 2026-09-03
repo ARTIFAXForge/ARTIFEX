@@ -57,6 +57,7 @@ from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
 )
+from artifex.websearch.encoding import decode_http_body
 from artifex.websearch import (
     InvalidWebUrlError,
     SSRFBlockedError,
@@ -817,7 +818,7 @@ class SourceDiscoveryWorker:
                 or 500 <= response.status_code <= 599,
                 status_code=response.status_code,
             )
-        body = response.content.decode("utf-8", errors="replace")
+        body = decode_http_body(response.content, response.content_type)
         raw_text = _extract_detail_text(
             body,
             content_type=response.content_type,

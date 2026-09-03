@@ -16,6 +16,7 @@ from typing import Any, Iterable
 
 from bs4 import BeautifulSoup, Tag
 
+from artifex.websearch.encoding import decode_http_body
 from artifex.ontology import normalize_ontology_name
 
 
@@ -493,22 +494,7 @@ def _tag_value(node: Tag | None, *, separator: str = " ") -> str | None:
 
 
 def _decode(content: bytes, content_type: str | None) -> str:
-    match = re.search(r"charset=([\w.-]+)", content_type or "", re.IGNORECASE)
-    if match is None:
-        meta = re.search(
-            rb"charset\s*=\s*[\"']?([\w.-]+)",
-            content[:8192],
-            re.IGNORECASE,
-        )
-        encoding = meta.group(1).decode("ascii", errors="ignore") if meta else "utf-8"
-    else:
-        encoding = match.group(1)
-    if encoding.casefold() in {"gb2312", "gbk"}:
-        encoding = "gb18030"
-    try:
-        return content.decode(encoding, errors="replace")
-    except LookupError:
-        return content.decode("utf-8", errors="replace")
+    return decode_http_body(content, content_type)
 
 
 def _parse_datetime(value: str | None) -> datetime | None:

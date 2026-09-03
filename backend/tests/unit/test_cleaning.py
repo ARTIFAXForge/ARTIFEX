@@ -219,6 +219,43 @@ def test_cleaner_uses_injected_html_to_markdown_converter() -> None:
     assert result.normalized_text == "Python\nSQL"
 
 
+def test_cleaner_recognises_span_and_br_only_markup() -> None:
+    result = JobPostingCleaner().clean(
+        title="Java 开发工程师",
+        raw_text=(
+            "<span>岗位职责：</span><br>"
+            "<span>1. 负责订单系统开发</span><br/>"
+            "<span>2. 参与架构设计</span><br />"
+        ),
+    )
+
+    assert "<span>" not in result.normalized_text
+    assert "负责订单系统开发" in result.normalized_text
+    assert "参与架构设计" in result.normalized_text
+    assert result.warnings == ("html_markup_removed",)
+
+
+def test_cleaner_recognises_table_markup() -> None:
+    result = JobPostingCleaner().clean(
+        title="数据分析师",
+        raw_text="<table><tr><td>岗位要求</td><td>熟悉 SQL</td></tr></table>",
+    )
+
+    assert "<td>" not in result.normalized_text
+    assert "熟悉 SQL" in result.normalized_text
+    assert result.warnings == ("html_markup_removed",)
+
+
+def test_cleaner_keeps_a_single_literal_br_mention() -> None:
+    result = JobPostingCleaner().clean(
+        title="Frontend Engineer",
+        raw_text="Know when to use <br> versus a paragraph",
+    )
+
+    assert result.normalized_text == "Know when to use <br> versus a paragraph"
+    assert result.warnings == ()
+
+
 def test_cleaner_preserves_literal_html_tag_names_without_content_type() -> None:
     result = JobPostingCleaner().clean(
         title="Frontend Engineer",

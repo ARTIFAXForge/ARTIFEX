@@ -7,7 +7,6 @@ import json
 import re
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
-from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup, Tag
@@ -26,6 +25,8 @@ from artifex.websearch import (
     WebFetchRequest,
     WebSearchService,
 )
+from artifex.websearch.encoding import decode_http_body
+from artifex.websearch.robots import RobotsPolicyCache, RobotsVerdict
 
 
 _USER_AGENT = "ARTIFEX-WebSearch/1.0"
@@ -88,9 +89,7 @@ class CrawlExecutor:
 
     def __init__(self, web_search: WebSearchService) -> None:
         self._web_search = web_search
-        self._robots_cache: dict[
-            tuple[str, tuple[str, ...]], RobotFileParser | None
-        ] = {}
+        self._robots = RobotsPolicyCache(web_search)
 
     async def ensure_robots_allowed(
         self,
@@ -99,39 +98,12 @@ class CrawlExecutor:
         allowed_domains: tuple[str, ...],
     ) -> None:
         normalized = validate_allowed_url(url, allowed_domains)
-        parsed = urlsplit(normalized)
-        origin = urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-        cache_key = (origin, allowed_domains)
-        policy = self._robots_cache.get(cache_key)
-        if cache_key not in self._robots_cache:
-            robots_url = f"{origin}/robots.txt"
-            try:
-                response = await self._web_search.fetch_page(
-                    WebFetchRequest(
-                        url=robots_url,
-                        allowed_ports=frozenset({80, 443}),
-                        max_redirects=3,
-                        max_response_bytes=512_000,
-                        total_timeout_seconds=10,
-                        accepted_content_kinds=frozenset({"text"}),
-                    ),
-                    allowed_domains=allowed_domains,
-                )
-            except WebFetchError as error:
-                if error.retryable:
-                    raise CrawlParseError("robots.txt 暂时无法访问") from error
-                policy = None
-            else:
-                if response.status_code in {401, 403}:
-                    raise RobotsDisallowedError("来源禁止读取 robots.txt")
-                if 200 <= response.status_code < 300:
-                    policy = RobotFileParser()
-                    policy.set_url(robots_url)
-                    policy.parse(_decode(response.content).splitlines())
-                else:
-                    policy = None
-            self._robots_cache[cache_key] = policy
-        if policy is not None and not policy.can_fetch(_USER_AGENT, normalized):
+        verdict = await self._robots.verdict(normalized, allowed_domains=allowed_domains)
+        if verdict is RobotsVerdict.UNAVAILABLE:
+            raise CrawlParseError("robots.txt 暂时无法访问")
+        if verdict is RobotsVerdict.FORBIDDEN:
+            raise RobotsDisallowedError("来源禁止读取 robots.txt")
+        if verdict is RobotsVerdict.DISALLOWED:
             raise RobotsDisallowedError("robots.txt 不允许 ARTIFEX 访问该地址")
 
     async def fetch(
@@ -238,7 +210,7 @@ class CrawlExecutor:
             allowed_domains,
             preserve_fragment=profile.fetch_mode == "browser",
         )
-        body = _decode(response.content)
+        body = _decode(response.content, response.content_type)
         metadata_body: str | None = None
         html_total_items: int | None = None
         html_total_pages: int | None = None
@@ -264,10 +236,10 @@ class CrawlExecutor:
                     profile,
                     state,
                     captured.url,
-                    _decode(captured.content),
+                    _decode(captured.content, captured.content_type),
                     listing_url=final_url,
                 )
-                metadata_body = _decode(captured.content)
+                metadata_body = _decode(captured.content, captured.content_type)
             else:
                 items, next_state = _parse_json(profile, state, final_url, body)
                 metadata_body = body
@@ -667,7 +639,7 @@ def _select_browser_json_response(
             if query.get(pagination.offset_param) != str(state.offset):
                 continue
         try:
-            payload = json.loads(_decode(response.content))
+            payload = json.loads(_decode(response.content, response.content_type))
         except json.JSONDecodeError:
             continue
         raw_items = _json_path(payload, config.items_path)
@@ -1118,8 +1090,9 @@ def _non_negative_int(value: object) -> int | None:
     return None
 
 
-def _decode(value: bytes) -> str:
-    return value.decode("utf-8", errors="replace")
+def _decode(value: bytes, content_type: str | None = None) -> str:
+    # 响应头/meta 声明的字符集优先；GBK 招聘站不能再被硬按 UTF-8 解成 U+FFFD
+    return decode_http_body(value, content_type)
 
 
 __all__ = [
