@@ -83,7 +83,7 @@ beforeEach(() => {
 })
 
 describe('EvidenceQualityPage', () => {
-  it('renders the JD score and evidence comparison without audit sections', async () => {
+  it('renders the JD score, verdict, comparison and actions without the source ledger', async () => {
     render(
       <EvidenceQualityPage
         jobId={evidenceQualityReportFixture.job_id}
@@ -112,11 +112,23 @@ describe('EvidenceQualityPage', () => {
     expect(within(comparison as HTMLElement).getByText('岗位标题')).toBeVisible()
     expect(within(comparison as HTMLElement).getByText('技能事实')).toBeVisible()
     expect(within(comparison as HTMLElement).getByText('熟悉 Python，有大模型应用开发经验。')).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '证据对照结论' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '证据对照维度' })).toBeNull()
+
+    // 评分器算出的结论、五个交叉验证维度与行动建议必须有出口（F038）。
+    const verdict = screen.getByRole('heading', { name: '证据对照结论' }).closest('section')
+    expect(verdict).not.toBeNull()
+    expect(within(verdict as HTMLElement).getByText('现有证据包含需要人工复核的质量风险')).toBeVisible()
+    expect(within(verdict as HTMLElement).getByText('分析 2 份原始招聘文档，折叠为 1 个独立来源组。')).toBeVisible()
+    expect(within(verdict as HTMLElement).getAllByText('仅校验引用片段存在且非空；引用完整不代表语义蕴含或事实正确。').length).toBeGreaterThan(0)
+    expect(within(verdict as HTMLElement).getByText('交叉佐证')).toBeVisible()
+    expect(within(verdict as HTMLElement).getByText('引用完整性')).toBeVisible()
+    const actions = screen.getByRole('heading', { name: '问题与行动建议' }).closest('section')
+    expect(actions).not.toBeNull()
+    expect(within(actions as HTMLElement).getByText('语义事实核验尚未评估')).toBeVisible()
+    expect(within(actions as HTMLElement).getByText('人工复核原子事实与引用片段的语义支持关系。')).toBeVisible()
+
+    // 来源台账与内部编号仍然不外露。
     expect(screen.queryByRole('heading', { name: '原子事实支持清单' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '来源台账' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '问题与行动建议' })).toBeNull()
     expect(screen.queryByText('示例招聘网站')).toBeNull()
   })
 
@@ -316,11 +328,12 @@ describe('EvidenceQualityPage', () => {
     expect(screen.queryByText('清洗后的片段不应单独展示')).toBeNull()
     expect(screen.queryByText('OfferIO JD XLSX sample 40 company 20260822')).toBeNull()
     expect(screen.queryByText('job_detail_fallback')).toBeNull()
-    expect(screen.queryByRole('heading', { name: '证据对照结论' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '证据对照维度' })).toBeNull()
+    // 降级报告同样给出结论，但每个维度都必须自陈「未评估」而不是编一个分数。
+    const fallbackVerdict = screen.getByRole('heading', { name: '证据对照结论' }).closest('section')
+    expect(fallbackVerdict).not.toBeNull()
+    expect(within(fallbackVerdict as HTMLElement).getAllByText('未评估').length).toBeGreaterThan(0)
     expect(screen.queryByRole('heading', { name: '原子事实支持清单' })).toBeNull()
     expect(screen.queryByText('来源台账')).toBeNull()
-    expect(screen.queryByText('问题与行动建议')).toBeNull()
     expect(screen.queryByText('策略说明')).toBeNull()
   })
 
@@ -567,11 +580,13 @@ describe('EvidenceQualityPage', () => {
 
     expect(await screen.findByRole('heading', { name: '证据对照' })).toBeVisible()
     expect(screen.getByText('暂无可展示的证据对照。')).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '证据对照结论' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '证据对照维度' })).toBeNull()
+    // 没有来源、没有事实时，行动建议区必须明说「没有需要处理的问题」，
+    // 不能整块消失让人以为页面坏了。
+    const emptyActions = screen.getByRole('heading', { name: '问题与行动建议' }).closest('section')
+    expect(emptyActions).not.toBeNull()
+    expect(within(emptyActions as HTMLElement).getByText('本次评估没有需要处理的问题。')).toBeVisible()
     expect(screen.queryByRole('heading', { name: '原子事实支持清单' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '来源台账' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '问题与行动建议' })).toBeNull()
   })
 
   it.each([

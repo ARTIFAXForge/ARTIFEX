@@ -546,6 +546,41 @@
   gap: var(--space-1);
 }
 
+.app-shell--workbench .jobs-page__optimization-evidence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--n-500);
+  font-size: var(--text-xs);
+}
+
+.app-shell--workbench .jobs-page__optimization-evidence-chip {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-sm);
+  background: var(--n-0);
+  color: var(--n-600);
+  font-family: var(--artifex-font-mono, ui-monospace, monospace);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.app-shell--workbench button.jobs-page__optimization-evidence-chip {
+  cursor: pointer;
+}
+
+.app-shell--workbench button.jobs-page__optimization-evidence-chip:hover,
+.app-shell--workbench button.jobs-page__optimization-evidence-chip:focus-visible {
+  border-color: var(--n-400);
+  color: var(--n-800);
+}
+
+.app-shell--workbench .jobs-page__optimization-evidence-chip.is-static {
+  background: var(--n-50);
+}
+
 .app-shell--workbench .jobs-page__job-drawer .jobs-page__detail h4 {
   margin: 0 0 var(--space-2);
 }

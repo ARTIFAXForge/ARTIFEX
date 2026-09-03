@@ -1479,6 +1479,11 @@ def build_cleaning_validation(
     ]
     agreement_numerator = sum(1 for row in comparable if row.distinct_field_count == 1)
     repeat_metric = _repeat_extraction_metric(evaluation_rows)
+    # 按单一数据源筛选时，population 里每个岗位最多只有一个 source_id，
+    # `source_count >= 2` 恒为假。继续按比率上报会得到一个「available 且恒为 0」
+    # 的指标，读起来像「一条都没有互证上」——那是筛选条件的产物，不是观测结果。
+    # 跨源指标在这个口径下无定义，必须显式标成不可用。
+    cross_source_scope_supported = source_id is None
     return CleaningValidationView(
         as_of=_aware_utc(as_of),
         window=window,
@@ -1509,12 +1514,16 @@ def build_cleaning_validation(
             cross_source_numerator,
             len(cross_source_rows),
             CROSS_SOURCE_COVERAGE_DEFINITION_VERSION,
-        ),
+        )
+        if cross_source_scope_supported
+        else _validation_unavailable(CROSS_SOURCE_COVERAGE_DEFINITION_VERSION),
         cross_source_field_agreement=_validation_ratio(
             agreement_numerator,
             len(comparable),
             CROSS_SOURCE_AGREEMENT_DEFINITION_VERSION,
-        ),
+        )
+        if cross_source_scope_supported
+        else _validation_unavailable(CROSS_SOURCE_AGREEMENT_DEFINITION_VERSION),
         repeat_extraction_consistency=repeat_metric,
     )
 
@@ -1807,6 +1816,19 @@ def _two_proportion_p_value(
         return 1.0 if baseline_share == current_share else 0.0
     z_score = (current_share - baseline_share) / math.sqrt(variance)
     return math.erfc(abs(z_score) / math.sqrt(2))
+
+
+def _validation_unavailable(definition_version: str) -> ValidationMetricView:
+    """A metric that is undefined under the requested scope, not merely empty."""
+
+    return ValidationMetricView(
+        status=DashboardValidationStatus.UNAVAILABLE.value,
+        value=None,
+        numerator=0,
+        denominator=0,
+        definition_version=definition_version,
+        source_run_id=None,
+    )
 
 
 def _validation_ratio(
