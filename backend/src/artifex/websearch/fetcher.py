@@ -10,8 +10,9 @@ from hashlib import sha256
 import ipaddress
 import json
 from time import monotonic
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import SplitResult, urljoin, urlsplit
+import zlib
 
 import httpx2
 
@@ -42,6 +43,39 @@ _FORBIDDEN_REQUEST_HEADERS = (
     "authorization",
     "proxy-authorization",
     "referer",
+)
+
+
+def _load_bounded_brotli() -> Any | None:
+    """只在 brotli 绑定支持按字节封顶输出时启用 br。
+
+    CDN 常常无视 Accept-Encoding 直接回 br；但 brotli 单条指令就能展开 16 MiB，
+    没有 ``output_buffer_limit``（google brotli>=1.2）的绑定无法阻止解压炸弹，
+    这种环境下宁可不声明 br，让服务端回退到 gzip 或明文。
+    """
+
+    try:
+        import brotli
+    except ImportError:
+        return None
+    decompressor = brotli.Decompressor()
+    if not hasattr(decompressor, "can_accept_more_data"):
+        return None
+    try:
+        decompressor.process(b"", output_buffer_limit=1)
+    except TypeError:
+        return None
+    return brotli
+
+
+_BROTLI = _load_bounded_brotli()
+# 只声明本进程真正能按字节封顶解码的编码；解码失败的库异常统一映射成 WebFetchError。
+_SUPPORTED_CONTENT_ENCODINGS: tuple[str, ...] = ("gzip", "deflate") + (
+    ("br",) if _BROTLI is not None else ()
+)
+_ACCEPT_ENCODING = ", ".join(_SUPPORTED_CONTENT_ENCODINGS)
+_DECODING_ERRORS: tuple[type[Exception], ...] = (
+    (zlib.error,) if _BROTLI is None else (zlib.error, _BROTLI.error)
 )
 
 AddressResolver = Callable[[str, int], Awaitable[tuple[str, ...]]]
@@ -229,7 +263,7 @@ class WebPageFetcher:
         redirect_chain: list[str] = []
         headers = {
             "Accept": _accept_header(request.accepted_content_kinds),
-            "Accept-Encoding": "identity",
+            "Accept-Encoding": _ACCEPT_ENCODING,
             "User-Agent": "ARTIFEX-WebSearch/1.0",
         }
         if request.etag:
@@ -426,16 +460,14 @@ class WebPageFetcher:
             if status in _REDIRECT_STATUSES or status == 304:
                 content = b""
             else:
-                content_encoding = selected_headers.get("content-encoding")
-                if content_encoding and content_encoding.casefold() != "identity":
-                    raise WebFetchError(
-                        "web response did not honor identity encoding",
-                        code="CONTENT_ENCODING_NOT_ALLOWED",
-                        status_code=status,
-                    )
+                decoder = _content_decoder(
+                    selected_headers.get("content-encoding"),
+                    status_code=status,
+                )
                 content = await _read_bounded_stream(
                     response,
                     max_bytes=max_response_bytes,
+                    decoder=decoder,
                 )
             content_type = _media_type(selected_headers.get("content-type"))
             if content:
@@ -537,33 +569,196 @@ class WebPageFetcher:
             )
 
 
+class _DecodedTooLargeError(Exception):
+    """解压输出超过剩余预算；由读取循环翻译成 RESPONSE_TOO_LARGE。"""
+
+
+class _BoundedDecoder(Protocol):
+    """按 Content-Encoding 逐块解码，且每次调用的输出不超过 ``limit`` 字节。"""
+
+    def decode(self, data: bytes, *, limit: int) -> bytes: ...
+
+    def flush(self, *, limit: int) -> bytes: ...
+
+
+class _IdentityDecoder:
+    def decode(self, data: bytes, *, limit: int) -> bytes:
+        return data
+
+    def flush(self, *, limit: int) -> bytes:
+        return b""
+
+
+class _ZlibDecoder:
+    """gzip / zlib 包装 deflate / 原始 deflate 的封顶解码器。
+
+    zlib 的 ``max_length`` 是硬上限：超出部分留在 ``unconsumed_tail`` 里不会展开，
+    因此一个 64 KiB 的压缩块最多只会产出 ``limit`` 字节，而不是 1032 倍。
+    """
+
+    def __init__(self, wbits: int) -> None:
+        self._decompressor = zlib.decompressobj(wbits)
+
+    def decode(self, data: bytes, *, limit: int) -> bytes:
+        chunks: list[bytes] = []
+        produced = 0
+        pending = data
+        while pending:
+            budget = limit - produced
+            if budget <= 0:
+                raise _DecodedTooLargeError
+            chunk = self._decompressor.decompress(pending, budget)
+            chunks.append(chunk)
+            produced += len(chunk)
+            pending = self._decompressor.unconsumed_tail
+        return b"".join(chunks)
+
+    def flush(self, *, limit: int) -> bytes:
+        tail = self._decompressor.flush()
+        if len(tail) > limit:
+            raise _DecodedTooLargeError
+        return tail
+
+
+class _DeflateDecoder:
+    """HTTP deflate 既可能是 zlib 包装也可能是原始 deflate，首块失败时切换。"""
+
+    def __init__(self) -> None:
+        self._decoder = _ZlibDecoder(zlib.MAX_WBITS)
+        self._first_chunk = True
+
+    def decode(self, data: bytes, *, limit: int) -> bytes:
+        if not self._first_chunk:
+            return self._decoder.decode(data, limit=limit)
+        self._first_chunk = False
+        try:
+            return self._decoder.decode(data, limit=limit)
+        except zlib.error:
+            self._decoder = _ZlibDecoder(-zlib.MAX_WBITS)
+            return self._decoder.decode(data, limit=limit)
+
+    def flush(self, *, limit: int) -> bytes:
+        return self._decoder.flush(limit=limit)
+
+
+class _BrotliDecoder:
+    """基于 ``output_buffer_limit`` 的 br 封顶解码器。
+
+    brotli 的限制是软上限（输出缓冲区按约 32 KiB 步长增长，达到上限后才停止），
+    所以每次调用后都要复核已产出字节数；剩余输出留在解码器内部，
+    后续用空输入继续排空，直到 ``can_accept_more_data()`` 为真。
+    """
+
+    def __init__(self) -> None:
+        if _BROTLI is None:  # pragma: no cover - _content_decoder 已按能力过滤
+            raise RuntimeError("brotli decoding is not available in this process")
+        self._decompressor = _BROTLI.Decompressor()
+
+    def decode(self, data: bytes, *, limit: int) -> bytes:
+        chunks: list[bytes] = []
+        produced = 0
+        pending = data
+        while True:
+            chunk = self._decompressor.process(
+                pending,
+                output_buffer_limit=max(limit - produced, 1),
+            )
+            chunks.append(chunk)
+            produced += len(chunk)
+            if produced > limit:
+                raise _DecodedTooLargeError
+            if self._decompressor.can_accept_more_data() or not chunk:
+                break
+            pending = b""
+        return b"".join(chunks)
+
+    def flush(self, *, limit: int) -> bytes:
+        return self.decode(b"", limit=limit)
+
+
+def _content_decoder(
+    content_encoding: str | None,
+    *,
+    status_code: int,
+) -> _BoundedDecoder:
+    encodings = [
+        token.strip().casefold()
+        for token in (content_encoding or "").split(",")
+        if token.strip() and token.strip().casefold() != "identity"
+    ]
+    if not encodings:
+        return _IdentityDecoder()
+    # 叠加编码（如 "gzip, br"）极少见且无法逐层封顶，与不可解码的编码一并拒绝。
+    if len(encodings) > 1 or encodings[0] not in _SUPPORTED_CONTENT_ENCODINGS:
+        raise WebFetchError(
+            "web response used a content encoding this fetcher cannot decode",
+            code="CONTENT_ENCODING_NOT_ALLOWED",
+            status_code=status_code,
+        )
+    encoding = encodings[0]
+    if encoding == "gzip":
+        return _ZlibDecoder(zlib.MAX_WBITS | 16)
+    if encoding == "deflate":
+        return _DeflateDecoder()
+    return _BrotliDecoder()
+
+
 async def _read_bounded_stream(
     response: httpx2.Response,
     *,
     max_bytes: int,
+    decoder: _BoundedDecoder | None = None,
 ) -> bytes:
+    """读取响应体，传输字节数与解压后字节数都不得超过 ``max_bytes``。
+
+    ``Content-Length`` 只是压缩后的长度，仍可作为提前拒绝的下界；真正的上限
+    由逐块解码时的输出预算保证，这样压缩比极高的响应也不会在内存里展开。
+    """
+
+    too_large = WebFetchError(
+        "web response exceeds the size limit",
+        code="RESPONSE_TOO_LARGE",
+        status_code=response.status_code,
+    )
     content_length = response.headers.get("content-length")
     if content_length is not None:
         try:
             if int(content_length) > max_bytes:
-                raise WebFetchError(
-                    "web response exceeds the size limit",
-                    code="RESPONSE_TOO_LARGE",
-                    status_code=response.status_code,
-                )
+                raise too_large
         except ValueError:
             pass
+    if response.is_stream_consumed:
+        # 传输层已经把响应体整体读进内存（例如 MockTransport 预构建的响应），
+        # httpx 也已按 Content-Encoding 解码完毕，这里只能按最终长度兜底。
+        content = response.content
+        if len(content) > max_bytes:
+            raise too_large
+        return content
+    active_decoder: _BoundedDecoder = (
+        _IdentityDecoder() if decoder is None else decoder
+    )
     chunks: list[bytes] = []
     size = 0
-    async for chunk in response.aiter_bytes():
-        size += len(chunk)
-        if size > max_bytes:
-            raise WebFetchError(
-                "web response exceeds the size limit",
-                code="RESPONSE_TOO_LARGE",
-                status_code=response.status_code,
-            )
-        chunks.append(chunk)
+    transferred = 0
+    try:
+        async for raw_chunk in response.aiter_raw():
+            transferred += len(raw_chunk)
+            if transferred > max_bytes:
+                raise too_large
+            decoded = active_decoder.decode(raw_chunk, limit=max_bytes - size)
+            size += len(decoded)
+            chunks.append(decoded)
+        decoded = active_decoder.flush(limit=max_bytes - size)
+        size += len(decoded)
+        chunks.append(decoded)
+    except _DecodedTooLargeError as error:
+        raise too_large from error
+    except _DECODING_ERRORS as error:
+        raise WebFetchError(
+            f"web response body could not be decoded: {type(error).__name__}",
+            code="CONTENT_DECODING_FAILED",
+            status_code=response.status_code,
+        ) from error
     return b"".join(chunks)
 
 

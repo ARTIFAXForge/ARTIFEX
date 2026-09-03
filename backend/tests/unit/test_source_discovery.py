@@ -30,6 +30,7 @@ from artifex.ingestion.source_discovery.parser import (
     initial_page_state,
 )
 from artifex.ingestion.source_discovery.profiles import (
+    CrawlProfileSpec,
     EndpointProfile,
     JsonRequestProfile,
 )
@@ -50,6 +51,7 @@ from artifex.ingestion.source_discovery.profiler import (
 )
 from artifex.ingestion.source_discovery.service import SourceDiscoveryService
 from artifex.ingestion.source_discovery.worker import (
+    SourceDiscoveryRunError,
     SourceDiscoveryWorker,
     _is_retryable_source_error,
     _safe_endpoint_reports,
@@ -74,6 +76,7 @@ from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
     CandidateClaim,
     CrawlRunClaim,
+    DiscoveryRunContext,
     EndpointRecord,
     LocatorRecord,
     SourceDiscoveryRepository,
@@ -330,6 +333,279 @@ def test_source_discovery_worker_propagates_retryable_run_failure() -> None:
 
     fail_run.assert_awaited_once()
     assert fail_run.await_args.kwargs["retryable"] is True
+
+
+def test_source_discovery_worker_fails_run_with_endpoint_reports() -> None:
+    worker = SourceDiscoveryWorker(
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        Settings(_env_file=None),
+        worker_id="source-worker-test",
+    )
+    claim = CrawlRunClaim(
+        run_id="run_all_endpoints_failed",
+        workspace_id="ws_1",
+        source_id="source_1",
+        run_type=CrawlRunType.INCREMENTAL.value,
+        worker_id="source-worker-test",
+        attempt_count=1,
+        reclaimed=False,
+    )
+    error = SourceDiscoveryRunError(
+        "SOURCE_DISCOVERY_ENDPOINTS_FAILED",
+        "所有启用入口均回放失败",
+        retryable=False,
+        endpoint_reports=(
+            {
+                "endpoint_id": "endpoint_1",
+                "status": "failed",
+                "error_code": "ROBOTS_DISALLOWED",
+                "message": "robots.txt 不允许抓取",
+                "retryable": False,
+            },
+        ),
+    )
+    worker._maintain_run_lease = AsyncMock()  # type: ignore[method-assign]
+    worker._load_run_context = AsyncMock(  # type: ignore[method-assign]
+        return_value=SimpleNamespace(active_profile_id="profile_1")
+    )
+    worker._discover_source = AsyncMock(  # type: ignore[method-assign]
+        side_effect=error
+    )
+    fail_run = AsyncMock()
+    worker._fail_run = fail_run  # type: ignore[method-assign]
+
+    asyncio.run(worker._process_run_with_lease(claim))
+
+    fail_run.assert_awaited_once()
+    assert fail_run.await_args.args[1] is error
+    assert fail_run.await_args.kwargs["retryable"] is False
+    assert _safe_endpoint_reports(error) == (
+        {
+            "endpoint_id": "endpoint_1",
+            "status": "failed",
+            "error_code": "ROBOTS_DISALLOWED",
+            "message": "robots.txt 不允许抓取",
+            "retryable": False,
+        },
+    )
+
+
+def _discovery_run_claim() -> CrawlRunClaim:
+    return CrawlRunClaim(
+        run_id="crawl_001",
+        workspace_id="ws_default",
+        source_id="src_001",
+        run_type=CrawlRunType.INCREMENTAL.value,
+        worker_id="discovery-worker",
+        attempt_count=1,
+        reclaimed=False,
+    )
+
+
+def _discovery_run_context(*endpoint_ids: str) -> DiscoveryRunContext:
+    profiles = [
+        EndpointProfile.model_validate(
+            {
+                "endpoint_id": endpoint_id,
+                "method": "html",
+                "fetch_mode": "browser",
+                "entry_url": f"https://jobs.example.com/{endpoint_id}",
+                "html": {
+                    "item_selector": ".job",
+                    "fields": {
+                        "external_id": {"attribute": "data-id"},
+                        "detail_url": {"selector": "a", "attribute": "href"},
+                        "title": {"selector": "a"},
+                    },
+                },
+                "pagination": {
+                    "type": "page_number",
+                    "page_param": "page",
+                    "start_page": 1,
+                },
+            }
+        )
+        for endpoint_id in endpoint_ids
+    ]
+    return DiscoveryRunContext(
+        run_id="crawl_001",
+        workspace_id="ws_default",
+        source_id="src_001",
+        run_type=CrawlRunType.INCREMENTAL.value,
+        requested_endpoint_ids=None,
+        allowed_domains=("example.com",),
+        crawl_interval_seconds=3600,
+        active_profile_id="profile_001",
+        profile_json=CrawlProfileSpec(endpoints=profiles).model_dump(mode="json"),
+        endpoints=tuple(
+            EndpointRecord(
+                endpoint_id=endpoint_id,
+                source_id="src_001",
+                name=endpoint_id,
+                url=f"https://jobs.example.com/{endpoint_id}",
+                endpoint_type="listing",
+                fetch_mode="browser",
+                scope_json={},
+                priority=index,
+                enabled=True,
+                endpoint_status="active",
+            )
+            for index, endpoint_id in enumerate(endpoint_ids)
+        ),
+        checkpoints=(),
+    )
+
+
+def _discovery_run_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    completed: dict[str, object],
+    events: list[object],
+) -> SourceDiscoveryWorker:
+    class FakeSession:
+        def __init__(self) -> None:
+            self.info: dict[str, object] = {}
+            self.commit = AsyncMock()
+            self.rollback = AsyncMock()
+
+        async def __aenter__(self) -> "FakeSession":
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    class CompletingRepository:
+        def __init__(self, _session: FakeSession) -> None:
+            return None
+
+        async def complete_run(
+            self,
+            claim: CrawlRunClaim,
+            *,
+            now: datetime,
+            stats_json: dict[str, object],
+        ) -> bool:
+            completed["claim"] = claim
+            completed["stats_json"] = deepcopy(stats_json)
+            return True
+
+    class RecordingOutbox:
+        def __init__(self, _session: FakeSession) -> None:
+            return None
+
+        def enqueue(self, *, event_type: object, **_payload: object) -> None:
+            events.append(event_type)
+
+    monkeypatch.setattr(
+        "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+        CompletingRepository,
+    )
+    monkeypatch.setattr(
+        "artifex.ingestion.source_discovery.worker.OutboxRepository",
+        RecordingOutbox,
+    )
+    worker = object.__new__(SourceDiscoveryWorker)
+    worker._worker_id = "discovery-worker"
+    worker._session_factory = lambda: FakeSession()
+    return worker
+
+
+def test_discovery_run_keeps_going_when_one_endpoint_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    completed: dict[str, object] = {}
+    events: list[object] = []
+    worker = _discovery_run_worker(monkeypatch, completed=completed, events=events)
+    succeeded_stats = {
+        "endpoint_id": "endpoint_2",
+        "status": "succeeded",
+        "pages": 1,
+        "items": 3,
+        "invalid_items": 0,
+        "listing_exhausted": True,
+    }
+    worker._discover_endpoint = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[
+            WebFetchError(
+                "fetch https://jobs.example.com/endpoint_1?token=secret timed out",
+                code="FETCH_TIMEOUT",
+                retryable=True,
+            ),
+            succeeded_stats,
+        ]
+    )
+
+    asyncio.run(
+        worker._discover_source(
+            _discovery_run_claim(),
+            _discovery_run_context("endpoint_1", "endpoint_2"),
+        )
+    )
+
+    assert worker._discover_endpoint.await_count == 2
+    stats = completed["stats_json"]
+    assert stats["endpoints"] == [
+        {
+            "endpoint_id": "endpoint_1",
+            "status": "failed",
+            "error_code": "FETCH_TIMEOUT",
+            "message": "fetch https://jobs.example.com/endpoint_1 timed out",
+            "retryable": True,
+        },
+        succeeded_stats,
+    ]
+    assert _fully_scanned_endpoint_ids(stats) == ("endpoint_2",)
+    assert events == [OutboxEventType.SOURCE_DISCOVERY_COMPLETED]
+
+
+def test_discovery_run_fails_only_when_every_endpoint_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    completed: dict[str, object] = {}
+    events: list[object] = []
+    worker = _discovery_run_worker(monkeypatch, completed=completed, events=events)
+    worker._discover_endpoint = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[
+            WebFetchError("source timed out", code="FETCH_TIMEOUT", retryable=True),
+            RuntimeError("selector matched nothing"),
+        ]
+    )
+
+    with pytest.raises(SourceDiscoveryRunError) as caught:
+        asyncio.run(
+            worker._discover_source(
+                _discovery_run_claim(),
+                _discovery_run_context("endpoint_1", "endpoint_2"),
+            )
+        )
+
+    error = caught.value
+    assert worker._discover_endpoint.await_count == 2
+    assert error.code == "SOURCE_DISCOVERY_ENDPOINTS_FAILED"
+    assert error.retryable is True
+    assert _is_retryable_source_error(error) is True
+    assert _safe_endpoint_reports(error) == (
+        {
+            "endpoint_id": "endpoint_1",
+            "status": "failed",
+            "error_code": "FETCH_TIMEOUT",
+            "message": "source timed out",
+            "retryable": True,
+        },
+        {
+            "endpoint_id": "endpoint_2",
+            "status": "failed",
+            "error_code": "RUNTIMEERROR",
+            "message": "selector matched nothing",
+            "retryable": False,
+        },
+    )
+    assert completed == {}
+    assert events == []
 
 
 def test_source_discovery_worker_cancellation_releases_run_claim() -> None:

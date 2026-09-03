@@ -317,8 +317,8 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.qdrant_https is False
     assert settings.qdrant_api_key is None
     assert settings.qdrant_timeout_seconds == 10.0
-    assert settings.postgres_pool_size == 10
-    assert settings.postgres_max_overflow == 5
+    assert settings.postgres_pool_size == 30
+    assert settings.postgres_max_overflow == 10
     assert settings.postgres_pool_timeout_seconds == 30.0
     assert settings.postgres_pool_recycle_seconds == 1800
 
@@ -542,6 +542,100 @@ def test_settings_require_two_connections_for_resolution_run_lock() -> None:
             postgres_pool_size=1,
             postgres_max_overflow=0,
         )
+
+
+def test_settings_defaults_fit_the_embedded_worker_pool_budget() -> None:
+    settings = _settings_for_auth(environment="development")
+
+    assert settings.embedded_workers_enabled is True
+    budget = settings.embedded_worker_db_concurrency()
+    assert budget == {
+        "db_operation_concurrency": 10,
+        "resume_worker_concurrency": 4,
+        "role_capability_supplement_fetch_concurrency": 8,
+    }
+    assert sum(budget.values()) == 22
+    assert sum(budget.values()) <= settings.postgres_pool_size == 30
+    assert settings.postgres_pool_size + settings.postgres_max_overflow == 40
+    # 随附 Compose 示例还会打开生态趋势扫描，同样必须能启动。
+    demo_stack = _settings_for_auth(
+        environment="development",
+        ecosystem_trend_scanner_enabled=True,
+    )
+    assert demo_stack.embedded_worker_db_concurrency() == budget
+
+
+def test_settings_reject_embedded_worker_budget_above_pool_capacity() -> None:
+    with pytest.raises(ValidationError, match="合计 22") as caught:
+        _settings_for_auth(
+            embedded_workers_enabled=True,
+            db_operation_concurrency=10,
+            resume_worker_concurrency=4,
+            role_capability_supplement_fetch_concurrency=8,
+            postgres_pool_size=10,
+            postgres_max_overflow=5,
+        )
+
+    message = str(caught.value)
+    assert "连接池总容量 15" in message
+    assert "postgres_pool_size 10 + postgres_max_overflow 5" in message
+    assert (
+        "db_operation_concurrency 10 + resume_worker_concurrency 4 + "
+        "role_capability_supplement_fetch_concurrency 8"
+    ) in message
+
+
+def test_settings_skip_embedded_worker_budget_when_workers_are_not_embedded() -> None:
+    api_only = _settings_for_auth(
+        embedded_workers_enabled=False,
+        db_operation_concurrency=10,
+        resume_worker_concurrency=4,
+        role_capability_supplement_fetch_concurrency=8,
+        postgres_pool_size=10,
+        postgres_max_overflow=5,
+    )
+    assert api_only.embedded_workers_enabled is False
+
+    without_supplement = _settings_for_auth(
+        embedded_workers_enabled=True,
+        role_capability_web_supplement_enabled=False,
+        db_operation_concurrency=10,
+        resume_worker_concurrency=4,
+        role_capability_supplement_fetch_concurrency=8,
+        postgres_pool_size=10,
+        postgres_max_overflow=5,
+    )
+    assert without_supplement.embedded_worker_db_concurrency() == {
+        "db_operation_concurrency": 10,
+        "resume_worker_concurrency": 4,
+    }
+
+
+def test_multi_host_deployment_example_fits_the_pool_budget() -> None:
+    root = Path(__file__).resolve().parents[3]
+    example = (
+        root / "deployments" / "docker" / "multi-host" / "app" / ".env.example"
+    ).read_text(encoding="utf-8")
+    values = dict(
+        line.split("=", 1)
+        for line in example.splitlines()
+        if line and not line.startswith("#") and "=" in line
+    )
+
+    settings = _settings_for_auth(
+        embedded_workers_enabled=values["ARTIFEX_EMBEDDED_WORKERS_ENABLED"] == "true",
+        ecosystem_trend_scanner_enabled=(
+            values["ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED"] == "true"
+        ),
+        db_operation_concurrency=int(values["ARTIFEX_DB_OPERATION_CONCURRENCY"]),
+        resume_worker_concurrency=int(values["ARTIFEX_RESUME_WORKER_CONCURRENCY"]),
+        postgres_pool_size=int(values["ARTIFEX_POSTGRES_POOL_SIZE"]),
+        postgres_max_overflow=int(values["ARTIFEX_POSTGRES_MAX_OVERFLOW"]),
+    )
+
+    assert settings.embedded_workers_enabled is True
+    assert sum(settings.embedded_worker_db_concurrency().values()) == 16
+    assert settings.postgres_pool_size + settings.postgres_max_overflow == 30
 
 
 def test_settings_require_llm_routing_and_connection_fields(

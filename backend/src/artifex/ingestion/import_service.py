@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import uuid4
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import EmptyJobPostingError, JobCleaningResult, JobPostingCleaner
@@ -21,6 +21,16 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+
+
+# raw_job_postings 里三个定长字符串列的上限，直接取自模型定义，避免与迁移漂移。
+# 清洗层没有传 title 时会把正文第一段当标题，而正文段落上限是 500 个规范化字符，
+# 超出 String(300) 的标题会让整批 INSERT 以 SQLSTATE 22001 失败，所以必须在服务层
+# 先按列宽收口。
+_RAW_POSTING_TITLE_MAX_CHARS = RawJobPosting.__table__.c.title.type.length
+_RAW_POSTING_COMPANY_MAX_CHARS = RawJobPosting.__table__.c.company.type.length
+_RAW_POSTING_LOCATION_MAX_CHARS = RawJobPosting.__table__.c.location.type.length
+_DATA_VALUE_INVALID_CODE = "DATA_VALUE_INVALID"
 
 
 class SourceNotFoundError(Exception):
@@ -302,39 +312,64 @@ class ImportService:
             canonical_raw_posting_id = canonical_by_cleaned_hash.get(
                 cleaned_content_hash
             )
+            raw_posting = RawJobPosting(
+                raw_posting_id=raw_posting_id,
+                source_id=command.source_id,
+                external_id=item.external_id,
+                title=_bounded_column_text(
+                    cleaning_result.normalized_title,
+                    limit=_RAW_POSTING_TITLE_MAX_CHARS,
+                ),
+                company=_bounded_column_text(
+                    item.company,
+                    limit=_RAW_POSTING_COMPANY_MAX_CHARS,
+                ),
+                location=_bounded_column_text(
+                    item.location,
+                    limit=_RAW_POSTING_LOCATION_MAX_CHARS,
+                ),
+                raw_text=item.raw_text,
+                source_url=item.url,
+                content_hash=sha256(item.raw_text.encode("utf-8")).hexdigest(),
+                published_at=item.published_at,
+                processing_status=TaskStatus.PENDING.value,
+            )
+            cleaned_posting = CleanedJobPosting(
+                cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
+                raw_posting_id=raw_posting_id,
+                content_hash=cleaning_result.content_hash,
+                canonical_raw_posting_id=canonical_raw_posting_id,
+                dedup_status=(
+                    "duplicate_content"
+                    if canonical_raw_posting_id is not None
+                    else "canonical"
+                ),
+                cleaning_result=cleaning_result.to_dict(),
+            )
+            try:
+                await self._persist_posting_in_savepoint(raw_posting, cleaned_posting)
+            except DataError as error:
+                # 单条岗位触发数据库字段约束（SQLSTATE 22 类，例如 22001 字符串过长）
+                # 只拒绝该条目，其余条目照常入队；SAVEPOINT 已回滚，外层事务仍可用。
+                rejected_count += 1
+                task_items.append(
+                    ImportTaskItem(
+                        task_id=task_id,
+                        external_id=item.external_id,
+                        status=ImportItemStatus.REJECTED.value,
+                        error_code=_DATA_VALUE_INVALID_CODE,
+                        error_message=_data_error_message(error),
+                    )
+                )
+                continue
+            # 只有真正落库成功的条目才能成为同哈希后续条目的 canonical，
+            # 否则被拒绝条目的 raw_posting_id 会被引用成悬空外键。
             canonical_by_cleaned_hash.setdefault(
                 cleaned_content_hash,
                 canonical_raw_posting_id or raw_posting_id,
             )
-            raw_postings.append(
-                RawJobPosting(
-                    raw_posting_id=raw_posting_id,
-                    source_id=command.source_id,
-                    external_id=item.external_id,
-                    title=cleaning_result.normalized_title,
-                    company=item.company,
-                    location=item.location,
-                    raw_text=item.raw_text,
-                    source_url=item.url,
-                    content_hash=sha256(item.raw_text.encode("utf-8")).hexdigest(),
-                    published_at=item.published_at,
-                    processing_status=TaskStatus.PENDING.value,
-                )
-            )
-            cleaned_postings.append(
-                CleanedJobPosting(
-                    cleaned_posting_id=f"cleaned_job_{uuid4().hex}",
-                    raw_posting_id=raw_posting_id,
-                    content_hash=cleaning_result.content_hash,
-                    canonical_raw_posting_id=canonical_raw_posting_id,
-                    dedup_status=(
-                        "duplicate_content"
-                        if canonical_raw_posting_id is not None
-                        else "canonical"
-                    ),
-                    cleaning_result=cleaning_result.to_dict(),
-                )
-            )
+            raw_postings.append(raw_posting)
+            cleaned_postings.append(cleaned_posting)
             task_items.append(
                 ImportTaskItem(
                     task_id=task_id,
@@ -360,19 +395,16 @@ class ImportService:
             status=TaskStatus.PENDING.value,
             origin=ImportTaskOrigin.MANUAL.value,
             review_status=ImportReviewStatus.NOT_REQUIRED.value,
-            accepted_count=sum(
-                item.status == ImportItemStatus.ACCEPTED.value for item in task_items
-            ),
+            accepted_count=len(raw_postings),
             rejected_count=rejected_count,
             processed_count=0,
             failed_count=0,
             progress=0,
             message="岗位数据已完成清洗，已进入结构化抽取队列",
         )
+        # 任务行必须在明细行之前落库（外键），且不能混进上面的 SAVEPOINT：
+        # 某条岗位回滚 SAVEPOINT 时会把其中新增的对象一并驱逐出 Session。
         self._repository.add_task(task)
-        self._repository.add_raw_postings(raw_postings)
-        await self._repository.flush()
-        self._repository.add_cleaned_postings(cleaned_postings)
         await self._repository.flush()
         self._repository.add_task_items(task_items)
         await self._repository.flush()
@@ -383,6 +415,24 @@ class ImportService:
             accepted_count=task.accepted_count,
             rejected_count=task.rejected_count,
         )
+
+    async def _persist_posting_in_savepoint(
+        self,
+        raw_posting: RawJobPosting,
+        cleaned_posting: CleanedJobPosting,
+    ) -> None:
+        """在独立 SAVEPOINT 里落库一条岗位原文及其清洗结果。
+
+        唯一性冲突（IntegrityError）仍按既有语义让整批失败并由调用方回滚/翻译成
+        409；这里的 SAVEPOINT 只用来隔离单条岗位的数据约束错误（DataError），
+        让调用方能把它记成被拒绝条目而不是丢掉整批。
+        """
+
+        async with self._session.begin_nested():
+            self._repository.add_raw_postings([raw_posting])
+            await self._repository.flush()
+            self._repository.add_cleaned_postings([cleaned_posting])
+            await self._repository.flush()
 
     async def stage_discovered_candidate_in_transaction(
         self,
@@ -448,9 +498,18 @@ class ImportService:
             raw_posting_id=raw_posting_id,
             source_id=task.source_id,
             external_id=command.external_id,
-            title=cleaning_result.normalized_title,
-            company=command.company,
-            location=command.location,
+            title=_bounded_column_text(
+                cleaning_result.normalized_title,
+                limit=_RAW_POSTING_TITLE_MAX_CHARS,
+            ),
+            company=_bounded_column_text(
+                command.company,
+                limit=_RAW_POSTING_COMPANY_MAX_CHARS,
+            ),
+            location=_bounded_column_text(
+                command.location,
+                limit=_RAW_POSTING_LOCATION_MAX_CHARS,
+            ),
             raw_text=command.raw_text,
             source_url=command.url,
             content_hash=sha256(command.raw_text.encode("utf-8")).hexdigest(),
@@ -469,10 +528,18 @@ class ImportService:
             ),
             cleaning_result=cleaning_result.to_dict(),
         )
-        self._repository.add_raw_postings([raw_posting])
-        await self._repository.flush()
-        self._repository.add_cleaned_postings([cleaned_posting])
-        await self._repository.flush()
+        try:
+            self._repository.add_raw_postings([raw_posting])
+            await self._repository.flush()
+            self._repository.add_cleaned_postings([cleaned_posting])
+            await self._repository.flush()
+        except DataError as error:
+            # 单候选事务：字段约束错误是确定性的，交给调用方按不可重试失败候选处理，
+            # 由调用方回滚整个候选事务。
+            raise DiscoveryImportPreparationError(
+                _DATA_VALUE_INVALID_CODE,
+                _data_error_message(error),
+            ) from error
         task_item.raw_posting_id = raw_posting_id
         task_item.status = ImportItemStatus.ACCEPTED.value
         task_item.error_code = (
@@ -778,3 +845,28 @@ class ImportService:
             cancelled_task_ids=cancelled_ids,
             skipped_task_ids=skipped_ids,
         )
+
+
+def _bounded_column_text(value: str | None, *, limit: int | None) -> str | None:
+    """把写入定长 String(N) 列的文本按列宽截断。
+
+    PostgreSQL 的 varchar(N) 按字符而非字节计数，Python 切片同样按码点，
+    所以直接截断不会切坏多字节字符。标题是清洗层从正文第一段推导出来的，
+    调用方没有任何字段可以修正它，因此选择截断而不是拒绝整条岗位；
+    清洗结果里的完整标题不受影响，仍用于内容哈希与抽取证据。
+    """
+
+    if value is None or limit is None or len(value) <= limit:
+        return value
+    return value[:limit].rstrip() or value[:limit]
+
+
+def _data_error_message(error: DataError) -> str:
+    """生成不含岗位原文的字段约束错误说明（引擎已隐藏参数，这里只取驱动原话）。"""
+
+    origin = error.orig
+    sqlstate = getattr(origin, "sqlstate", None)
+    reason = str(origin if origin is not None else error).strip().splitlines()
+    detail = reason[0] if reason else type(error).__name__
+    code = sqlstate or (type(origin).__name__ if origin is not None else "DataError")
+    return f"岗位数据不符合数据库字段约束（{code}）：{detail}"[:500]

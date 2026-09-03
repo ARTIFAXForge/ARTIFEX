@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.imports import (
@@ -322,16 +322,19 @@ def test_service_creates_import_task_and_rejects_duplicates() -> None:
         )
     )
     assert {item.status for item in task_items} == {"accepted", "rejected"}
-    assert repository.flush.await_count == 3
+    # 每条岗位在独立 SAVEPOINT 里落库，任务行与明细行随后各自 flush。
+    assert repository.flush.await_count == 4
+    session.begin_nested.assert_called_once_with()
     assert [call[0] for call in repository.method_calls] == [
         "source_exists",
         "existing_external_ids",
         "lock_content_hashes",
         "canonical_raw_posting_ids_by_content_hashes",
-        "add_task",
         "add_raw_postings",
         "flush",
         "add_cleaned_postings",
+        "flush",
+        "add_task",
         "flush",
         "add_task_items",
         "flush",
@@ -533,8 +536,9 @@ def test_service_rejects_item_when_cleaning_produces_no_body() -> None:
 
     assert result.accepted_count == 0
     assert result.rejected_count == 1
-    repository.add_raw_postings.assert_called_once_with([])
-    repository.add_cleaned_postings.assert_called_once_with([])
+    repository.add_raw_postings.assert_not_called()
+    repository.add_cleaned_postings.assert_not_called()
+    session.begin_nested.assert_not_called()
     task_item = repository.add_task_items.call_args.args[0][0]
     assert task_item.status == "rejected"
     assert task_item.error_code == "CLEANING_EMPTY_CONTENT"
@@ -596,6 +600,227 @@ def test_composable_import_creation_leaves_rollback_to_outer_transaction() -> No
         )
 
     session.rollback.assert_not_awaited()
+
+
+class _FakeDriverError(Exception):
+    """模拟 psycopg 的 StringDataRightTruncation（SQLSTATE 22001）。"""
+
+    sqlstate = "22001"
+
+
+def _column_constraint_error() -> DataError:
+    return DataError(
+        "INSERT INTO raw_job_postings",
+        {},
+        _FakeDriverError("value too long for type character varying(300)"),
+    )
+
+
+def test_service_truncates_derived_title_to_the_column_width() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(return_value={})
+    repository.flush = AsyncMock()
+    # 接口不接收标题，清洗层会把正文第一段当标题；第一段可长达 500 个字符，
+    # 而 raw_job_postings.title 只有 String(300)。
+    first_line = "负责构建可靠的人工智能平台并持续优化数据处理流程" * 16
+    raw_text = f"{first_line}\n负责搭建数据处理流程并保障线上服务稳定运行。"
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id="job_long_title",
+                title=None,
+                company=None,
+                location=None,
+                raw_text=raw_text,
+                url=None,
+                published_at=None,
+            ),
+            RawJobPostingCommand(
+                external_id="job_short_title",
+                title=None,
+                company=None,
+                location=None,
+                raw_text="AI Engineer\nBuild reliable AI systems.",
+                url=None,
+                published_at=None,
+            ),
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(command)
+    )
+
+    assert result.accepted_count == 2
+    assert result.rejected_count == 0
+    raw_postings = [
+        call.args[0][0] for call in repository.add_raw_postings.call_args_list
+    ]
+    expected_title = JobPostingCleaner().clean(raw_text=raw_text).normalized_title
+    assert len(expected_title) > 300
+    assert raw_postings[0].title == expected_title[:300].rstrip()
+    assert len(raw_postings[0].title) <= 300
+    assert raw_postings[1].title == "AI Engineer"
+    cleaned_posting = repository.add_cleaned_postings.call_args_list[0].args[0][0]
+    # 清洗结果保留完整标题：内容哈希与抽取证据不受列宽影响。
+    assert cleaned_posting.cleaning_result["normalized_title"] == expected_title
+
+
+def test_service_rejects_only_the_item_that_violates_a_column_constraint() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.rollback = AsyncMock()
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(return_value={})
+    # 第一条岗位的原文行 flush 触发 22001；其后的 flush（第二条原文、第二条清洗
+    # 结果、任务行、明细行）正常。
+    repository.flush = AsyncMock(
+        side_effect=[_column_constraint_error(), None, None, None, None]
+    )
+    raw_text = "AI Engineer\nBuild reliable AI systems."
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id="job_rejected",
+                title=None,
+                company=None,
+                location=None,
+                raw_text=raw_text,
+                url=None,
+                published_at=None,
+            ),
+            RawJobPostingCommand(
+                external_id="job_accepted",
+                title=None,
+                company=None,
+                location=None,
+                raw_text=raw_text,
+                url=None,
+                published_at=None,
+            ),
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(command)
+    )
+
+    assert result.accepted_count == 1
+    assert result.rejected_count == 1
+    assert session.begin_nested.call_count == 2
+    session.rollback.assert_not_awaited()
+    assert repository.flush.await_count == 5
+    task = repository.add_task.call_args.args[0]
+    assert (task.accepted_count, task.rejected_count) == (1, 1)
+    task_items = {
+        item.external_id: item for item in repository.add_task_items.call_args.args[0]
+    }
+    rejected = task_items["job_rejected"]
+    assert rejected.status == ImportItemStatus.REJECTED.value
+    assert rejected.raw_posting_id is None
+    assert rejected.error_code == "DATA_VALUE_INVALID"
+    assert "22001" in rejected.error_message
+    assert "character varying(300)" in rejected.error_message
+    accepted = task_items["job_accepted"]
+    assert accepted.status == ImportItemStatus.ACCEPTED.value
+    assert accepted.error_code is None
+    # 被拒绝条目不能成为同内容后续条目的 canonical，否则会引用悬空外键。
+    cleaned_posting = repository.add_cleaned_postings.call_args.args[0][0]
+    assert cleaned_posting.raw_posting_id == accepted.raw_posting_id
+    assert cleaned_posting.canonical_raw_posting_id is None
+    assert cleaned_posting.dedup_status == "canonical"
+
+
+def _preparing_discovery_repository() -> tuple[MagicMock, ImportTask, ImportTaskItem]:
+    repository = MagicMock(spec=ImportTaskRepository)
+    task = make_import_task(
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PREPARING.value,
+        discovery_run_id="crawl_001",
+    )
+    item = ImportTaskItem(
+        task_id=task.task_id,
+        candidate_id="candidate_001",
+        external_id="source:external:001",
+        status=ImportItemStatus.PENDING_REVIEW.value,
+    )
+    repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.lock_content_hashes = AsyncMock()
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(return_value={})
+    return repository, task, item
+
+
+def test_service_reports_column_constraint_error_for_discovery_candidate() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository, task, item = _preparing_discovery_repository()
+    repository.flush = AsyncMock(side_effect=_column_constraint_error())
+
+    with pytest.raises(DiscoveryImportPreparationError) as caught:
+        asyncio.run(
+            ImportService(
+                repository, session, JobPostingCleaner()
+            ).stage_discovered_candidate_in_transaction(
+                task_id=task.task_id,
+                candidate_id="candidate_001",
+                command=RawJobPostingCommand(
+                    external_id=item.external_id,
+                    title="AI 工程师",
+                    company=None,
+                    location="上海",
+                    raw_text="AI 工程师\n负责构建可靠的人工智能平台和数据处理流程。",
+                    url=None,
+                    published_at=None,
+                ),
+            )
+        )
+
+    assert caught.value.code == "DATA_VALUE_INVALID"
+    assert "22001" in str(caught.value)
+    assert item.status == ImportItemStatus.PENDING_REVIEW.value
+    assert item.raw_posting_id is None
+
+
+def test_service_bounds_discovery_candidate_columns_after_normalization() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository, task, item = _preparing_discovery_repository()
+    repository.flush = AsyncMock()
+    # NFKC 会把 ㎞ 展开成 km：300 个字符的标题规范化后变成 600 个字符。
+    raw_posting_id = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).stage_discovered_candidate_in_transaction(
+            task_id=task.task_id,
+            candidate_id="candidate_001",
+            command=RawJobPostingCommand(
+                external_id=item.external_id,
+                title="㎞" * 300,
+                company="示" * 301,
+                location="沪" * 250,
+                raw_text="AI 工程师\n负责构建可靠的人工智能平台和数据处理流程。",
+                url=None,
+                published_at=None,
+            ),
+        )
+    )
+
+    assert item.raw_posting_id == raw_posting_id
+    raw_posting = repository.add_raw_postings.call_args.args[0][0]
+    assert raw_posting.title == "km" * 150
+    assert raw_posting.company == "示" * 300
+    assert raw_posting.location == "沪" * 200
+    cleaned_posting = repository.add_cleaned_postings.call_args.args[0][0]
+    assert cleaned_posting.cleaning_result["normalized_title"] == "km" * 300
 
 
 def test_repository_batches_content_hash_advisory_locks() -> None:

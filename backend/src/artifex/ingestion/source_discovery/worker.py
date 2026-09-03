@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from contextlib import suppress
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 import json
 import os
@@ -88,6 +90,27 @@ class CandidateProcessingError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.retryable = retryable
+
+
+class SourceDiscoveryRunError(RuntimeError):
+    """整轮发现运行失败：没有任何入口回放成功，附带逐入口诊断。
+
+    ``endpoint_reports`` 与 Probe 路径 ``SourceProfileError.endpoint_reports`` 同形，
+    由 ``_fail_run`` 经 ``_safe_endpoint_reports`` 写入 ``crawl_runs.stats_json``。
+    """
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        retryable: bool,
+        endpoint_reports: Sequence[dict[str, Any]] = (),
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.endpoint_reports = tuple(deepcopy(report) for report in endpoint_reports)
 
 
 class SourceDiscoveryWorker:
@@ -373,6 +396,7 @@ class SourceDiscoveryWorker:
         }
         stats: dict[str, Any] = {"endpoints": []}
         succeeded_endpoints = 0
+        failed_endpoints = 0
         for endpoint in context.endpoints:
             profile = profile_by_endpoint.get(endpoint.endpoint_id)
             if profile is None:
@@ -383,17 +407,50 @@ class SourceDiscoveryWorker:
                     }
                 )
                 continue
-            endpoint_stats = await self._discover_endpoint(
-                claim,
-                context,
-                endpoint,
-                profile,
-                profile_id=context.active_profile_id,
-                checkpoint=checkpoint_by_endpoint.get(endpoint.endpoint_id),
-            )
+            try:
+                endpoint_stats = await self._discover_endpoint(
+                    claim,
+                    context,
+                    endpoint,
+                    profile,
+                    profile_id=context.active_profile_id,
+                    checkpoint=checkpoint_by_endpoint.get(endpoint.endpoint_id),
+                )
+            except Exception as error:
+                # 单个入口失败不再拖垮整轮运行：与 Probe 路径的 endpoint_reports
+                # 一致，把失败记进该入口的统计里，继续回放其余入口。已持久化的
+                # 页面和 checkpoint 保留，下一轮从该入口的 checkpoint 续扫。
+                failed_endpoints += 1
+                stats["endpoints"].append(
+                    _failed_endpoint_report(endpoint.endpoint_id, error)
+                )
+                logger.warning(
+                    "Source discovery endpoint failed: run_id={}, source_id={}, "
+                    "endpoint_id={}, error_code={}, retryable={}",
+                    claim.run_id,
+                    claim.source_id,
+                    endpoint.endpoint_id,
+                    _error_code(error),
+                    _is_retryable_source_error(error),
+                )
+                continue
             stats["endpoints"].append(endpoint_stats)
             succeeded_endpoints += 1
+        # 规则与 SourceProfiler.generate 保持一致：只要有一个入口回放成功，运行就按
+        # succeeded 完结并把失败入口以 status=failed 留在 stats_json.endpoints 里
+        # （失败入口不会被 _fully_scanned_endpoint_ids 视为已完整扫描，因而不会误判
+        # 其岗位下线）；只有没有任何入口成功时才让运行失败、来源降级。
         if succeeded_endpoints == 0:
+            if failed_endpoints:
+                endpoint_reports = stats["endpoints"]
+                raise SourceDiscoveryRunError(
+                    "SOURCE_DISCOVERY_ENDPOINTS_FAILED",
+                    "所有启用入口均回放失败",
+                    retryable=any(
+                        report.get("retryable") is True for report in endpoint_reports
+                    ),
+                    endpoint_reports=endpoint_reports,
+                )
             raise RuntimeError("没有任何启用入口可由当前 Crawl Profile 回放")
         now = datetime.now(UTC)
         async with self._session_factory() as session:
@@ -1100,6 +1157,18 @@ def _redact_error_message(message: str) -> str:
     return _ERROR_WHITESPACE_RE.sub(" ", message).strip()
 
 
+def _failed_endpoint_report(endpoint_id: str, error: BaseException) -> dict[str, Any]:
+    """按 Probe 路径 endpoint_reports 的形状记录一个入口的回放失败。"""
+
+    return {
+        "endpoint_id": endpoint_id,
+        "status": "failed",
+        "error_code": _error_code(error),
+        "message": _redact_error_message(str(error))[:500],
+        "retryable": _is_retryable_source_error(error),
+    }
+
+
 def _safe_endpoint_reports(error: BaseException) -> tuple[dict[str, Any], ...]:
     reports = getattr(error, "endpoint_reports", ())
     if not isinstance(reports, (list, tuple)):
@@ -1127,7 +1196,7 @@ def _is_retryable_source_error(error: BaseException) -> bool:
     current: BaseException | None = error
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, SourceProfileError):
+        if isinstance(current, (SourceProfileError, SourceDiscoveryRunError)):
             return current.retryable
         if isinstance(current, WebFetchError):
             return current.retryable
@@ -1211,4 +1280,8 @@ def _source_status(value: str) -> DataSourceStatus:
         return DataSourceStatus.DEGRADED
 
 
-__all__ = ["CandidateProcessingError", "SourceDiscoveryWorker"]
+__all__ = [
+    "CandidateProcessingError",
+    "SourceDiscoveryRunError",
+    "SourceDiscoveryWorker",
+]
