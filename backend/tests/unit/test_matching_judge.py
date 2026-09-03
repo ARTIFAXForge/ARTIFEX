@@ -249,8 +249,17 @@ def test_dataset_builder_uses_matching_job_contract_not_positional_jd() -> None:
     statements = {item.statement for item in case.requirements}
     assert "必备技能：大语言模型" in statements
     assert "必备技能：检索增强生成" in statements
-    assert "必备技能：Java" not in statements
-    assert case.metadata["scoring_policy"]["required_skill_level_map"]["3"] == "good"
+    # 位置对应的 jd_005 是「Java后端工程师」（SpringBoot / MySQL / RESTful API）；
+    # 契约里的 Java 是目标岗位自己的必备锚点，不能拿它当「误用位置 JD」的证据。
+    assert not any("SpringBoot" in item or "MySQL" in item for item in statements)
+    level_map = case.metadata["scoring_policy"]["required_skill_level_map"]
+    assert level_map == {
+        "4": "excellent",
+        "3": "excellent",
+        "2": "good",
+        "1": "fair",
+        "0": "poor",
+    }
 
 
 def test_policy_level_is_derived_from_reference_requirement_verdicts() -> None:

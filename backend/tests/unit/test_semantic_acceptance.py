@@ -8,10 +8,12 @@ from jsonschema import Draft202012Validator
 import pytest
 
 from artifex.evaluation.semantic_acceptance import (
+    DEFAULT_THRESHOLDS,
     FrozenTaxonomy,
     collect_unmapped_diagnostics,
     evaluate_acceptance_package,
     score_jd_predictions,
+    score_role_graph_cases,
 )
 from tools.prepare_xh202621_real_acceptance_data import (
     OBSOLETE_WORKBENCH_PATHS,
@@ -250,3 +252,100 @@ def test_acceptance_dataset_counts_hashes_balance_and_graph_schema() -> None:
             edge["source"] in node_ids and edge["target"] in node_ids
             for edge in graph["edges"]
         )
+
+
+def _ready_manifest(**extra: object) -> dict[str, object]:
+    return {
+        "metric_readiness": {name: {"ready": True} for name in DEFAULT_THRESHOLDS},
+        **extra,
+    }
+
+
+def test_missing_metric_readiness_is_refused(tmp_path: Path) -> None:
+    dataset_dir = tmp_path / "pkg"
+    dataset_dir.mkdir()
+    (dataset_dir / "manifest.json").write_text(json.dumps({"files": []}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="metric_readiness"):
+        evaluate_acceptance_package(dataset_dir, tmp_path / "predictions")
+
+
+def test_manifest_hash_drift_is_refused(tmp_path: Path) -> None:
+    dataset_dir = tmp_path / "pkg"
+    dataset_dir.mkdir()
+    (dataset_dir / "taxonomy.json").write_text("{}", encoding="utf-8")
+    manifest = _ready_manifest(files=[{"path": "taxonomy.json", "sha256": "0" * 64}])
+    (dataset_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="哈希不一致"):
+        evaluate_acceptance_package(dataset_dir, tmp_path / "predictions")
+
+
+def test_thresholds_cannot_be_lowered_through_the_manifest(tmp_path: Path) -> None:
+    dataset_dir = tmp_path / "pkg"
+    dataset_dir.mkdir()
+    taxonomy = dataset_dir / "taxonomy.json"
+    taxonomy.write_text("{}", encoding="utf-8")
+    manifest = _ready_manifest(
+        files=[{"path": "taxonomy.json", "sha256": sha256(taxonomy.read_bytes()).hexdigest()}],
+        thresholds={"jd_semantic_accuracy": 0.5},
+    )
+    (dataset_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="下调"):
+        evaluate_acceptance_package(dataset_dir, tmp_path / "predictions")
+
+
+def test_role_graph_gate_reports_the_known_missing_edge_sources() -> None:
+    report = score_role_graph_cases(DATASET_DIR)
+    by_id = {case["case_id"]: case for case in report["cases"]}
+
+    assert by_id["role_graph_new_001"]["passed"] is True
+    assert by_id["role_graph_new_001"]["edges_without_sources"] == 0
+    # 既有岗位示例的 8 条边一条来源编号都没有（审计 F010），门禁如实报出
+    assert by_id["role_graph_existing_001"]["edges_without_sources"] == 8
+    assert by_id["role_graph_existing_001"]["passed"] is False
+    assert report["passed"] is False
+
+    package = evaluate_acceptance_package(
+        DATASET_DIR,
+        DATASET_DIR / "examples" / "semantic_equivalent_predictions",
+    )
+    # 合成回归包显式声明 report_only：结果里能看到失败，但不改变三项指标的通过结论
+    assert package["role_graph"]["gate"] == "report_only"
+    assert "role_graph_cases" not in package["gates"]
+    assert package["role_graph"]["passed"] is False
+
+
+def test_role_graph_gate_requires_no_publish_when_the_evidence_gate_fails(
+    tmp_path: Path,
+) -> None:
+    cases = json.loads((DATASET_DIR / "role_graph_cases.json").read_text(encoding="utf-8"))
+    template = next(
+        case for case in cases["cases"] if case["case_type"] == "new_role_discovery"
+    )
+    case = json.loads(json.dumps(template))
+    case["case_id"] = "role_graph_existing_sre"
+    case["case_type"] = "existing_role_update"
+    case["expected_output"]["changes"] = {
+        "automatic_gate_status": "insufficient_evidence",
+        "source_ids": ["src_new_1"],
+    }
+
+    def score(payload: dict[str, object]) -> dict[str, object]:
+        (tmp_path / "role_graph_cases.json").write_text(
+            json.dumps({"schema_version": cases["schema_version"], "cases": [payload]}),
+            encoding="utf-8",
+        )
+        return score_role_graph_cases(tmp_path)["cases"][0]
+
+    blocked = score(case)
+    assert blocked["passed"] is False
+    assert any("no_publish" in failure for failure in blocked["failures"])
+
+    case["expected_output"]["publication_decision"] = "no_publish"
+    assert score(case)["passed"] is True
+
+    # 门禁通过的场景反过来不能标 no_publish
+    case["expected_output"]["changes"]["automatic_gate_status"] = "accepted"
+    assert score(case)["passed"] is False

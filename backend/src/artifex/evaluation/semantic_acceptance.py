@@ -10,14 +10,17 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 import unicodedata
 
+from jsonschema import Draft202012Validator
 
-POLICY_VERSION = "xh-202621-semantic-acceptance/1.2.0"
+
+POLICY_VERSION = "xh-202621-semantic-acceptance/1.3.0"
 DEFAULT_THRESHOLDS = {
     "jd_semantic_accuracy": 0.90,
     "resume_semantic_accuracy": 0.90,
@@ -902,25 +905,228 @@ def score_matching_predictions(
     }
 
 
+_ROLE_GRAPH_GATE_MODES = frozenset({"required", "report_only"})
+
+
+def _default_graph_schema_path() -> Path:
+    return Path(__file__).resolve().parents[4] / "contracts" / "data" / "graph.schema.json"
+
+
+def verify_manifest_hashes(dataset_dir: Path, manifest: Mapping[str, Any]) -> None:
+    """方案 §9.1 的「清单哈希全部一致」门禁：清单缺失或任一文件哈希不符都拒绝评分。"""
+
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("manifest.files 缺失：冻结清单没有文件哈希，禁止计算验收成绩")
+    drifted: list[str] = []
+    for entry in files:
+        if not isinstance(entry, Mapping):
+            raise ValueError("manifest.files 条目必须是对象")
+        relative = str(entry.get("path") or "")
+        declared = str(entry.get("sha256") or "")
+        target = dataset_dir / relative
+        if not relative or not declared:
+            raise ValueError(f"manifest.files 条目缺少 path 或 sha256: {entry!r}")
+        if not target.is_file():
+            drifted.append(f"{relative} (缺失)")
+            continue
+        actual = sha256(target.read_bytes()).hexdigest()
+        if actual != declared:
+            drifted.append(f"{relative} (清单 {declared[:12]}…, 实际 {actual[:12]}…)")
+    if drifted:
+        raise ValueError("冻结清单哈希不一致，禁止计算验收成绩: " + "; ".join(drifted))
+
+
+def effective_thresholds(manifest: Mapping[str, Any]) -> dict[str, float]:
+    """三项 0.90 是方案冻结的代码常量；数据集清单只能抬高，不能下调。"""
+
+    declared = manifest.get("thresholds") or {}
+    if not isinstance(declared, Mapping):
+        raise ValueError("manifest.thresholds 必须是对象")
+    thresholds = dict(DEFAULT_THRESHOLDS)
+    for name, floor in DEFAULT_THRESHOLDS.items():
+        raw = declared.get(name)
+        if raw is None:
+            continue
+        value = float(raw)
+        if value < floor:
+            raise ValueError(
+                f"manifest.thresholds.{name}={value} 低于方案冻结的 {floor}，"
+                "不允许通过数据集清单下调门槛"
+            )
+        thresholds[name] = value
+    return thresholds
+
+
+def _role_graph_known_sources(case: Mapping[str, Any]) -> set[str] | None:
+    payload = case.get("input")
+    if not isinstance(payload, Mapping):
+        return None
+    collected: set[str] = set()
+    seen_any = False
+    for key in ("sources", "baseline_sources", "current_sources"):
+        sources = payload.get(key)
+        if not isinstance(sources, list):
+            continue
+        seen_any = True
+        for source in sources:
+            if isinstance(source, Mapping) and source.get("source_id"):
+                collected.add(str(source["source_id"]))
+    return collected if seen_any else None
+
+
+def _score_role_graph_case(
+    case: Mapping[str, Any],
+    validator: Draft202012Validator,
+) -> dict[str, Any]:
+    case_id = str(case.get("case_id") or "<unknown>")
+    case_type = str(case.get("case_type") or "")
+    expected_raw = case.get("expected_output")
+    expected: Mapping[str, Any] = expected_raw if isinstance(expected_raw, Mapping) else {}
+    graph_raw = expected.get("graph")
+    graph: Mapping[str, Any] = graph_raw if isinstance(graph_raw, Mapping) else {}
+    failures: list[str] = []
+
+    schema_errors = sorted(validator.iter_errors(graph), key=lambda error: list(error.path))
+    if schema_errors:
+        failures.append(f"{case_id}: graph 不符合 graph.schema.json: {schema_errors[0].message}")
+
+    nodes = [node for node in (graph.get("nodes") or []) if isinstance(node, Mapping)]
+    edges = [edge for edge in (graph.get("edges") or []) if isinstance(edge, Mapping)]
+    node_ids = {str(node.get("node_id")) for node in nodes}
+    dangling = [
+        str(edge.get("edge_id"))
+        for edge in edges
+        if str(edge.get("source")) not in node_ids or str(edge.get("target")) not in node_ids
+    ]
+    if dangling:
+        failures.append(f"{case_id}: {len(dangling)} 条边的端点不存在: {', '.join(dangling[:5])}")
+
+    known_sources = _role_graph_known_sources(case)
+    without_sources: list[str] = []
+    unknown_sources: set[str] = set()
+    for edge in edges:
+        properties = edge.get("properties")
+        source_ids = properties.get("evidence_source_ids") if isinstance(properties, Mapping) else None
+        if not isinstance(source_ids, list) or not source_ids:
+            without_sources.append(str(edge.get("edge_id")))
+            continue
+        if known_sources is not None:
+            unknown_sources.update(str(item) for item in source_ids if str(item) not in known_sources)
+    if without_sources:
+        failures.append(
+            f"{case_id}: {len(without_sources)}/{len(edges)} 条边没有 evidence_source_ids"
+        )
+    if unknown_sources:
+        failures.append(
+            f"{case_id}: 图边引用了输入里不存在的来源编号: {', '.join(sorted(unknown_sources)[:5])}"
+        )
+
+    gate_status: str | None = None
+    publication = expected.get("publication_decision")
+    if case_type == "existing_role_update":
+        changes_raw = expected.get("changes")
+        changes: Mapping[str, Any] = changes_raw if isinstance(changes_raw, Mapping) else {}
+        raw_gate = changes.get("automatic_gate_status")
+        gate_status = str(raw_gate) if raw_gate else None
+        if gate_status is None:
+            failures.append(f"{case_id}: changes.automatic_gate_status 缺失")
+        elif gate_status != "accepted" and publication != "no_publish":
+            failures.append(
+                f"{case_id}: 证据门禁为 {gate_status}，但 publication_decision 不是 no_publish"
+            )
+        elif gate_status == "accepted" and publication == "no_publish":
+            failures.append(f"{case_id}: 证据门禁已通过却标记 no_publish")
+        change_sources = changes.get("source_ids")
+        if not isinstance(change_sources, list) or not change_sources:
+            failures.append(f"{case_id}: changes.source_ids 为空，变化项没有来源编号")
+    elif case_type != "new_role_discovery":
+        failures.append(f"{case_id}: 未知的 case_type {case_type!r}")
+
+    return {
+        "case_id": case_id,
+        "case_type": case_type,
+        "schema_valid": not schema_errors,
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+        "dangling_edges": len(dangling),
+        "edges_without_sources": len(without_sources),
+        "gate_status": gate_status,
+        "publication_decision": publication,
+        "failures": failures,
+        "passed": not failures,
+    }
+
+
+def score_role_graph_cases(
+    dataset_dir: Path,
+    *,
+    schema_path: Path | None = None,
+) -> dict[str, Any]:
+    """方案 §9.1 的图谱门禁：两个场景结构有效、图边有来源、证据门禁失败必须 no_publish。"""
+
+    path = dataset_dir / "role_graph_cases.json"
+    if not path.is_file():
+        return {
+            "case_count": 0,
+            "cases": [],
+            "failures": ["role_graph_cases.json 缺失"],
+            "passed": False,
+        }
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cases = payload.get("cases") if isinstance(payload, Mapping) else None
+    if not isinstance(cases, list) or not cases:
+        return {
+            "case_count": 0,
+            "cases": [],
+            "failures": ["role_graph_cases.json 没有可评的案例"],
+            "passed": False,
+        }
+    schema_file = schema_path or _default_graph_schema_path()
+    validator = Draft202012Validator(json.loads(schema_file.read_text(encoding="utf-8")))
+    results = [
+        _score_role_graph_case(case, validator)
+        for case in cases
+        if isinstance(case, Mapping)
+    ]
+    return {
+        "case_count": len(results),
+        "cases": results,
+        "failures": [failure for result in results for failure in result["failures"]],
+        "passed": bool(results) and all(result["passed"] for result in results),
+    }
+
+
 def evaluate_acceptance_package(
     dataset_dir: Path,
     predictions_dir: Path,
 ) -> dict[str, Any]:
     manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
     readiness = manifest.get("metric_readiness")
-    if readiness is not None:
-        if not isinstance(readiness, Mapping):
-            raise ValueError("manifest.metric_readiness 必须是对象")
-        not_ready = [
-            str(metric)
-            for metric, status in readiness.items()
-            if not isinstance(status, Mapping) or status.get("ready") is not True
-        ]
-        if not_ready:
-            raise ValueError(
-                "自动评测参考尚未完整冻结，禁止计算验收成绩: "
-                + ", ".join(sorted(not_ready))
-            )
+    if readiness is None:
+        # 此前缺失即静默跳过冻结门禁；未声明就当作未冻结
+        raise ValueError(
+            "manifest.metric_readiness 缺失：自动评测参考未声明冻结状态，禁止计算验收成绩"
+        )
+    if not isinstance(readiness, Mapping):
+        raise ValueError("manifest.metric_readiness 必须是对象")
+    not_ready = [
+        str(metric)
+        for metric, status in readiness.items()
+        if not isinstance(status, Mapping) or status.get("ready") is not True
+    ]
+    if not_ready:
+        raise ValueError(
+            "自动评测参考尚未完整冻结，禁止计算验收成绩: "
+            + ", ".join(sorted(not_ready))
+        )
+    verify_manifest_hashes(dataset_dir, manifest)
+    thresholds = effective_thresholds(manifest)
+    role_graph_gate = str(manifest.get("role_graph_gate", "required"))
+    if role_graph_gate not in _ROLE_GRAPH_GATE_MODES:
+        raise ValueError(
+            f"manifest.role_graph_gate={role_graph_gate!r} 无效，只接受 required / report_only"
+        )
     taxonomy = FrozenTaxonomy.from_path(dataset_dir / "taxonomy.json")
     jd_expected = _load_jsonl(dataset_dir / "expected" / "jd_expected.jsonl")
     resume_expected = _load_jsonl(dataset_dir / "expected" / "resume_expected.jsonl")
@@ -946,7 +1152,7 @@ def evaluate_acceptance_package(
         matching_predictions,
         taxonomy,
     )
-    thresholds = {**DEFAULT_THRESHOLDS, **manifest.get("thresholds", {})}
+    role_graph = score_role_graph_cases(dataset_dir)
     primary_metrics = {
         "jd_semantic_accuracy": jd_report["semantic_accuracy"],
         "resume_semantic_accuracy": resume_report["semantic_accuracy"],
@@ -960,6 +1166,17 @@ def evaluate_acceptance_package(
         }
         for name, value in primary_metrics.items()
     }
+    if role_graph_gate == "required":
+        gates["role_graph_cases"] = {
+            "value": (
+                sum(1 for case in role_graph["cases"] if case["passed"])
+                / role_graph["case_count"]
+                if role_graph["case_count"]
+                else 0.0
+            ),
+            "threshold": 1.0,
+            "passed": role_graph["passed"],
+        }
     return {
         "policy_version": POLICY_VERSION,
         "dataset_id": manifest.get("dataset_id"),
@@ -972,6 +1189,7 @@ def evaluate_acceptance_package(
         "thresholds": thresholds,
         "gates": gates,
         "passed": all(gate["passed"] for gate in gates.values()),
+        "role_graph": {**role_graph, "gate": role_graph_gate},
         "jd": jd_report,
         "resume": resume_report,
         "matching": matching_report,
@@ -979,6 +1197,9 @@ def evaluate_acceptance_package(
 
 
 __all__ = [
+    "effective_thresholds",
+    "score_role_graph_cases",
+    "verify_manifest_hashes",
     "DEFAULT_THRESHOLDS",
     "FrozenTaxonomy",
     "JD_WEIGHTS",

@@ -9,7 +9,7 @@
   },
   "data_nature": "deterministic_synthetic_anonymized",
   "dataset_id": "xh-202621-acceptance-v1",
-  "dataset_version": "1.0.1",
+  "dataset_version": "1.0.2",
   "files": [
     {
       "path": "taxonomy.json",
@@ -18,7 +18,7 @@
     {
       "path": "inputs/jd_cases.jsonl",
       "records": 120,
-      "sha256": "4434b81f36222f7bc118384f58706c09e2e5419354562c61722c37513d1f2d81"
+      "sha256": "98c4f2fd327bcc885e6440c4dd5196c548a9fc89388e7bc469e0a38999505d54"
     },
     {
       "path": "expected/jd_expected.jsonl",
@@ -38,12 +38,12 @@
     {
       "path": "inputs/matching_cases.jsonl",
       "records": 100,
-      "sha256": "da5c5be8b62b9d0411938b7abd40357f9f2ea43f895f4ae282c7e377572e05ff"
+      "sha256": "53f0473242827a4313c7e8c9514d59d0e3c5be21e938ef0e54b608040d001b32"
     },
     {
       "path": "expected/matching_expected.jsonl",
       "records": 100,
-      "sha256": "98974fd1e1bdd4d4715172a5c3983b35aad772195b79a7d8022a862862718bb8"
+      "sha256": "ab1e7c6f25f7c795883b56e41711444eb87124a7aa3fea75c61d01e1cb7c4410"
     },
     {
       "path": "role_graph_cases.json",
@@ -63,7 +63,7 @@
     {
       "path": "examples/semantic_equivalent_predictions/matching_predictions.jsonl",
       "records": 100,
-      "sha256": "204625f3d2f9a4ecc9dc496ee2cdc5e2e5e7fecebd2f87a5f738800708948e2f"
+      "sha256": "8c97d9fb97035cfa7a8c4103b543361eb187b8b202b77f8ad9ade8e43faa7d97"
     }
   ],
   "generated_on": "2026-08-27",
@@ -71,9 +71,31 @@
   "limitations": [
     "合成数据不能单独证明真实市场业务准确率达到90%",
     "正式自动成绩必须在预测锁定后使用冻结机器oracle复算并声明其代理边界",
-    "semantic_equivalent_predictions 仅验证评分器容忍同义表述，不是模型成绩"
+    "semantic_equivalent_predictions 仅验证评分器容忍同义表述，不是模型成绩",
+    "role_graph_existing_001 的图边尚无 evidence_source_ids，图谱门禁在本包只报告不阻断（待重标注）"
   ],
+  "metric_readiness": {
+    "jd_semantic_accuracy": {
+      "oracle": "deterministic-synthetic/1.0.0",
+      "ready": true,
+      "reference": "expected/jd_expected.jsonl",
+      "scope": "合成回归包，只验证评分机制"
+    },
+    "matching_accuracy": {
+      "oracle": "explicit-skill-coverage/1.0.0",
+      "ready": true,
+      "reference": "expected/matching_expected.jsonl",
+      "scope": "四个显式技能锚点，3–4/2/1/0 命中分档"
+    },
+    "resume_semantic_accuracy": {
+      "oracle": "deterministic-synthetic/1.0.0",
+      "ready": true,
+      "reference": "expected/resume_expected.jsonl",
+      "scope": "合成回归包，只验证评分机制"
+    }
+  },
   "purpose": "XH-202621 reproducible acceptance mechanics and public regression",
+  "role_graph_gate": "report_only",
   "schema_version": "competition-acceptance-manifest/1.0.0",
   "thresholds": {
     "jd_semantic_accuracy": 0.9,
