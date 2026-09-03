@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -21,6 +23,20 @@ from artifex.storage.postgres.identity import IdentityRepository
 
 
 _LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1"})
+# 任一代理头存在，就说明请求经过了反向代理（nginx / uvicorn --proxy-headers），此时
+# request.client 已被 X-Forwarded-For 改写：uvicorn 信任整个 172.16/12 网段时，链上全部
+# 可信会退回最左侧、由调用方自填的地址，一行 `X-Forwarded-For: 127.0.0.1` 就能冒充本机。
+# 开发自动登录只认没有经过任何代理的直连回环请求。
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
+
+
+def _is_direct_loopback(
+    client: tuple[str, int] | None,
+    headers: Mapping[str, str],
+) -> bool:
+    if client is None or client[0] not in _LOOPBACK_CLIENTS:
+        return False
+    return not any(headers.get(name) for name in _PROXY_HEADERS)
 
 
 class WorkspaceSource(StrEnum):
@@ -166,8 +182,7 @@ class RequestAuthorizer:
         ):
             return None
 
-        client = request.client
-        if client is None or client.host not in _LOOPBACK_CLIENTS:
+        if not _is_direct_loopback(request.client, request.headers):
             return None
 
         if requirement.workspace_source is WorkspaceSource.PATH:
@@ -210,8 +225,7 @@ class RequestAuthorizer:
             or websocket.cookies.get(self._settings.auth_session_cookie_name)
         ):
             return None
-        client = websocket.client
-        if client is None or client.host not in _LOOPBACK_CLIENTS:
+        if not _is_direct_loopback(websocket.client, websocket.headers):
             return None
         if workspace_id != self._settings.auth_dev_workspace_id:
             raise HTTPException(

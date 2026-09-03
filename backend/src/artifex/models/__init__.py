@@ -28,7 +28,7 @@ from artifex.models.agent_action import (
     AgentToolReceipt,
     AgentToolReceiptStatus,
 )
-from artifex.models.audit import AuditLog
+from artifex.models.audit import AuditLog, AuthAuditLog
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import (
     Base,
@@ -264,6 +264,7 @@ __all__ = [
     "AgentWorkspaceEventStream",
     "AgentWorkbenchPreference",
     "AuditLog",
+    "AuthAuditLog",
     "AuthIdentity",
     "AuthLoginThrottle",
     "AuthSession",

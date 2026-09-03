@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 from artifex.api.routers.audit import list_audit_logs
 from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
-from artifex.models.audit import AuditLog
+from artifex.models.audit import AuditLog, AuthAuditLog
 from artifex.models import Base
 from artifex.ontology.audit_service import AuditLogPageResult, AuditLogService
-from artifex.storage.postgres.audit import AuditLogRepository
+from artifex.storage.postgres.audit import AuditLogRepository, AuthAuditLogRepository
 from artifex.storage.postgres.skills import MergeStats
 
 
@@ -32,10 +32,29 @@ def test_audit_log_table_is_registered_in_metadata() -> None:
     assert table.columns.action.nullable is False
 
 
-def test_auth_audit_event_reuses_shared_store_with_sanitized_metadata() -> None:
+def test_auth_audit_table_is_global_and_carries_no_workspace() -> None:
+    table = Base.metadata.tables["auth_audit_logs"]
+
+    assert "workspace_id" not in table.columns
+    assert set(table.columns.keys()) == {
+        "audit_id",
+        "user_id",
+        "action",
+        "result",
+        "auth_method",
+        "provider",
+        "request_id",
+        "client_ip",
+        "user_agent",
+        "error_code",
+        "created_at",
+    }
+
+
+def test_auth_audit_event_is_written_to_the_global_table_with_sanitized_metadata() -> None:
     session = MagicMock()
 
-    audit_log = AuditLogRepository(session).record_auth_event(
+    entry = AuthAuditLogRepository(session).record(
         action="auth.sso.login.success",
         result="success",
         auth_method="wechat",
@@ -47,18 +66,14 @@ def test_auth_audit_event_reuses_shared_store_with_sanitized_metadata() -> None:
         error_code=None,
     )
 
-    assert audit_log.actor_type == "user"
-    assert audit_log.actor_id == "usr_1"
-    assert audit_log.resource_type == "authentication"
-    assert audit_log.after_data == {
-        "result": "success",
-        "auth_method": "wechat",
-        "provider": "wechat",
-        "client_ip": "127.0.0.1",
-        "user_agent": "test-agent",
-    }
-    assert "token" not in audit_log.after_data
-    session.add.assert_called_once_with(audit_log)
+    assert isinstance(entry, AuthAuditLog)
+    assert entry.user_id == "usr_1"
+    assert entry.result == "success"
+    assert entry.client_ip == "127.0.0.1"
+    assert entry.error_code is None
+    # 认证事件不再挂在任何工作区上，工作区级审计列表看不到别的组织的登录记录
+    assert not hasattr(entry, "workspace_id")
+    session.add.assert_called_once_with(entry)
 
 
 def test_workspace_creation_audit_is_scoped_and_records_the_organization() -> None:

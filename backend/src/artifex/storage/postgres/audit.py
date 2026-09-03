@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.models.audit import AuditLog
+from artifex.models.audit import AuditLog, AuthAuditLog
 from artifex.storage.postgres.skills import MergeStats
 
 
@@ -44,44 +44,6 @@ class AuditLogRepository:
                 "migrated_evidence_count": stats.migrated_evidence_count,
                 "collapsed_relation_count": stats.collapsed_relation_count,
             },
-            request_id=request_id,
-        )
-        self._session.add(audit_log)
-        return audit_log
-
-    def record_auth_event(
-        self,
-        *,
-        action: str,
-        result: str,
-        auth_method: str,
-        user_id: str | None,
-        provider: str | None,
-        request_id: str | None,
-        client_ip: str | None,
-        user_agent: str | None,
-        error_code: str | None,
-    ) -> AuditLog:
-        after_data: dict[str, Any] = {
-            "result": result,
-            "auth_method": auth_method,
-        }
-        if provider is not None:
-            after_data["provider"] = provider
-        if client_ip is not None:
-            after_data["client_ip"] = client_ip
-        if user_agent is not None:
-            after_data["user_agent"] = user_agent
-        if error_code is not None:
-            after_data["error_code"] = error_code
-        audit_log = AuditLog(
-            actor_type="user" if user_id is not None else None,
-            actor_id=user_id,
-            action=action,
-            resource_type="authentication",
-            resource_id=user_id or provider or auth_method,
-            before_data=None,
-            after_data=after_data,
             request_id=request_id,
         )
         self._session.add(audit_log)
@@ -287,4 +249,38 @@ class AuditLogRepository:
         return list(rows.all()), int(total or 0)
 
 
-__all__ = ["AuditLogRepository"]
+__all__ = ["AuditLogRepository", "AuthAuditLogRepository"]
+
+
+class AuthAuditLogRepository:
+    """全局认证事件写入 auth_audit_logs，不经过工作区 scope。"""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    def record(
+        self,
+        *,
+        action: str,
+        result: str,
+        auth_method: str,
+        user_id: str | None,
+        provider: str | None,
+        request_id: str | None,
+        client_ip: str | None,
+        user_agent: str | None,
+        error_code: str | None,
+    ) -> AuthAuditLog:
+        entry = AuthAuditLog(
+            user_id=user_id,
+            action=action,
+            result=result,
+            auth_method=auth_method,
+            provider=provider,
+            request_id=request_id,
+            client_ip=client_ip,
+            user_agent=user_agent,
+            error_code=error_code,
+        )
+        self._session.add(entry)
+        return entry
