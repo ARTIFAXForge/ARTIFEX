@@ -643,6 +643,18 @@ describe('JobsPage detail actions', () => {
     ])
   })
 
+  it('does not load the full skill catalog until a job form is opened', async () => {
+    const user = userEvent.setup()
+    render(<JobsPage onJobSelected={vi.fn()} onJobClosed={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '岗位库' })
+    expect(mockedGetSkills).not.toHaveBeenCalled()
+
+    await user.click((await screen.findAllByRole('button', { name: '新建岗位' }))[0])
+    await screen.findByRole('dialog', { name: '新建岗位' })
+    await waitFor(() => expect(mockedGetSkills).toHaveBeenCalledTimes(1))
+  })
+
   it('opens the JD score page for an AI-generated job without internal scoring copy', async () => {
     const user = userEvent.setup()
     const onOpenEvidenceQuality = vi.fn()

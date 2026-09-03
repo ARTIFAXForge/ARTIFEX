@@ -120,16 +120,40 @@ async function loadAllOccupationFields(signal: AbortSignal): Promise<OccupationF
 }
 
 async function loadAllPublishedSkills(signal: AbortSignal): Promise<SkillItem[]> {
-  const items: SkillItem[] = []
-  let page = await getSkills({ pageSize: 100, status: 'published', signal })
-  items.push(...page.items)
-  let pageNo = page.page
-  while (page.has_next && pageNo < 1_000) {
-    pageNo += 1
-    page = await getSkills({ page: pageNo, pageSize: 100, status: 'published', signal })
-    items.push(...page.items)
+  const pageSize = 100
+  const firstPage = await getSkills({ pageSize, status: 'published', signal })
+  const pages = [firstPage]
+  const totalPages = Math.ceil(firstPage.total / Math.max(firstPage.page_size, 1))
+
+  if (firstPage.has_next && totalPages > 1) {
+    const pageNumbers = Array.from(
+      { length: Math.min(totalPages, 1_000) - 1 },
+      (_, index) => index + 2,
+    )
+    // Keep the request fan-out bounded while avoiding the old one-page-at-a-time
+    // waterfall. The browser can make progress on several pages per round trip.
+    for (let offset = 0; offset < pageNumbers.length; offset += 8) {
+      const batch = await Promise.all(
+        pageNumbers.slice(offset, offset + 8).map((page) => getSkills({
+          page,
+          pageSize,
+          status: 'published',
+          signal,
+        })),
+      )
+      pages.push(...batch)
+    }
+  } else {
+    let page = firstPage
+    let pageNo = page.page
+    while (page.has_next && pageNo < 1_000) {
+      pageNo += 1
+      page = await getSkills({ page: pageNo, pageSize, status: 'published', signal })
+      pages.push(page)
+    }
   }
-  return items
+
+  return pages.flatMap((page) => page.items)
 }
 
 const levelLabels: Record<JobLevel, string> = {
@@ -763,9 +787,14 @@ export function JobsPage({
   const [archiveError, setArchiveError] = useState<string | null>(null)
   const [isArchiving, setIsArchiving] = useState(false)
   const [skillOptions, setSkillOptions] = useState<SkillItem[]>([])
+  const [isLoadingSkillOptions, setIsLoadingSkillOptions] = useState(false)
+  const [skillOptionsError, setSkillOptionsError] = useState<string | null>(null)
   const archiveControllerRef = useRef<AbortController | null>(null)
   const mutationControllerRef = useRef<AbortController | null>(null)
   const editorControllerRef = useRef<AbortController | null>(null)
+  const skillOptionsControllerRef = useRef<AbortController | null>(null)
+  const skillOptionsPromiseRef = useRef<Promise<void> | null>(null)
+  const skillOptionsLoadedRef = useRef(false)
   const optimizationControllerRef = useRef<AbortController | null>(null)
   const ecosystemTrendControllerRef = useRef<AbortController | null>(null)
   const generationControllerRef = useRef<AbortController | null>(null)
@@ -804,17 +833,38 @@ export function JobsPage({
     return () => controller.abort()
   }, [])
 
-  useEffect(() => {
+  function ensureSkillOptionsLoaded(): Promise<void> {
+    if (skillOptionsLoadedRef.current || skillOptionsPromiseRef.current) {
+      return skillOptionsPromiseRef.current ?? Promise.resolve()
+    }
+
     const controller = new AbortController()
-    void loadAllPublishedSkills(controller.signal)
+    skillOptionsControllerRef.current = controller
+    setIsLoadingSkillOptions(true)
+    setSkillOptionsError(null)
+
+    const promise = loadAllPublishedSkills(controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setSkillOptions(items)
+        if (controller.signal.aborted) return
+        setSkillOptions(items)
+        skillOptionsLoadedRef.current = true
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setSkillOptions([])
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setSkillOptionsError(getJobErrorMessage(error))
+        setSkillOptions([])
+        skillOptionsLoadedRef.current = false
       })
-    return () => controller.abort()
-  }, [])
+      .finally(() => {
+        if (skillOptionsPromiseRef.current === promise) {
+          skillOptionsPromiseRef.current = null
+          skillOptionsControllerRef.current = null
+          if (!controller.signal.aborted) setIsLoadingSkillOptions(false)
+        }
+      })
+    skillOptionsPromiseRef.current = promise
+    return promise
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -869,6 +919,10 @@ export function JobsPage({
 
   useEffect(() => {
     return () => editorControllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    return () => skillOptionsControllerRef.current?.abort()
   }, [])
 
   useEffect(() => {
@@ -1114,6 +1168,7 @@ export function JobsPage({
     if (isOptimizing) return
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
+    void ensureSkillOptionsLoaded()
     setIsOptimizationOpen(false)
     const fallback = makeJobFormDraftFromDetail(detail)
     const controller = new AbortController()
@@ -1410,6 +1465,7 @@ export function JobsPage({
                 className="rw-button rw-button--primary"
                 onClick={() => {
                   setMutationError(null)
+                  void ensureSkillOptionsLoaded()
                   setIsCreating(true)
                 }}
               >
@@ -1511,7 +1567,7 @@ export function JobsPage({
           <ResourceEmpty
             title={text('暂无符合条件的岗位', 'No matching jobs')}
             description={canEdit ? text('调整筛选条件，或创建首个岗位。', 'Adjust the filters or create the first job.') : text('调整筛选条件后重试。', 'Adjust the filters and try again.')}
-            action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />{text('新建岗位', 'New job')}</button> : undefined}
+            action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => { void ensureSkillOptionsLoaded(); setIsCreating(true) }}><Plus size={16} aria-hidden="true" />{text('新建岗位', 'New job')}</button> : undefined}
           />
         ) : (
           <div className="rw-card-grid rw-job-grid">
@@ -1687,6 +1743,8 @@ export function JobsPage({
       {isCreating && (
         <JobDialog className="jobs-page__dialog--form" labelledBy="create-job-heading" onClose={closeCreateDialog}>
           <header><div><small>{text('新岗位', 'New job')}</small><h3 id="create-job-heading">{text('新建岗位', 'Create job')}</h3></div><button type="button" disabled={isCreatingBusy} onClick={closeCreateDialog} aria-label={text('关闭', 'Close')}>×</button></header>
+          {isLoadingSkillOptions && <ResourceFeedback tone="loading">{text('正在读取已发布技能……', 'Loading published skills…')}</ResourceFeedback>}
+          {skillOptionsError && <ResourceFeedback tone="error">{text(`技能字典读取失败：${skillOptionsError}`, `Could not load the skill catalog: ${skillOptionsError}`)}</ResourceFeedback>}
           <JobInformationForm
             initialValue={makeEmptyJobFormDraft(publishedFields)}
             fields={publishedFields}
@@ -1734,6 +1792,8 @@ export function JobsPage({
                         {jobEditorError}
                       </ResourceFeedback>
                     )}
+                    {isLoadingSkillOptions && <ResourceFeedback tone="loading">{text('正在读取已发布技能……', 'Loading published skills…')}</ResourceFeedback>}
+                    {skillOptionsError && <ResourceFeedback tone="error">{text(`技能字典读取失败：${skillOptionsError}`, `Could not load the skill catalog: ${skillOptionsError}`)}</ResourceFeedback>}
                     <JobInformationForm
                       key={`${jobEditorState.jobId}-${jobEditorState.revisionNo}`}
                       initialValue={jobEditorState.draft}
