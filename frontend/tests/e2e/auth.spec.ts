@@ -29,9 +29,17 @@ test('密码登录后可以查看工作区与第三方账号绑定状态', async
   await loginWithPassword(page, 'owner@example.com', 'preview-owner-password')
 
   await expect(page).toHaveURL(/\/app(?:[/?#]|$)/)
+  // 账号菜单只保留「设置」入口；第三方绑定在设置页的「账号与登录方式」面板里。
   await page.getByRole('button', { name: /账号菜单：预览管理员/ }).click()
-  await page.getByRole('button', { name: /个人偏好/ }).click()
+  await page
+    .getByRole('dialog', { name: '预览管理员' })
+    .getByRole('button', { name: /^设置/ })
+    .click()
   await expect(page).toHaveURL('/app/settings/account')
+  await page
+    .getByRole('navigation', { name: '设置分区' })
+    .getByRole('link', { name: '账号安全' })
+    .click()
   await page.getByRole('button', { name: /账号与登录方式/ }).click()
 
   const dialog = page.getByRole('dialog', { name: '账号与登录方式' })
@@ -63,30 +71,39 @@ test('密码登录后可以查看工作区与第三方账号绑定状态', async
     name: '账号与登录方式',
   })
   await expect(verificationDialog).toContainText(
-    '服务端尚未确认钉钉账号已绑定，请刷新后重试。',
+    '钉钉账号尚未绑定，请刷新后重试。',
   )
   await expect(
     verificationDialog.getByText('钉钉账号已绑定。', { exact: true }),
   ).toHaveCount(0)
 })
 
-test('零工作区账号可以创建首个组织并直接进入工作台', async ({ page }) => {
+test('零工作区账号可以创建首个组织和工作区并直接进入工作台', async ({ page }) => {
   await loginWithPassword(
     page,
     'unassigned@example.com',
     'preview-unassigned-password',
   )
 
+  // 组织与工作区已拆分：先建 Organization（不自动建工作区），再建首个工作区并进入。
   await expect(
-    page.getByRole('heading', { name: '账号已登录，暂未加入工作区' }),
+    page.getByRole('heading', { name: '当前没有可访问的工作区' }),
   ).toBeVisible()
+  await page.getByRole('button', { name: '新建 Organization' }).click()
   await page.getByLabel(/^组织名称/).fill('浏览器验收组织')
-  await page.getByLabel(/^首个工作区名称/).fill('闭环验证工作区')
-  await page.getByRole('button', { name: '创建组织与工作区' }).click()
+  await page.getByRole('button', { name: '创建组织' }).click()
+  await expect(page.getByText('组织「浏览器验收组织」已创建')).toBeVisible()
+  await page.getByRole('button', { name: '创建首个工作区' }).click()
+  await page.getByLabel('工作区名称').fill('闭环验证工作区')
+  await page.getByRole('button', { name: '创建工作区' }).click()
+  await page.getByRole('button', { name: '进入新工作区' }).click()
 
   await expect(page).toHaveURL(/\/app(?:[/?#]|$)/)
   await expect(
-    page.getByRole('button', { name: /当前工作区：闭环验证工作区/ }),
+    page
+      .getByRole('button', { name: /当前工作区：闭环验证工作区/ })
+      .filter({ visible: true })
+      .first(),
   ).toBeVisible()
 })
 
@@ -136,11 +153,18 @@ test('已登录账号仍可验证现有密码并接受新工作区邀请', async
   await page.getByRole('button', { name: '接受邀请并进入工作台' }).click()
 
   await expect(page).toHaveURL(/\/app(?:[/?#]|$)/)
-  await page.getByRole('button', { name: /账号菜单：预览管理员/ }).click()
-  await page.getByRole('button', { name: '当前工作区 岗位研究' }).click()
-  await expect(
-    page.getByRole('button', { name: /邀请验证区，邀请验收组织，角色：分析员/ }),
-  ).toBeVisible()
+  // 工作区列表已移入组织/工作区切换器：新接受的邀请要出现在对应组织分组下，并带角色。
+  await page
+    .getByRole('button', { name: /切换组织或工作区，当前工作区：/ })
+    .filter({ visible: true })
+    .first()
+    .click()
+  const switcher = page.getByRole('dialog', { name: '切换组织或工作区' })
+  await expect(switcher).toBeVisible()
+  await expect(switcher).toContainText('邀请验收组织')
+  const invitedWorkspace = switcher.getByRole('button', { name: /邀请验证区/ })
+  await expect(invitedWorkspace).toBeVisible()
+  await expect(invitedWorkspace).toContainText('分析员')
 })
 
 test('窄屏登录保留完整表单并隐藏非关键媒体占位', async ({ page }) => {

@@ -3,6 +3,11 @@ import { defineConfig, devices } from '@playwright/test'
 const frontendPort = 5196
 const apiPort = 4016
 
+// 本地没有 Playwright 下载的浏览器时，可以用系统 Chrome 跑同一套 spec：
+//   ARTIFEX_E2E_BROWSER_CHANNEL=chrome npm run test:e2e
+// CI 不设该变量，仍用 `npx playwright install chromium` 装的 chromium。
+const browserChannel = process.env.ARTIFEX_E2E_BROWSER_CHANNEL
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
@@ -16,7 +21,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(browserChannel ? { channel: browserChannel } : {}),
+      },
     },
   ],
   webServer: {

@@ -82,7 +82,8 @@ describe('OccupationFieldsPage', () => {
     })
     vi.mocked(getOccupationFields).mockResolvedValue(fieldPage())
     vi.mocked(archiveOccupationField).mockResolvedValue({
-      code: 'artificial_intelligence',
+      resource_type: 'occupation_field',
+      resource_id: 'artificial_intelligence',
       status: 'archived',
     })
   })
