@@ -232,7 +232,7 @@
 }
 
 .insight-board__grid--roles {
-  grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.35fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .insight-board__panel {
@@ -1049,12 +1049,14 @@
 
 /* Field growth, tables, and jobs */
 
-.insight-board__field-growth {
+.insight-board__field-growth,
+.insight-board__tech-trend {
   min-inline-size: 0;
   margin: 0;
 }
 
-.insight-board__field-growth > .insight-board__legend {
+.insight-board__field-growth > .insight-board__legend,
+.insight-board__tech-trend > .insight-board__legend {
   margin-block: 0 var(--space-2);
 }
 
@@ -1066,7 +1068,20 @@
   background: var(--n-400);
 }
 
-.insight-board__field-growth > ol {
+.insight-board__legend .is-week {
+  background: var(--state-success);
+}
+
+.insight-board__legend .is-month {
+  background: var(--n-400);
+}
+
+.insight-board__legend .is-quarter {
+  background: var(--n-300);
+}
+
+.insight-board__field-growth > ol,
+.insight-board__tech-trend > ol {
   display: grid;
   gap: 2px;
   margin: 0;
@@ -1074,7 +1089,8 @@
   list-style: none;
 }
 
-.insight-board__field-growth button {
+.insight-board__field-growth button,
+.insight-board__tech-trend button {
   inline-size: 100%;
   display: grid;
   grid-template-columns: minmax(90px, 130px) minmax(100px, 1fr) 56px;
@@ -1096,24 +1112,28 @@
 }
 
 .insight-board__field-growth button:hover,
-.insight-board__field-growth button[aria-pressed='true'] {
+.insight-board__field-growth button[aria-pressed='true'],
+.insight-board__tech-trend button:hover,
+.insight-board__tech-trend button[aria-pressed='true'] {
   background: var(--n-50);
-  border-color: var(--n-200);
 }
 
-.insight-board__field-growth button:focus-visible {
+.insight-board__field-growth button:focus-visible,
+.insight-board__tech-trend button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.insight-board__field-growth button > span:first-child {
+.insight-board__field-growth button > span:first-child,
+.insight-board__tech-trend button > span:first-child {
   overflow: hidden;
   color: var(--n-800);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.insight-board__field-growth button > strong {
+.insight-board__field-growth button > strong,
+.insight-board__tech-trend button > strong {
   color: var(--n-900);
   font-variant-numeric: tabular-nums;
   text-align: end;
@@ -1141,6 +1161,29 @@
 
 .insight-board__field-growth.is-distribution .insight-board__field-bars i {
   block-size: 5px;
+}
+
+/*
+ * 岗位洞察里的两张图去掉描边框：选中态只用底色反馈，详情条与行对齐留白，
+ * 不再套边框。可用度与采集趋势的详情条保持原样。
+ */
+.insight-board__field-growth .insight-board__chart-detail,
+.insight-board__tech-trend .insight-board__chart-detail {
+  padding-inline: var(--space-2);
+  background: transparent;
+  border-color: transparent;
+}
+
+.insight-board__field-bars i.is-week {
+  background: var(--state-success);
+}
+
+.insight-board__field-bars i.is-month {
+  background: var(--n-400);
+}
+
+.insight-board__field-bars i.is-quarter {
+  background: var(--n-300);
 }
 
 .insight-board__scroller {

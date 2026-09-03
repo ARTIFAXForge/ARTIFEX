@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { ApiRequestError } from '../../api/client.ts'
+import type { EcosystemTrendSnapshot } from '../jobs/api.ts'
 import type {
   PanoramaJobListData,
   PanoramaOverviewData,
@@ -25,6 +27,7 @@ vi.mock('./api.ts', () => ({
   getDashboardEvaluationSummary: vi.fn(),
   getDashboardRoleGrowth: vi.fn(),
   getDashboardCleaningValidation: vi.fn(),
+  getLatestGenerationTrends: vi.fn(),
 }))
 
 import * as api from './api.ts'
@@ -346,6 +349,106 @@ function cleaningFixture(): DashboardCleaningValidationData {
   }
 }
 
+/**
+ * 一条技术热点。字段形状被 `/ecosystem-trends/latest` 的响应钉住，必填键
+ * 不能省，否则面板读到 undefined 会静默退化，测试测不出来。
+ */
+function trendTopic(
+  overrides: Partial<EcosystemTrendSnapshot['topics'][number]> &
+    Pick<EcosystemTrendSnapshot['topics'][number], 'topic_id' | 'topic_name'>,
+): EcosystemTrendSnapshot['topics'][number] {
+  return {
+    capability_id: 'cap_internal',
+    capability_name: '通用工程能力',
+    lifecycle_state: 'rising',
+    weekly_score: 0.5,
+    monthly_score: 0.4,
+    quarterly_score: 0.3,
+    momentum: 0.2,
+    confidence: 0.8,
+    independent_event_count: 4,
+    source_count: 3,
+    source_role_count: 2,
+    practice_source_count: 2,
+    entity_count: 5,
+    evidence_ids: [],
+    event_ids: [],
+    source_types: [],
+    source_roles: [],
+    entities: [],
+    first_seen_at: '2026-08-01T00:00:00Z',
+    last_seen_at: '2026-08-25T00:00:00Z',
+    reason_codes: [],
+    robust_cross_source: true,
+    canonical_name: '',
+    description: '',
+    topic_type: 'technology',
+    parent_topic_id: null,
+    aliases: [],
+    ecosystems: [],
+    categories: [],
+    concepts: [],
+    use_cases: [],
+    discovery_method: 'seed',
+    created_by: 'seed',
+    score_breakdown: null,
+    job_relevance: null,
+    ...overrides,
+  }
+}
+
+function trendsFixture(
+  overrides: Partial<EcosystemTrendSnapshot> = {},
+): EcosystemTrendSnapshot {
+  return {
+    scan_run_id: 'scan_internal',
+    status: 'succeeded',
+    previous_scan_run_id: null,
+    taxonomy_version: 'taxonomy_internal',
+    source_policy_version: 'policy_internal',
+    requested_sources: [],
+    source_results: [],
+    evidence_count: 120,
+    matched_evidence_count: 96,
+    novel_evidence_count: 6,
+    ambiguous_evidence_count: 4,
+    noise_evidence_count: 14,
+    discovered_topic_count: 1,
+    topic_count: 2,
+    fetch_request_count: 10,
+    web_request_count: 8,
+    cache_hit_count: 2,
+    llm_request_count: 5,
+    llm_tokens: 12000,
+    topic_modeling_error: null,
+    duration_ms: 45000,
+    stage_timings_ms: {},
+    started_at: '2026-08-25T04:00:00Z',
+    finished_at: '2026-08-25T04:45:00Z',
+    topics: [
+      trendTopic({
+        topic_id: 'topic_internal_1',
+        topic_name: 'Agentic Workflows',
+        lifecycle_state: 'rising',
+        weekly_score: 0.86,
+        monthly_score: 0.71,
+        quarterly_score: 0.52,
+        source_count: 5,
+      }),
+      trendTopic({
+        topic_id: 'topic_internal_2',
+        topic_name: 'Vector Databases',
+        lifecycle_state: 'stable',
+        weekly_score: 0.61,
+        monthly_score: 0.64,
+        quarterly_score: 0.58,
+        source_count: 3,
+      }),
+    ],
+    ...overrides,
+  }
+}
+
 function renderPage(
   props: Partial<Parameters<typeof DashboardPanoramaPage>[0]> = {},
 ) {
@@ -373,6 +476,7 @@ beforeEach(() => {
   mocked.getDashboardQualitySummary.mockResolvedValue(qualityFixture())
   mocked.getDashboardRoleGrowth.mockResolvedValue(growthFixture())
   mocked.getDashboardCleaningValidation.mockResolvedValue(cleaningFixture())
+  mocked.getLatestGenerationTrends.mockResolvedValue(trendsFixture())
 })
 
 describe('Dashboard 信息架构', () => {
@@ -826,5 +930,86 @@ describe('筛选、刷新与入口', () => {
 
     expect(onNavigate).toHaveBeenNthCalledWith(1, 'agent')
     expect(onNavigate).toHaveBeenNthCalledWith(2, 'jobs')
+  })
+})
+
+describe('技术热点趋势', () => {
+  test('按本周热度排序展示热点，并支持交互查看三窗趋势', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '技术热点趋势' })
+    expect(within(panel).getByText(/快照/)).toBeInTheDocument()
+    expect(within(panel).getByText('本周')).toBeInTheDocument()
+    expect(within(panel).getByText('近30天')).toBeInTheDocument()
+    expect(within(panel).getByText('近90天')).toBeInTheDocument()
+
+    const rows = within(panel).getAllByRole('button')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].textContent).toContain('Agentic Workflows')
+    expect(rows[1].textContent).toContain('Vector Databases')
+
+    const detail = panel.querySelector('output')
+    expect(detail).not.toBeNull()
+    expect(within(detail as HTMLOutputElement).getByText('阶段 上升'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('本周 86%'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('近30天 71%'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('近90天 52%'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('来源 5'))
+      .toBeInTheDocument()
+
+    await user.click(within(panel).getByRole('button', { name: /Vector Databases/ }))
+    expect(rows[0]).toHaveAttribute('aria-pressed', 'false')
+    expect(within(detail as HTMLOutputElement).getByText('阶段 稳定'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('本周 61%'))
+      .toBeInTheDocument()
+  })
+
+  test('三个窗口都为零的热点不进入榜单', async () => {
+    mocked.getLatestGenerationTrends.mockResolvedValue(
+      trendsFixture({
+        topics: [
+          trendTopic({
+            topic_id: 'topic_internal_1',
+            topic_name: 'Agentic Workflows',
+            weekly_score: 0.4,
+            monthly_score: 0.3,
+            quarterly_score: 0.2,
+          }),
+          trendTopic({
+            topic_id: 'topic_internal_3',
+            topic_name: 'Legacy SOAP',
+            lifecycle_state: 'obsolete',
+            weekly_score: 0,
+            monthly_score: 0,
+            quarterly_score: 0,
+          }),
+        ],
+      }),
+    )
+
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '技术热点趋势' })
+    await within(panel).findByRole('button', { name: /Agentic Workflows/ })
+    expect(within(panel).queryByRole('button', { name: /Legacy SOAP/ })).toBeNull()
+    expect(within(panel).getAllByRole('button')).toHaveLength(1)
+  })
+
+  test('尚无生态趋势快照时展示空态而不是报错', async () => {
+    mocked.getLatestGenerationTrends.mockRejectedValue(
+      new ApiRequestError(404, 'ECOSYSTEM_TREND_SNAPSHOT_NOT_FOUND', '尚无可用的开发者生态趋势快照'),
+    )
+
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '技术热点趋势' })
+    expect(await within(panel).findByText(/尚未生成技术热点快照/)).toBeInTheDocument()
+    expect(within(panel).queryByText(/数据暂时不可用/)).toBeNull()
   })
 })

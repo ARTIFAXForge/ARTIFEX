@@ -27,8 +27,10 @@ import {
   getDashboardDynamics,
   getDashboardQualitySummary,
   getDashboardRoleGrowth,
+  getLatestGenerationTrends,
   getPanoramaJobs,
   getPanoramaOverview,
+  type EcosystemTrendTopic,
   type PanoramaScopeFilters,
   type TimeWindow,
 } from './api.ts'
@@ -62,6 +64,7 @@ const GROWTH_PAGE_SIZE = 100
 const JOB_SAMPLE_SIZE = 6
 const TOP_SKILL_COUNT = 7
 const FIELD_CHART_COUNT = 4
+const TECH_TREND_COUNT = 5
 
 function currentWindowAnchor(): number {
   return Math.ceil(Date.now() / WINDOW_ANCHOR_MS) * WINDOW_ANCHOR_MS
@@ -87,6 +90,21 @@ const QUALITY_DIMENSION_LABELS: Record<string, string> = {
 }
 const QUALITY_DIMENSION_LABELS_EN: Record<string, string> = {
   data_record: 'Data records', content_quality: 'Content quality', extraction_evidence: 'Extraction evidence', temporal: 'Freshness', content_independence: 'Content independence',
+}
+
+/*
+ * 生命周期词汇与 JobsPage 的 ecosystemLifecycleLabels 保持一致，两个页面
+ * 指同一个快照时用词不能互相矛盾。
+ */
+const TECH_LIFECYCLE_LABELS: Record<EcosystemTrendTopic['lifecycle_state'], string> = {
+  discovered: '已发现',
+  emerging: '萌芽',
+  rising: '上升',
+  established: '成熟',
+  stable: '稳定',
+  declining: '回落',
+  dormant: '休眠',
+  obsolete: '退出',
 }
 
 const RUN_STATUS_ORDER = [
@@ -1304,6 +1322,94 @@ function FieldGrowthChart({
   )
 }
 
+function techLifecycleLabel(topic: EcosystemTrendTopic, english: boolean): string {
+  return english
+    ? topic.lifecycle_state.charAt(0).toUpperCase() + topic.lifecycle_state.slice(1)
+    : TECH_LIFECYCLE_LABELS[topic.lifecycle_state]
+}
+
+function TechTrendChart({ topics }: { topics: EcosystemTrendTopic[] }) {
+  const { english, locale, text } = useUiLanguage()
+  const [activeIndex, setActiveIndex] = useState(0)
+  const selectedIndex = Math.min(activeIndex, Math.max(0, topics.length - 1))
+  const selected = topics[selectedIndex]
+  const peak = Math.max(
+    1e-9,
+    ...topics.flatMap((topic) => [
+      topic.weekly_score,
+      topic.monthly_score,
+      topic.quarterly_score,
+    ]),
+  )
+
+  if (topics.length === 0 || !selected) {
+    return (
+      <p className="insight-board__empty">
+        {text('当前快照没有可展示的技术热点。', 'No tech hotspots in the current snapshot.')}
+      </p>
+    )
+  }
+
+  return (
+    <figure
+      className="insight-board__tech-trend"
+      aria-label={text('技术热点趋势对比', 'Tech hotspot trend comparison')}
+    >
+      <ul className="insight-board__legend">
+        <li><span className="is-week" aria-hidden="true" />{text('本周', 'This week')}</li>
+        <li><span className="is-month" aria-hidden="true" />{text('近30天', '30 days')}</li>
+        <li><span className="is-quarter" aria-hidden="true" />{text('近90天', '90 days')}</li>
+      </ul>
+      <ol>
+        {topics.map((topic, index) => (
+          <li key={topic.topic_id}>
+            <button
+              type="button"
+              aria-pressed={index === selectedIndex}
+              onMouseEnter={() => setActiveIndex(index)}
+              onFocus={() => setActiveIndex(index)}
+              onClick={() => setActiveIndex(index)}
+            >
+              <span>{topic.topic_name}</span>
+              <span className="insight-board__field-bars" aria-hidden="true">
+                <i
+                  className="is-week"
+                  style={{ inlineSize: (topic.weekly_score / peak) * 100 + '%' }}
+                />
+                <i
+                  className="is-month"
+                  style={{ inlineSize: (topic.monthly_score / peak) * 100 + '%' }}
+                />
+                <i
+                  className="is-quarter"
+                  style={{ inlineSize: (topic.quarterly_score / peak) * 100 + '%' }}
+                />
+              </span>
+              <strong>{formatPercent(topic.weekly_score, 0)}</strong>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <output className="insight-board__chart-detail" aria-live="polite">
+        <strong>{selected.topic_name}</strong>
+        <span>{text('阶段', 'Stage')} {techLifecycleLabel(selected, english)}</span>
+        <span>
+          {text('本周', 'This week')} {formatPercent(selected.weekly_score, 0)}
+        </span>
+        <span>
+          {text('近30天', '30 days')} {formatPercent(selected.monthly_score, 0)}
+        </span>
+        <span>
+          {text('近90天', '90 days')} {formatPercent(selected.quarterly_score, 0)}
+        </span>
+        <span>
+          {text('来源', 'Sources')} {formatInteger(selected.source_count, locale)}
+        </span>
+      </output>
+    </figure>
+  )
+}
+
 export function DashboardPanoramaPage({
   role,
   canRunAgent,
@@ -1409,6 +1515,15 @@ export function DashboardPanoramaPage({
       getPanoramaJobs({ ...scope, page: 1, pageSize: JOB_SAMPLE_SIZE, signal }),
     [scope],
   )
+  const loadTrends = useCallback(async (signal: AbortSignal) => {
+    try {
+      return await getLatestGenerationTrends(signal)
+    } catch (error) {
+      // 还没跑过生态趋势扫描时接口会 404，这是正常空态而不是面板故障。
+      if (error instanceof ApiRequestError && error.status === 404) return null
+      throw error
+    }
+  }, [])
 
   const facets = usePanel(loadFacets, refreshToken)
   const overview = usePanel(loadOverview, refreshToken)
@@ -1418,6 +1533,7 @@ export function DashboardPanoramaPage({
   const growth = usePanel(loadGrowth, refreshToken)
   const cleaning = usePanel(loadCleaning, refreshToken)
   const jobs = usePanel(loadJobs, refreshToken)
+  const trends = usePanel(loadTrends, refreshToken)
 
   const serverAsOf =
     availability.data?.as_of ?? dynamics.data?.as_of ?? quality.data?.as_of ?? null
@@ -1534,6 +1650,23 @@ export function DashboardPanoramaPage({
   const fieldPanelStatus = showFieldDistribution
     ? overview.status
     : growth.status
+
+  const techTrends = useMemo<EcosystemTrendTopic[]>(
+    () =>
+      (trends.data?.topics ?? [])
+        .filter((topic) =>
+          topic.weekly_score > 0 ||
+          topic.monthly_score > 0 ||
+          topic.quarterly_score > 0)
+        // 热点按最新窗口的分数排：本周的信号比累计热度更能代表“现在热”。
+        .toSorted(
+          (left, right) =>
+            right.weekly_score - left.weekly_score ||
+            right.monthly_score - left.monthly_score,
+        )
+        .slice(0, TECH_TREND_COUNT),
+    [trends.data],
+  )
 
   function reloadFieldPanel() {
     growth.reload()
@@ -2130,6 +2263,28 @@ export function DashboardPanoramaPage({
             ) : growth.data && fieldGrowth.length > 0 ? (
               <FieldGrowthChart fields={fieldGrowth} />
             ) : null}
+          </Panel>
+
+          <Panel
+            title={text('技术热点趋势', 'Tech hotspot trends')}
+            headingId={idPrefix + '-tech-trends'}
+            status={trends.status}
+            onRetry={trends.reload}
+            meta={
+              trends.data && (
+                <span>
+                  {text('快照', 'Snapshot')} {formatDateTime(trends.data.finished_at, locale)}
+                </span>
+              )
+            }
+          >
+            {trends.data ? (
+              <TechTrendChart topics={techTrends} />
+            ) : (
+              <p className="insight-board__empty">
+                {text('尚未生成技术热点快照，运行生态趋势扫描后展示。', 'No tech hotspot snapshot yet. Run an ecosystem trend scan to populate this panel.')}
+              </p>
+            )}
           </Panel>
         </div>
 

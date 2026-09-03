@@ -8,6 +8,11 @@
 
 import { apiRequest } from '../../api/client.ts'
 import {
+  getLatestGenerationTrends,
+  type EcosystemTrendSnapshot,
+  type EcosystemTrendTopic,
+} from '../jobs/api.ts'
+import {
   getPanoramaJobs,
   getPanoramaOverview,
   type PanoramaJobItem,
@@ -25,10 +30,13 @@ import type {
 } from './types.ts'
 
 export {
+  getLatestGenerationTrends,
   getPanoramaJobs,
   getPanoramaOverview,
 }
 export type {
+  EcosystemTrendSnapshot,
+  EcosystemTrendTopic,
   PanoramaJobItem,
   PanoramaJobListData,
   PanoramaOverviewData,
