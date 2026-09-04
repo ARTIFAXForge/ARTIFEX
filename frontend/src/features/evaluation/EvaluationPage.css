@@ -48,6 +48,35 @@
   background: var(--rw-surface);
 }
 
+/*
+ * 三张卡的内容天然不等长：有的跑过有的没跑过，说明有一行也有两行，
+ * 窄一点时 resume_semantic_accuracy 这样的长指标名还会把门槛折成两行。
+ * 各自纵向堆叠时每一段的起点就错开，横看过去门槛、样本数、按钮全是参差的。
+ * 用 subgrid 让三张卡共用一套行轨，每段取三张里最高的一张，逐段对齐。
+ * 不支持 subgrid 的浏览器落回上面的 flex 纵向排列；窄屏单列时无所谓对齐。
+ */
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 961px) {
+    .evaluation-phases__grid {
+      /* 标题 / 最近一次 / 说明 / 门槛 / LLM 场景 / 选择 / 按钮，事实表自己占两行。 */
+      grid-template-rows: repeat(7, auto);
+      row-gap: 12px;
+    }
+
+    .evaluation-phase-card {
+      display: grid;
+      grid-row: span 7;
+      grid-template-rows: subgrid;
+    }
+
+    /* 两行事实各自入轨，才能保证 LLM 场景那行也横向齐平；行距用自己的 6px。 */
+    .evaluation-phase-card__facts {
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+    }
+  }
+}
+
 .evaluation-phase-card__head {
   display: flex;
   align-items: baseline;
@@ -122,6 +151,8 @@
 
 .evaluation-phase-card__facts {
   display: grid;
+  /* 行轨拉齐后这一段可能比自身内容高，两行事实要顶着上边而不是被撑开。 */
+  align-content: start;
   gap: 6px;
   margin: 0;
   font-size: var(--text-xs);
@@ -144,6 +175,7 @@
 
 .evaluation-phase-card__controls {
   display: grid;
+  align-content: start;
   gap: 10px;
 }
 
