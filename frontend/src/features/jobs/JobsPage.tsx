@@ -826,7 +826,7 @@ export function JobsPage({
   const [keyword, setKeyword] = useState('')
   const [fieldFilter, setFieldFilter] = useState('')
   const [levelFilter, setLevelFilter] = useState<JobLevel | ''>('')
-  const [statusFilter, setStatusFilter] = useState<ReviewStatus | ''>('')
+  const [statusFilter, setStatusFilter] = useState<ReviewStatus | ''>('published')
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
   const [listState, setListState] = useState<ListState>({ status: 'loading' })
