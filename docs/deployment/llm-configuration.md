@@ -127,6 +127,12 @@ MiMo v2.5 使用 OpenAI Chat Completions 兼容端点，但推理开关的原生
 - `ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE`
 - `ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE`
 
+另有两个可选键给评测页的真实验收管线单独路由：`ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE`
+（JD 解析）与 `ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE`（简历解析与人岗匹配共用）。留空时
+分别沿用 `JOB_EXTRACTION` / `RESUME_EXTRACTION` 的路由；要让评测用另一家模型（例如小米
+MiMo v2.5）就在 `llm.json` 里加 provider 与 profile 后填到这里。界面上每次运行只能在该
+profile 同一 provider 的已启用模型里再选，换不了凭据和端点。
+
 `ARTIFEX_*_LLM_BASE_URL`、`ARTIFEX_*_LLM_API_KEY` 和
 `ARTIFEX_*_LLM_MODEL` 已彻底删除，不再有旧值或默认 profile 回退。
 

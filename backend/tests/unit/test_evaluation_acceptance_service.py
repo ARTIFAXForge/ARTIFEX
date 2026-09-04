@@ -66,14 +66,14 @@ def _settings(
     settings = MagicMock(spec=Settings)
     settings.evaluation_acceptance_dataset_dir = dataset_dir
     settings.evaluation_acceptance_runs_path = runs_path
-    settings.evaluation_acceptance_jd_profile_scenario = "job_extraction"
-    settings.evaluation_acceptance_resume_profile_scenario = "resume_extraction"
+    settings.evaluation_acceptance_jd_profile_scenario = "acceptance_jd"
+    settings.evaluation_acceptance_resume_profile_scenario = "acceptance_resume"
     profiles = {
-        "job_extraction": (
+        "acceptance_jd": (
             _profile("jd/default", name="JD Default"),
             _profile("jd/fast", name="JD Fast"),
         ),
-        "resume_extraction": (
+        "acceptance_resume": (
             _profile("resume/default", name="Resume Default"),
             _profile("resume/large", name="Resume Large"),
         ),
@@ -115,7 +115,7 @@ def test_capabilities_expose_every_phase_with_models_and_limitations() -> None:
     assert phases["matching"].total_cases == 100
     assert phases["jd"].threshold == 0.9
     assert phases["jd"].metric_name == "jd_semantic_accuracy"
-    assert phases["jd"].profile_scenario == "job_extraction"
+    assert phases["jd"].profile_scenario == "acceptance_jd"
     assert phases["jd"].default_model == "jd/default"
     assert [option.id for option in phases["jd"].available_models] == [
         "jd/default",
@@ -124,7 +124,7 @@ def test_capabilities_expose_every_phase_with_models_and_limitations() -> None:
     assert phases["jd"].available_models[0].label == "JD Default"
     assert phases["jd"].active_run_id == "eval_acc_running"
     # Matching derives from the resume extractor, so it offers the resume models.
-    assert phases["matching"].profile_scenario == "resume_extraction"
+    assert phases["matching"].profile_scenario == "acceptance_resume"
     assert [option.id for option in phases["matching"].available_models] == [
         "resume/default",
         "resume/large",
@@ -171,7 +171,7 @@ def test_create_run_records_sampling_model_and_thresholds(tmp_path: Path) -> Non
     assert run.progress == {
         "jd": {"finished": 0, "total": 10, "succeeded": 0, "failed": 0}
     }
-    assert run.profile_scenario == "job_extraction"
+    assert run.profile_scenario == "acceptance_jd"
     assert (run.requested_model, run.effective_model) == ("jd/fast", "jd/fast")
     assert run.dataset_id == "xh-202621-acceptance-v1"
     assert run.dataset_version == "1.0.2"
@@ -200,7 +200,7 @@ def test_full_matching_run_counts_the_resume_extraction_it_depends_on() -> None:
     assert run.total_cases == 200
     assert list(run.progress) == ["resume", "matching"]
     assert run.progress["resume"]["total"] == 100
-    assert run.profile_scenario == "resume_extraction"
+    assert run.profile_scenario == "acceptance_resume"
     assert run.effective_model == "resume/default"
     assert run.requested_model is None
 

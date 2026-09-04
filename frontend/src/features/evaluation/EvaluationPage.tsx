@@ -4,6 +4,7 @@ import { ApiRequestError } from '../../api/client.ts'
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { usePanel } from '../../components/data-display/index.ts'
 import {
+  ResourceDrawer,
   ResourceEmpty,
   ResourceFeedback,
   ResourcePageHeader,
@@ -35,7 +36,7 @@ const diagnosticsPreviewCount = 50
 const pollIntervalMs = 3000
 
 export type EvaluationPageProps = {
-  /** 路由里的 run id：结果页深链，刷新后还找得回刚打开的那次运行。 */
+  /** 路由里的 run id：结果抽屉的深链，刷新后还找得回刚打开的那次运行。 */
   runId?: string | undefined
   /** 镜像后端 POST /evaluation/acceptance/runs 的 analysis.run 守卫。 */
   canRun?: boolean
@@ -104,6 +105,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
   const [runsToken, setRunsToken] = useState(0)
   const [runsData, setRunsData] = useState<AcceptanceRunPage | null>(null)
   const [runsError, setRunsError] = useState<string | null>(null)
+  /* 第一页（最新）的运行，卡片上的「最近一次 / 进行中」从这里取；翻页不影响卡片。 */
+  const [latestRuns, setLatestRuns] = useState<AcceptanceRun[] | null>(null)
   const [choices, setChoices] = useState<Partial<Record<AcceptancePhase, PhaseChoice>>>({})
   const [startingPhase, setStartingPhase] = useState<AcceptancePhase | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
@@ -129,6 +132,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
         })
         if (cancelled) return
         setRunsData(page)
+        if (runsPage === 1) setLatestRuns(page.items)
         setRunsError(null)
         if (page.items.some((item) => isAcceptanceRunActive(item.status))) {
           timer = window.setTimeout(() => void load(), pollIntervalMs)
@@ -148,7 +152,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
     }
   }, [english, runsPage, runsToken])
 
-  /* 结果页：非终态就继续回读进度，终态后停止。 */
+  /* 结果抽屉：非终态就继续回读进度，终态后停止。 */
   useEffect(() => {
     if (!runId) return
 
@@ -201,13 +205,15 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
     }
   }
 
+  function openRun(id: string | null) {
+    setFailuresPage(1)
+    onOpenRun(id)
+  }
+
   const capabilityData = capabilities.data
-  const activeRuns = (runsData?.items ?? []).filter((item) => isAcceptanceRunActive(item.status))
-  const activeRunIdFor = (capability: AcceptancePhaseCapability): string | null => {
-    const fromList = activeRuns.find((item) => item.phase === capability.phase)
-    if (fromList) return fromList.run_id
-    // 列表还没回来之前，用能力接口里的快照兜底，避免刚进页面时误把按钮放开。
-    return runsData === null ? capability.active_run_id : null
+  const latestByPhase = new Map<AcceptancePhase, AcceptanceRun>()
+  for (const run of latestRuns ?? []) {
+    if (!latestByPhase.has(run.phase)) latestByPhase.set(run.phase, run)
   }
   const runsStatus: 'loading' | 'ready' | 'error' = runsData === null
     ? (runsError === null ? 'loading' : 'error')
@@ -237,8 +243,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
       <p className="evaluation-page__lead">
         {text(
-          '三个按钮各自真调生产抽取器跑冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以抽样，也可以单独选这次用哪个模型。',
-          'Each button runs the production extractors over the frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Every run can be sampled and can pick its own model.',
+          '三个按钮各自真调生产抽取器跑冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以抽样，也可以单独选这次用哪个模型。发起后进度就显示在卡片上，结果在右侧抽屉里看。',
+          'Each button runs the production extractors over the frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Every run can be sampled and can pick its own model. Progress shows on the card; results open in a side drawer.',
         )}
       </p>
 
@@ -277,11 +283,15 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                   sampleLimits={capabilityData.sample_limits}
                   canRun={canRun}
                   starting={startingPhase === capability.phase}
-                  activeRunId={activeRunIdFor(capability)}
+                  latestRun={latestByPhase.get(capability.phase) ?? null}
+                  // 列表还没回来之前，用能力接口里的快照兜底，避免刚进页面时误把按钮放开。
+                  fallbackActiveRunId={latestRuns === null ? capability.active_run_id : null}
                   phaseLabel={phaseLabels[capability.phase]}
+                  statusLabels={statusLabels}
+                  english={english}
                   onChoiceChange={(next) => setChoices((current) => ({ ...current, [capability.phase]: next }))}
                   onStart={() => void startRun(capability)}
-                  onOpenRun={onOpenRun}
+                  onOpenRun={openRun}
                   text={text}
                 />
               ))}
@@ -360,8 +370,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                         <td><Verdict passed={run.passed} text={text} /></td>
                         <td className="is-muted">{formatTime(run.created_at, english)}</td>
                         <td>
-                          <button className="rw-button rw-button--quiet" type="button" onClick={() => { setFailuresPage(1); onOpenRun(run.run_id) }}>
-                            {text('查看', 'Open')}
+                          <button className="rw-button rw-button--quiet" type="button" onClick={() => openRun(run.run_id)}>
+                            {isAcceptanceRunActive(run.status) ? text('查看进度', 'View progress') : text('查看结果', 'View result')}
                           </button>
                         </td>
                       </tr>
@@ -382,8 +392,14 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
         )}
       </section>
 
-      <div aria-live="polite">
-        {runId !== undefined && (
+      {runId !== undefined && (
+        <ResourceDrawer
+          eyebrow={text('评测结果', 'Evaluation result')}
+          title={visibleDetail ? `${phaseLabels[visibleDetail.phase]} · ${visibleDetail.run_id}` : runId}
+          labelledBy="evaluation-run-drawer-title"
+          onClose={() => onOpenRun(null)}
+          className="evaluation-drawer"
+        >
           <RunResult
             runId={runId}
             detail={visibleDetail}
@@ -391,14 +407,13 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
             failuresPage={failuresPage}
             onFailuresPrevious={() => setFailuresPage((value) => Math.max(1, value - 1))}
             onFailuresNext={() => setFailuresPage((value) => value + 1)}
-            onClose={() => onOpenRun(null)}
             phaseLabels={phaseLabels}
             statusLabels={statusLabels}
             english={english}
             text={text}
           />
-        )}
-      </div>
+        </ResourceDrawer>
+      )}
     </section>
   )
 }
@@ -409,8 +424,11 @@ function PhaseCard({
   sampleLimits,
   canRun,
   starting,
-  activeRunId,
+  latestRun,
+  fallbackActiveRunId,
   phaseLabel,
+  statusLabels,
+  english,
   onChoiceChange,
   onStart,
   onOpenRun,
@@ -421,8 +439,11 @@ function PhaseCard({
   sampleLimits: number[]
   canRun: boolean
   starting: boolean
-  activeRunId: string | null
+  latestRun: AcceptanceRun | null
+  fallbackActiveRunId: string | null
   phaseLabel: string
+  statusLabels: Record<AcceptanceRun['status'], string>
+  english: boolean
   onChoiceChange: (next: PhaseChoice) => void
   onStart: () => void
   onOpenRun: (runId: string | null) => void
@@ -432,8 +453,11 @@ function PhaseCard({
   const sampleId = useId()
   const modelId = useId()
   const limits = sampleLimits.filter((value) => value > 0 && value < capability.total_cases)
-  const busy = activeRunId !== null
+  const latestActive = latestRun !== null && isAcceptanceRunActive(latestRun.status)
+  const busyRunId = latestActive ? latestRun.run_id : fallbackActiveRunId
+  const busy = busyRunId !== null
   const noModels = capability.available_models.length === 0
+  const latestValue = latestRun ? latestRun.metrics[latestRun.primary_metric] : undefined
 
   return (
     <article className="evaluation-phase-card" aria-labelledby={titleId} data-phase={capability.phase}>
@@ -441,6 +465,43 @@ function PhaseCard({
         <h3 id={titleId}>{phaseLabel}</h3>
         <span className="evaluation-phase-card__count">{text(`${capability.total_cases} 条冻结样本`, `${capability.total_cases} frozen cases`)}</span>
       </header>
+
+      {/* 本阶段的进度 / 最近一次结果就地显示，不用去列表里找；点开才进抽屉看细节。 */}
+      <div
+        className="evaluation-phase-card__latest"
+        data-state={busy ? 'active' : latestRun ? 'done' : 'none'}
+        aria-label={text(`${phaseLabel}最近一次运行`, `Latest ${phaseLabel} run`)}
+      >
+        <span className="evaluation-phase-card__latest-kicker">
+          {busy ? text('进行中', 'In progress') : text('最近一次', 'Latest run')}
+        </span>
+        {!busy && latestRun === null && (
+          <span className="is-muted">{text('还没有运行过', 'No runs yet')}</span>
+        )}
+        {busy && latestActive && latestRun && <ProgressCell run={latestRun} text={text} />}
+        {busy && !latestActive && (
+          <span className="is-muted">{text('有一次运行在排队或进行中', 'A run is queued or in progress')}</span>
+        )}
+        {!busy && latestRun && (
+          <>
+            <span className="evaluation-run__status" data-status={latestRun.status}>{statusLabels[latestRun.status]}</span>
+            {latestValue !== undefined && <strong>{formatRate(latestValue)}</strong>}
+            <Verdict passed={latestRun.passed} text={text} />
+            <SampleBadge run={latestRun} text={text} />
+            <span className="is-muted">{formatTime(latestRun.finished_at ?? latestRun.created_at, english)}</span>
+          </>
+        )}
+        {(busy || latestRun) && (
+          <button
+            className="rw-button rw-button--quiet evaluation-phase-card__open"
+            type="button"
+            onClick={() => onOpenRun(busy ? busyRunId : latestRun?.run_id ?? null)}
+          >
+            {busy ? text('查看进度', 'View progress') : text('查看结果', 'View result')}
+          </button>
+        )}
+      </div>
+
       <p className="evaluation-phase-card__desc">{capability.description}</p>
       <dl className="evaluation-phase-card__facts">
         <div>
@@ -495,17 +556,12 @@ function PhaseCard({
             {starting ? text('正在发起…', 'Starting…') : busy ? text('运行中…', 'Running…') : text('开始评测', 'Start evaluation')}
           </button>
         )}
-        {busy && (
-          <button className="rw-button rw-button--quiet" type="button" onClick={() => onOpenRun(activeRunId)}>
-            {text('查看进行中的运行', 'Open the active run')}
-          </button>
+        {choice.sampleLimit === '' && canRun && !busy && (
+          <span className="evaluation-phase-card__warning">
+            {text('全量运行是上百次真实模型调用，分钟级耗时并产生费用。', 'A full run makes hundreds of real model calls, takes minutes and costs tokens.')}
+          </span>
         )}
       </div>
-      {choice.sampleLimit === '' && canRun && (
-        <p className="evaluation-phase-card__warning">
-          {text('全量运行是上百次真实模型调用，分钟级耗时并产生费用。', 'A full run makes hundreds of real model calls, takes minutes and costs tokens.')}
-        </p>
-      )}
     </article>
   )
 }
@@ -554,7 +610,6 @@ function RunResult({
   failuresPage,
   onFailuresPrevious,
   onFailuresNext,
-  onClose,
   phaseLabels,
   statusLabels,
   english,
@@ -566,7 +621,6 @@ function RunResult({
   failuresPage: number
   onFailuresPrevious: () => void
   onFailuresNext: () => void
-  onClose: () => void
   phaseLabels: Record<AcceptancePhase, string>
   statusLabels: Record<AcceptanceRun['status'], string>
   english: boolean
@@ -590,16 +644,11 @@ function RunResult({
 
   return (
     <article className="evaluation-run" aria-label={text('评测结果', 'Evaluation result')}>
-      <header>
-        <div>
-          <span className="evaluation-run__kicker">{text('评测结果', 'Evaluation result')}</span>
-          <h2>{phaseLabels[detail.phase]} <code>{detail.run_id}</code></h2>
-        </div>
-        <div className="evaluation-run__head-side">
-          <span className="evaluation-run__status" data-status={detail.status}>{statusLabels[detail.status]}</span>
-          <button className="rw-button rw-button--quiet" type="button" onClick={onClose}>{text('关闭', 'Close')}</button>
-        </div>
-      </header>
+      <div className="evaluation-run__meta">
+        <span className="evaluation-run__status" data-status={detail.status}>{statusLabels[detail.status]}</span>
+        <SampleBadge run={detail} text={text} />
+        <span className="is-muted">{phaseLabels[detail.phase]}</span>
+      </div>
 
       {detail.is_sampled && (
         <p className="evaluation-run__sample-note" role="note">
@@ -632,13 +681,13 @@ function RunResult({
               </li>
             ))}
           </ul>
+          <p className="evaluation-run__note">{text('每 3 秒刷新一次；可以关掉抽屉，进度也会显示在卡片和列表里。', 'Refreshes every 3 seconds; you can close the drawer, progress also shows on the card and in the list.')}</p>
         </section>
       )}
 
       <dl className="rw-detail__facts">
         <div><dt>{text('数据集', 'Dataset')}</dt><dd><code>{detail.dataset_id}</code> {detail.dataset_version}</dd></div>
         <div><dt>{text('评分策略', 'Scoring policy')}</dt><dd><code>{detail.metric_policy_version}</code></dd></div>
-        <div><dt>{text('样本', 'Sample')}</dt><dd><SampleBadge run={detail} text={text} /></dd></div>
         <div><dt>{text('LLM 场景', 'LLM scenario')}</dt><dd><code>{detail.profile_scenario}</code></dd></div>
         <div><dt>{text('请求模型', 'Requested model')}</dt><dd><code>{detail.requested_model ?? text('场景默认', 'Scenario default')}</code></dd></div>
         <div><dt>{text('实际模型', 'Effective model')}</dt><dd><code>{detail.effective_model ?? '—'}</code></dd></div>

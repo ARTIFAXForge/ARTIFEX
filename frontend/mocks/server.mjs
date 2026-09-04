@@ -2247,10 +2247,29 @@ const acceptanceDataset = {
     'role_graph_existing_001 的图边尚无 evidence_source_ids，图谱门禁在本包只报告不阻断（待重标注）',
   ],
 }
-const acceptanceModels = [
-  { id: 'kimi/kimi-k2.7-code', label: 'Kimi K2.7 Code' },
-  { id: 'kimi/kimi-k3', label: 'Kimi K3' },
-]
+// 与后端一致：JD 解析走 acceptance_jd 场景，简历解析 / 人岗匹配共用 acceptance_resume；
+// 可选模型限该场景 profile 同一 provider 的已启用模型，id 是上游 modelID。
+const acceptanceModelsByScenario = {
+  acceptance_jd: {
+    default_model: 'kimi-k2.7-code',
+    provider_id: 'kimi',
+    models: [
+      { id: 'kimi-k2.7-code', label: 'Kimi K2.7 Code' },
+      { id: 'kimi-k3', label: 'Kimi K3' },
+    ],
+  },
+  acceptance_resume: {
+    default_model: 'mimo-v2.5',
+    provider_id: 'mimo',
+    models: [
+      { id: 'mimo-v2.5', label: 'MiMo v2.5' },
+    ],
+  },
+}
+
+function acceptanceModelsFor(seed) {
+  return acceptanceModelsByScenario[seed.profile_scenario]
+}
 const acceptancePhaseSeeds = [
   {
     phase: 'jd',
@@ -2259,7 +2278,7 @@ const acceptancePhaseSeeds = [
     total_cases: 120,
     metric_name: 'jd_semantic_accuracy',
     threshold: 0.9,
-    profile_scenario: 'job_extraction',
+    profile_scenario: 'acceptance_jd',
     finalValue: 0.934,
     secondary: { required_skill_micro_f1: 0.958 },
     components: { normalized_title: 0.98, required_skills: 0.93, responsibilities: 0.91 },
@@ -2271,7 +2290,7 @@ const acceptancePhaseSeeds = [
     total_cases: 100,
     metric_name: 'resume_semantic_accuracy',
     threshold: 0.9,
-    profile_scenario: 'resume_extraction',
+    profile_scenario: 'acceptance_resume',
     finalValue: 0.912,
     secondary: { skill_micro_f1: 0.902 },
     components: { skills: 0.9, education: 0.97, work_experience_years: 0.88 },
@@ -2283,7 +2302,7 @@ const acceptancePhaseSeeds = [
     total_cases: 100,
     metric_name: 'matching_accuracy',
     threshold: 0.9,
-    profile_scenario: 'resume_extraction',
+    profile_scenario: 'acceptance_resume',
     finalValue: 0.881,
     secondary: { macro_f1: 0.86 },
     components: { match_level: 0.88, matched_skills: 0.93, missing_skills: 0.9 },
@@ -2310,7 +2329,7 @@ function createPreviewAcceptanceRun(seed, sampleLimit, model, options = {}) {
     ]
     : [{ phase: seed.phase, finished: 0, total: caseCount, succeeded: 0, failed: 0 }]
   const createdAtMs = options.createdAtMs ?? Date.now()
-  const effectiveModel = model ?? acceptanceModels[0].id
+  const effectiveModel = model ?? acceptanceModelsFor(seed).default_model
   const run = {
     run_id: runId,
     phase: seed.phase,
@@ -2395,7 +2414,7 @@ function previewAcceptanceRunDetail(run) {
       failures: [],
       unmapped_diagnostics: [],
       prediction_sha256: {},
-      llm_profile: { model: run.effectiveModel, provider_id: 'kimi' },
+      llm_profile: { model: run.effectiveModel, provider_id: acceptanceModelsFor(run.seed).provider_id },
       limitations: [...acceptanceDataset.limitations],
     }
   }
@@ -2443,7 +2462,7 @@ function previewAcceptanceRunDetail(run) {
     },
     llm_profile: {
       profile_id: `xh-202621-qwen-${seed.phase === 'jd' ? 'jd' : 'resume'}`,
-      provider_id: 'kimi',
+      provider_id: acceptanceModelsFor(seed).provider_id,
       model: run.effectiveModel,
       temperature: 0,
     },
@@ -2476,8 +2495,8 @@ function previewAcceptanceCapabilities() {
       metric_name: seed.metric_name,
       threshold: seed.threshold,
       profile_scenario: seed.profile_scenario,
-      default_model: acceptanceModels[0].id,
-      available_models: acceptanceModels.map((model) => ({ ...model })),
+      default_model: acceptanceModelsFor(seed).default_model,
+      available_models: acceptanceModelsFor(seed).models.map((model) => ({ ...model })),
       active_run_id: active.get(seed.phase) ?? null,
     })),
   }
@@ -2487,7 +2506,7 @@ function previewAcceptanceCapabilities() {
 createPreviewAcceptanceRun(acceptancePhaseSeed('jd'), null, null, {
   createdAtMs: Date.now() - 60 * 60 * 1000,
 })
-createPreviewAcceptanceRun(acceptancePhaseSeed('matching'), 20, 'kimi/kimi-k3', {
+createPreviewAcceptanceRun(acceptancePhaseSeed('matching'), 20, 'mimo-v2.5', {
   createdAtMs: Date.now() - 30 * 60 * 1000,
 })
 for (const run of acceptanceRuns.values()) settlePreviewAcceptanceRun(run)
@@ -6245,7 +6264,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return fail(400, 'INVALID_EVALUATION_ACCEPTANCE_REQUEST', `样本数必须在 1 到 ${seed.total_cases} 之间，或留空表示全量`)
     }
     const model = typeof body?.model === 'string' && body.model.trim() ? body.model.trim() : null
-    if (model !== null && !acceptanceModels.some((item) => item.id === model)) {
+    if (model !== null && !acceptanceModelsFor(seed).models.some((item) => item.id === model)) {
       return fail(409, 'EVALUATION_ACCEPTANCE_MODEL_NOT_ALLOWED', `LLM 场景 '${seed.profile_scenario}' 的可用模型目录里没有 '${model}'；只能在同一 provider 的已启用模型中选择`)
     }
     for (const run of acceptanceRuns.values()) {

@@ -67,6 +67,52 @@
   white-space: nowrap;
 }
 
+/* 本阶段的进度 / 最近一次结果就地显示：一眼看到状态，点开才进抽屉。 */
+.evaluation-phase-card__latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+  font-size: 12px;
+}
+
+.evaluation-phase-card__latest[data-state='active'] {
+  border-color: var(--rw-accent, var(--rw-line));
+  background: var(--rw-accent-soft, var(--rw-surface-muted));
+}
+
+.evaluation-phase-card__latest[data-state='done'] {
+  background: var(--rw-surface);
+}
+
+.evaluation-phase-card__latest-kicker {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.evaluation-phase-card__latest strong {
+  color: var(--rw-ink);
+  font-size: 13px;
+}
+
+.evaluation-phase-card__latest .evaluation-progress {
+  flex: 1 1 120px;
+  min-width: 120px;
+}
+
+.evaluation-phase-card__latest .is-muted {
+  color: var(--rw-ink-faint);
+}
+
+.evaluation-phase-card__open {
+  margin-left: auto;
+}
+
 .evaluation-phase-card__desc {
   margin: 0;
   color: var(--rw-ink-soft);
@@ -114,11 +160,13 @@
 .evaluation-phase-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 8px 12px;
   margin-top: auto;
 }
 
 .evaluation-phase-card__warning {
+  flex: 1 1 160px;
   margin: 0;
   color: var(--rw-danger);
   font-size: var(--text-xs);
@@ -220,35 +268,21 @@
   font-weight: 650;
 }
 
-.evaluation-run {
-  margin-top: var(--space-6);
-  padding-top: var(--space-6);
-  border-top: 1px solid var(--rw-line);
+/* 结果住在右侧抽屉里：列表留在身后，长内容有地方铺开，关掉就回到原位。 */
+.evaluation-drawer .rw-drawer__panel {
+  width: min(780px, 100%);
 }
 
-.evaluation-run > header {
+.evaluation-run__meta {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.evaluation-run__kicker {
-  display: block;
-  color: var(--rw-ink-faint);
-  font-size: var(--text-2xs);
-}
-
-.evaluation-run > header h2 {
-  margin: 2px 0 0;
-  color: var(--rw-ink);
-  font-size: var(--text-base);
-}
-
-.evaluation-run__head-side {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.evaluation-run__meta .is-muted {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
 }
 
 .evaluation-run__status {
@@ -497,7 +531,7 @@
 }
 
 @media (max-width: 620px) {
-  .evaluation-run > header {
-    display: grid;
+  .evaluation-phase-card__open {
+    margin-left: 0;
   }
 }
