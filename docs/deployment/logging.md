@@ -75,8 +75,11 @@ Uvicorn / 标准 logging 日志 ────┼─> Loguru
 
 ### Docker 单实例
 
-控制台和文件可以同时启用。若要求日志文件在容器重建后继续存在，必须把
-`/app/runtime/logs` 挂载为宿主机目录或持久卷。否则文件只存在于容器可写层。
+控制台和文件可以同时启用。仓库根目录的 `compose.yaml` 已把
+`artifex-runtime` 卷挂载在 `/opt/artifex/runtime`，因此 `runtime/logs/`
+中的日志文件在容器重建后继续存在。自行另起容器时若要求日志文件持久化，
+也必须把 `/opt/artifex/runtime/logs` 挂载为宿主机目录或持久卷，否则文件
+只存在于容器可写层。
 
 ### Docker、Kubernetes 或多进程部署
 

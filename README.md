@@ -78,7 +78,8 @@ docker compose --env-file deployments/docker/.env up -d --build
 ```
 
 启动后访问 `http://127.0.0.1:8080`，健康检查 `http://127.0.0.1:8080/api/v1/health`，
-LLM 与依赖的真实状态看 `/api/v1/health/dependencies`。完整说明（镜像、模型缓存、
+LLM 与依赖的真实状态看 `/api/v1/health/dependencies`。首次部署请按
+[手把手部署教程](docs/deployment/tutorial.md) 操作；完整说明（镜像、模型缓存、
 可选 reranker、ARM64/GPU 覆盖）见 [`docs/deployment/docker.md`](docs/deployment/docker.md)。
 
 ### 本地开发

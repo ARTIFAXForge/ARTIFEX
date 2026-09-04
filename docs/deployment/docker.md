@@ -1,5 +1,7 @@
 # ARTIFEX Docker 打包与运行
 
+> 第一次部署请按 [部署教程](tutorial.md) 逐步操作；本文是参数与原理的参考手册。
+
 仓库根目录的 `compose.yaml` 打包并编排以下独立服务：
 
 - `frontend`：Vite 构建产物与 Nginx，同源代理 `/api/` 到后端；
