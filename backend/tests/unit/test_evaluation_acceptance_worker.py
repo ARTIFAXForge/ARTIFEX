@@ -121,6 +121,7 @@ def _settings(tmp_path: Path) -> SimpleNamespace:
         evaluation_acceptance_lease_renew_interval_seconds=30.0,
         evaluation_acceptance_max_attempts=3,
         evaluation_acceptance_dataset_dir=tmp_path / "dataset",
+        evaluation_acceptance_resume_dataset_dir=None,
         evaluation_acceptance_field_catalog=tmp_path / "fields.yaml",
         evaluation_acceptance_jd_profile_scenario="job_extraction",
         evaluation_acceptance_resume_profile_scenario="resume_extraction",
@@ -173,6 +174,20 @@ def _score(phase: str) -> AcceptancePhaseScore:
         },
         unmapped_diagnostics=[{"case_id": "match_002", "surface_form": "x"}],
     )
+
+
+def test_build_options_uses_the_resume_dataset_override(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.evaluation_acceptance_resume_dataset_dir = tmp_path / "resume-smoke"
+    worker = EvaluationAcceptanceWorker(
+        lambda: _FakeSession(),  # type: ignore[arg-type,return-value]
+        settings,  # type: ignore[arg-type]
+        worker_id="worker-test",
+    )
+
+    options = worker._build_options(_claim(tmp_path, phase="resume"))
+
+    assert options.dataset_dir == tmp_path / "resume-smoke"
 
 
 def test_run_once_drives_the_runner_persists_progress_and_scores(

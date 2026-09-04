@@ -32,6 +32,7 @@ from artifex.evaluation.acceptance.runner import (
     _read_jsonl,
     run_acceptance,
 )
+from artifex.evaluation.acceptance.service import acceptance_dataset_dir_for_phase
 from artifex.evaluation.acceptance.scoring import (
     AcceptancePhaseScore,
     score_acceptance_phase,
@@ -191,7 +192,7 @@ class EvaluationAcceptanceWorker:
         settings = self._settings
         phase = claim.phase
         return AcceptanceRunOptions(
-            dataset_dir=Path(settings.evaluation_acceptance_dataset_dir).expanduser(),
+            dataset_dir=acceptance_dataset_dir_for_phase(settings, phase),
             run_dir=Path(claim.run_dir),
             phases=(phase,),
             field_catalog=Path(settings.evaluation_acceptance_field_catalog).expanduser(),

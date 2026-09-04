@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,7 +23,10 @@ from artifex.evaluation.acceptance.runner import (
     resolve_acceptance_profile,
 )
 from artifex.evaluation.acceptance.scoring import PHASE_METRICS
-from artifex.evaluation.semantic_acceptance import POLICY_VERSION, effective_thresholds
+from artifex.evaluation.semantic_acceptance import (
+    POLICY_VERSION,
+    load_frozen_manifest,
+)
 from artifex.evaluation.input_limits import MAX_EVALUATION_ACCEPTANCE_CONCURRENCY
 from artifex.identity.types import WorkspaceContext
 from artifex.models.evaluation import (
@@ -105,6 +107,12 @@ class AcceptancePhaseCapability:
     default_concurrency: int
     available_models: tuple[AcceptanceModelOption, ...]
     active_run_id: str | None
+    # The evaluation page may intentionally combine phase-specific frozen
+    # packages (for example, the resume PDF/OCR smoke set with the competition
+    # JD and matching set).  Keep the package identity on each phase so a run
+    # is auditable without guessing from the global header.
+    dataset_id: str | None = None
+    dataset_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,24 +186,33 @@ class _FrozenDataset:
         return tuple(str(item) for item in raw if str(item).strip())
 
 
+def acceptance_dataset_dir_for_phase(settings: Settings, phase: str) -> Path:
+    """Resolve the frozen package used by one acceptance phase.
+
+    JD and matching deliberately keep the competition package.  Only the
+    resume phase accepts an override, and an absent/empty override falls back
+    to the historical global setting for backwards-compatible deployments.
+    """
+
+    if phase == EvaluationAcceptancePhase.RESUME.value:
+        override = getattr(settings, "evaluation_acceptance_resume_dataset_dir", None)
+        if isinstance(override, (str, Path)) and str(override).strip():
+            return Path(override).expanduser()
+    return Path(settings.evaluation_acceptance_dataset_dir).expanduser()
+
+
 def _load_frozen_dataset(dataset_dir: Path) -> _FrozenDataset:
     manifest_path = dataset_dir / "manifest.json"
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest, thresholds = load_frozen_manifest(dataset_dir)
     except FileNotFoundError as error:
         raise AcceptanceDatasetUnavailableError(
             f"冻结验收数据集不存在: {manifest_path}"
         ) from error
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         raise AcceptanceDatasetUnavailableError(
-            f"冻结验收数据集清单无法读取: {error}"
+            f"冻结验收数据集清单无法读取或验证: {error}"
         ) from error
-    if not isinstance(manifest, dict):
-        raise AcceptanceDatasetUnavailableError("manifest.json 必须是 JSON 对象")
-    try:
-        thresholds = effective_thresholds(manifest)
-    except ValueError as error:
-        raise AcceptanceDatasetUnavailableError(str(error)) from error
     taxonomy_sha = None
     for entry in manifest.get("files") or []:
         if isinstance(entry, dict) and entry.get("path") == "taxonomy.json":
@@ -228,6 +245,9 @@ class EvaluationAcceptanceService:
     @property
     def dataset_dir(self) -> Path:
         return Path(self._settings.evaluation_acceptance_dataset_dir).expanduser()
+
+    def dataset_dir_for_phase(self, phase: str) -> Path:
+        return acceptance_dataset_dir_for_phase(self._settings, phase)
 
     @property
     def runs_path(self) -> Path:
@@ -287,6 +307,25 @@ class EvaluationAcceptanceService:
                 unavailable_reason=str(error),
                 phases=(),
             )
+        phase_datasets: dict[str, _FrozenDataset] = {}
+        try:
+            for phase in EvaluationAcceptancePhase:
+                phase_datasets[phase.value] = _load_frozen_dataset(
+                    self.dataset_dir_for_phase(phase.value)
+                )
+        except AcceptanceDatasetUnavailableError as error:
+            return AcceptanceCapabilities(
+                dataset_available=False,
+                dataset_id=None,
+                dataset_version=None,
+                data_nature=None,
+                policy_version=POLICY_VERSION,
+                sample_limits=SAMPLE_LIMITS,
+                max_concurrency=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
+                limitations=(),
+                unavailable_reason=str(error),
+                phases=(),
+            )
         active = await self._repository.list_active_run_ids(
             workspace_id=workspace.workspace_id
         )
@@ -295,19 +334,22 @@ class EvaluationAcceptanceService:
             scenario = self.scenario_for(phase.value)
             default_model, models = self._model_options(scenario)
             metric_name = PHASE_METRICS[phase.value]
+            phase_dataset = phase_datasets[phase.value]
             phases.append(
                 AcceptancePhaseCapability(
                     phase=phase.value,
                     label=PHASE_LABELS[phase.value],
                     description=PHASE_DESCRIPTIONS[phase.value],
-                    total_cases=dataset.case_count(phase.value),
+                    total_cases=phase_dataset.case_count(phase.value),
                     metric_name=metric_name,
-                    threshold=float(dataset.thresholds[metric_name]),
+                    threshold=float(phase_dataset.thresholds[metric_name]),
                     profile_scenario=scenario,
                     default_model=default_model,
                     default_concurrency=self.default_concurrency_for(phase.value),
                     available_models=models,
                     active_run_id=active.get(phase.value),
+                    dataset_id=phase_dataset.dataset_id or None,
+                    dataset_version=phase_dataset.dataset_version or None,
                 )
             )
         raw_nature = dataset.manifest.get("data_nature")
@@ -331,7 +373,7 @@ class EvaluationAcceptanceService:
         phase = str(command.phase)
         if phase not in PHASE_METRICS:
             raise AcceptanceSampleLimitError(f"未知的评测阶段: {phase}")
-        dataset = _load_frozen_dataset(self.dataset_dir)
+        dataset = _load_frozen_dataset(self.dataset_dir_for_phase(phase))
         total = dataset.case_count(phase)
         if total < 1:
             raise AcceptanceDatasetUnavailableError(
@@ -448,10 +490,11 @@ class EvaluationAcceptanceService:
             raise AcceptanceRunNotFoundError(query.run_id)
         return run
 
-    def limitations(self) -> tuple[str, ...]:
+    def limitations(self, phase: str | None = None) -> tuple[str, ...]:
         """Manifest limitations for the result page; empty when the dataset is gone."""
         try:
-            return _load_frozen_dataset(self.dataset_dir).limitations
+            dataset_dir = self.dataset_dir if phase is None else self.dataset_dir_for_phase(phase)
+            return _load_frozen_dataset(dataset_dir).limitations
         except AcceptanceDatasetUnavailableError:
             return ()
 
@@ -473,4 +516,5 @@ __all__ = [
     "EvaluationAcceptanceService",
     "GetAcceptanceRunQuery",
     "ListAcceptanceRunsQuery",
+    "acceptance_dataset_dir_for_phase",
 ]

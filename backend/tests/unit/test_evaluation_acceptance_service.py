@@ -34,6 +34,7 @@ from artifex.storage.postgres.evaluation_acceptance import (
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DATASET_DIR = REPOSITORY_ROOT / "data" / "gold" / "competition_acceptance_v1"
+RESUME_SMOKE_DATASET_DIR = REPOSITORY_ROOT / "data" / "acceptance" / "resume-smoke-v2"
 
 
 def _workspace() -> WorkspaceContext:
@@ -67,6 +68,7 @@ def _settings(
 ) -> Settings:
     settings = MagicMock(spec=Settings)
     settings.evaluation_acceptance_dataset_dir = dataset_dir
+    settings.evaluation_acceptance_resume_dataset_dir = None
     settings.evaluation_acceptance_runs_path = runs_path
     settings.evaluation_acceptance_jd_profile_scenario = "acceptance_jd"
     settings.evaluation_acceptance_resume_profile_scenario = "acceptance_resume"
@@ -138,6 +140,31 @@ def test_capabilities_expose_every_phase_with_models_and_limitations() -> None:
         "resume/large",
     ]
     assert phases["matching"].active_run_id is None
+
+
+def test_resume_phase_can_use_a_separate_frozen_dataset() -> None:
+    settings = _settings()
+    settings.evaluation_acceptance_resume_dataset_dir = RESUME_SMOKE_DATASET_DIR
+    service = EvaluationAcceptanceService(_repository(), settings)
+
+    capabilities = asyncio.run(service.capabilities(_workspace()))
+
+    phases = {item.phase: item for item in capabilities.phases}
+    assert capabilities.dataset_id == "xh-202621-acceptance-v1"
+    assert phases["jd"].dataset_id == "xh-202621-acceptance-v1"
+    assert phases["jd"].dataset_version == "1.0.2"
+    assert phases["resume"].dataset_id == "resume-smoke-v2"
+    assert phases["resume"].dataset_version == "1.0.0"
+    assert phases["resume"].total_cases == 100
+    assert phases["matching"].dataset_id == "xh-202621-acceptance-v1"
+
+    run = asyncio.run(
+        service.create_run(
+            CreateAcceptanceRunCommand(workspace=_workspace(), phase="resume")
+        )
+    )
+    assert run.dataset_id == "resume-smoke-v2"
+    assert run.dataset_version == "1.0.0"
 
 
 def test_capabilities_report_a_missing_dataset_instead_of_failing(tmp_path: Path) -> None:

@@ -503,6 +503,15 @@ function PhaseCard({
     <article className="evaluation-phase-card" aria-labelledby={titleId} data-phase={capability.phase}>
       <header className="evaluation-phase-card__head">
         <h3 id={titleId}>{phaseLabel}</h3>
+        {capability.dataset_id && (
+          <span
+            className="evaluation-phase-card__dataset"
+            title={text('本阶段实际读取的数据集', 'Dataset used by this phase')}
+          >
+            <code>{capability.dataset_id}</code>
+            {capability.dataset_version && <span> · {capability.dataset_version}</span>}
+          </span>
+        )}
         <span className="evaluation-phase-card__count">{text(`${capability.total_cases} 条冻结样本`, `${capability.total_cases} frozen cases`)}</span>
       </header>
 

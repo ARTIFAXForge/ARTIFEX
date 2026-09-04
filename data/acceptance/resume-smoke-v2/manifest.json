@@ -14,19 +14,33 @@
   "files": [
     {
       "path": "taxonomy.json",
-      "records": 1
+      "records": 1,
+      "sha256": "07b4842e5e44a4cc91871a403805421df40f6d0858fc0f75f1d44d86c5aab5be"
     },
     {
       "path": "inputs/resume_cases.jsonl",
-      "records": 100
+      "records": 100,
+      "sha256": "1f8cbec0a7f0ade6cf695cb9ede0dbedd3a34f6d832363c49267340cbbc71a2c"
     },
     {
-      "path": "inputs/jd_cases.jsonl",
-      "records": 0
-    },
-    {
-      "path": "inputs/matching_cases.jsonl",
-      "records": 0
+      "path": "expected/resume_expected.jsonl",
+      "records": 100,
+      "sha256": "8f451ce05dbacfca7abeb45389c155d34871ad7cbe488bec66add809611bdc8f"
     }
-  ]
+  ],
+  "limitations": [
+    "PDF/OCR 简历集用于内部 smoke 回归；Gold 记录为 human_gold，正式对外成绩仍需人工复核",
+    "本数据集只提供简历解析阶段，JD 解析和人岗匹配应使用竞赛冻结集"
+  ],
+  "metric_readiness": {
+    "resume_semantic_accuracy": {
+      "oracle": "human_gold/resume-smoke-v2/1.0.0",
+      "ready": true,
+      "reference": "expected/resume_expected.jsonl",
+      "scope": "PDF/OCR 简历抽取内部回归；human_gold 需人工复核，非正式成绩"
+    }
+  },
+  "thresholds": {
+    "resume_semantic_accuracy": 0.9
+  }
 }

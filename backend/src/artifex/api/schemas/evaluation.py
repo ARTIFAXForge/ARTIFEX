@@ -190,6 +190,8 @@ class EvaluationAcceptancePhaseCapability(_StrictResponseModel):
     )
     available_models: list[EvaluationAcceptanceModelOption]
     active_run_id: str | None
+    dataset_id: str | None = None
+    dataset_version: str | None = None
 
 
 class EvaluationAcceptanceCapabilities(_StrictResponseModel):

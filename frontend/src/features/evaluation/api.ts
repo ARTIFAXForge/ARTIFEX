@@ -238,6 +238,9 @@ export type AcceptancePhaseCapability = {
   /** 只包含该场景同一 provider 下已启用的模型；换不了凭据和端点。 */
   available_models: AcceptanceModelOption[]
   active_run_id: string | null
+  /** 阶段实际读取的冻结包；未配置阶段级路由时与全局数据集一致。 */
+  dataset_id?: string | null
+  dataset_version?: string | null
 }
 
 export type AcceptanceCapabilities = {

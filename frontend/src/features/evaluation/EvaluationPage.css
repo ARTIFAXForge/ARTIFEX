@@ -115,6 +115,19 @@
   white-space: nowrap;
 }
 
+.evaluation-phase-card__dataset {
+  min-width: 0;
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evaluation-phase-card__dataset code {
+  color: var(--rw-ink-soft);
+}
+
 /* 本阶段的进度 / 最近一次结果就地显示：一眼看到状态，点开才进抽屉。 */
 .evaluation-phase-card__latest {
   display: flex;

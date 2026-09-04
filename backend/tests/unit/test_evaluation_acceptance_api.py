@@ -148,6 +148,8 @@ def test_capabilities_are_projected_into_the_response_contract() -> None:
                     default_concurrency=4,
                     available_models=(AcceptanceModelOption(id="jd/default", label="JD"),),
                     active_run_id=None,
+                    dataset_id="xh-202621-acceptance-v1",
+                    dataset_version="1.0.2",
                 ),
             ),
         )
@@ -163,6 +165,8 @@ def test_capabilities_are_projected_into_the_response_contract() -> None:
     assert data["phases"][0]["default_concurrency"] == 4
     assert data["phases"][0]["available_models"] == [{"id": "jd/default", "label": "JD"}]
     assert data["phases"][0]["threshold"] == 0.9
+    assert data["phases"][0]["dataset_id"] == "xh-202621-acceptance-v1"
+    assert data["phases"][0]["dataset_version"] == "1.0.2"
 
 
 def test_create_run_returns_the_queued_run_with_202() -> None:

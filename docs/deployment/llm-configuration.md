@@ -133,6 +133,11 @@ MiMo v2.5 使用 OpenAI Chat Completions 兼容端点，但推理开关的原生
 MiMo v2.5）就在 `llm.json` 里加 provider 与 profile 后填到这里。界面上每次运行只能在该
 profile 同一 provider 的已启用模型里再选，换不了凭据和端点。
 
+评测数据集也支持阶段级路由：设置 `ARTIFEX_EVALUATION_ACCEPTANCE_RESUME_DATASET_DIR` 后，只有
+“简历解析”阶段读取该目录（例如 `data/acceptance/resume-smoke-v2`）；JD 解析和人岗匹配仍读取
+`ARTIFEX_EVALUATION_ACCEPTANCE_DATASET_DIR` 指向的竞赛冻结集。运行记录会保存实际阶段数据集的
+ID、版本和 taxonomy 哈希，避免把不同数据包的成绩混在一起。
+
 `ARTIFEX_*_LLM_BASE_URL`、`ARTIFEX_*_LLM_API_KEY` 和
 `ARTIFEX_*_LLM_MODEL` 已彻底删除，不再有旧值或默认 profile 回退。
 

@@ -391,6 +391,8 @@ class Settings(BaseSettings):
     evaluation_acceptance_dataset_dir: Path = (
         _REPOSITORY_ROOT / "data" / "gold" / "competition_acceptance_v1"
     )
+    # 可选的阶段级覆盖：仅简历解析阶段使用，JD 与人岗匹配仍读取上面的冻结竞赛集。
+    evaluation_acceptance_resume_dataset_dir: Path | None = None
     evaluation_acceptance_field_catalog: Path = (
         _REPOSITORY_ROOT / "configs" / "occupation_fields.yaml"
     )
@@ -683,6 +685,15 @@ class Settings(BaseSettings):
     def blank_acceptance_profile_means_fallback(cls, value: object) -> object:
         # ``ARTIFEX_LLM_ACCEPTANCE_*_PROFILE=`` in a .env file is the documented way
         # to say "same as production"; an empty string must not fail validation.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("evaluation_acceptance_resume_dataset_dir", mode="before")
+    @classmethod
+    def blank_acceptance_resume_dataset_means_fallback(cls, value: object) -> object:
+        # Compose exports an empty value when the optional override is omitted;
+        # normalize it before Pydantic turns it into the current directory.
         if isinstance(value, str) and not value.strip():
             return None
         return value

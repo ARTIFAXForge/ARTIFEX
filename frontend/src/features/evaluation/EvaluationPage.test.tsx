@@ -98,6 +98,8 @@ const capabilities: AcceptanceCapabilities = {
       default_concurrency: 4,
       available_models: resumeModels,
       active_run_id: null,
+      dataset_id: 'resume-smoke-v2',
+      dataset_version: '1.0.0',
     },
     {
       phase: 'matching',
@@ -240,6 +242,7 @@ describe('EvaluationPage', () => {
     // 简历解析与人岗匹配走独立的 acceptance_resume 场景，默认模型是 MiMo v2.5。
     expect(within(resume).getByText('MiMo v2.5（默认）')).toBeVisible()
     expect(within(resume).getByText('acceptance_resume')).toBeVisible()
+    expect(within(resume).getByText('resume-smoke-v2')).toBeVisible()
     expect(screen.getByRole('article', { name: '人岗匹配' })).toBeVisible()
     expect(screen.getByText('xh-202621-acceptance-v1')).toBeVisible()
     expect(screen.getByText('为保证评测稳定，请不要在评测时使用其他功能')).toBeVisible()

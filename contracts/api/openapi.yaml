@@ -17506,6 +17506,8 @@ components:
           items:
             $ref: "#/components/schemas/EvaluationAcceptanceModelOption"
         active_run_id: {type: [string, "null"]}
+        dataset_id: {type: [string, "null"]}
+        dataset_version: {type: [string, "null"]}
 
     EvaluationAcceptanceCapabilities:
       type: object

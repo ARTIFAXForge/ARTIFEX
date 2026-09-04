@@ -1199,6 +1199,12 @@ def test_acceptance_concurrency_is_bounded_at_40() -> None:
         _settings_for_auth(evaluation_acceptance_jd_concurrency=41)
 
 
+def test_blank_resume_acceptance_dataset_falls_back_to_global_package() -> None:
+    settings = _settings_for_auth(evaluation_acceptance_resume_dataset_dir="   ")
+
+    assert settings.evaluation_acceptance_resume_dataset_dir is None
+
+
 def test_settings_support_local_embedding_backend() -> None:
     settings = _settings_for_auth(
         embedding_backend="local",

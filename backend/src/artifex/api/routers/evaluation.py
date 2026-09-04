@@ -514,6 +514,8 @@ async def get_evaluation_acceptance_capabilities(
                     for option in item.available_models
                 ],
                 active_run_id=item.active_run_id,
+                dataset_id=item.dataset_id,
+                dataset_version=item.dataset_version,
             )
             for item in capabilities.phases
         ],
@@ -651,7 +653,10 @@ async def get_evaluation_acceptance_run(
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("EVALUATION_ACCEPTANCE_RUN_NOT_FOUND", "验收评测运行不存在"),
         )
-    detail = _acceptance_run_detail_model(run, limitations=service.limitations())
+    detail = _acceptance_run_detail_model(
+        run,
+        limitations=service.limitations(run.phase),
+    )
     return api_success(detail.model_dump(mode="json"))
 
 
