@@ -26,6 +26,7 @@ build/
 # 本地生成产物可能包含简历等个人信息，禁止进入版本库。
 /output/
 /backend/backups/
+/backend/outputs/pipeline-e2e/
 node_modules/
 .idea/
 .vscode/
