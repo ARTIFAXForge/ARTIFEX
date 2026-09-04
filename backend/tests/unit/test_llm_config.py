@@ -35,6 +35,26 @@ def _provider(
     }
 
 
+def test_repository_local_lora_example_routes_only_job_extraction_to_vllm() -> None:
+    repository_root = Path(__file__).resolve().parents[3]
+    catalog = load_llm_catalog(repository_root / "configs/llm.local-lora.example.json")
+
+    resolved = catalog.resolve("job-extraction")
+
+    assert resolved.provider_id == "local-vllm"
+    assert resolved.model == "artifex-jd-extraction"
+    assert resolved.base_url == "http://lora-model:8000/v1"
+    assert resolved.route_config_version == (
+        "job-extraction-qwen35-08b-lora-checkpoint1600-v1"
+    )
+    assert resolved.body == {"chat_template_kwargs": {"enable_thinking": False}}
+    remote_profiles = set(catalog.profiles) - {"job-extraction"}
+    assert remote_profiles
+    assert {
+        catalog.resolve(profile_id).provider_id for profile_id in remote_profiles
+    } == {"kimi"}
+
+
 def test_loads_pi_style_single_provider_and_literal_key(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "llm.json",

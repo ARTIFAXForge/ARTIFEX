@@ -45,7 +45,7 @@ PostgreSQL（事实源：岗位版本、技能、证据、简历、匹配、审�
 | 事实数据库 | PostgreSQL 17（迁移链见 `database/postgres/migrations/`） | `database/postgres/` |
 | 图谱投影 | Neo4j 5.26（Cypher 见 `database/neo4j/queries/`） | `database/neo4j/` |
 | 向量与嵌入 | Qdrant + Text Embeddings Inference（BAAI/bge-m3） | `compose.yaml` |
-| 部署 | Docker Compose（frontend / backend / migration / postgres / neo4j / qdrant / embedding） | `compose.yaml`、`deployments/docker/` |
+| 部署 | Docker Compose（frontend / backend / migration / postgres / neo4j / qdrant / embedding，可选 vLLM LoRA） | `compose.yaml`、`deployments/docker/` |
 
 数据流水线各阶段并不放在独立目录，而是 `backend/src/artifex/` 下的包：
 采集 `ingestion/`，清洗 `cleaning/`，抽取 `extraction/`，技能与领域本体 `ontology/`，
@@ -59,7 +59,7 @@ backend/        FastAPI 服务、Worker、评测与验收脚本（tools/）、�
 frontend/       React 工作台、Playwright E2E、mock API
 contracts/      OpenAPI 契约与 JSON Schema（前后端唯一权威）
 database/       PostgreSQL 迁移与数据设计、Neo4j Cypher 查询
-configs/        LLM profile 示例（configs/llm.example.json）、职业领域字典
+configs/        远程与本地 LoRA LLM profile 示例、职业领域字典
 data/           验收金标数据包（data/gold/competition_acceptance_v1）、PDF 简历验收集（data/acceptance）
 docs/           架构、评测报告、验收方案、部署与研究记录
 deployments/    Docker 环境变量模板
@@ -81,6 +81,8 @@ docker compose --env-file deployments/docker/.env up -d --build
 LLM 与依赖的真实状态看 `/api/v1/health/dependencies`。首次部署请按
 [手把手部署教程](docs/deployment/tutorial.md) 操作；完整说明（镜像、模型缓存、
 可选 reranker、ARM64/GPU 覆盖）见 [`docs/deployment/docker.md`](docs/deployment/docker.md)。
+使用 Qwen3.5-0.8B checkpoint-1600 本地抽取服务时，按
+[`docs/deployment/local-lora-docker.md`](docs/deployment/local-lora-docker.md) 叠加 vLLM 配置。
 
 ### 本地开发
 

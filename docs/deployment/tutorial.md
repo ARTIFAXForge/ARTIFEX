@@ -4,6 +4,8 @@
 > 想查参数细节（镜像、模型缓存、环境变量全集）请看参考手册
 > [`docker.md`](docker.md)；三台服务器拆分部署见
 > [`deployments/docker/multi-host/README.md`](../../deployments/docker/multi-host/README.md)。
+> 使用 Qwen3.5-0.8B LoRA checkpoint-1600 做本地岗位抽取时，改按
+> [`local-lora-docker.md`](local-lora-docker.md) 启用 vLLM 叠加配置。
 >
 > 全程只需要在一台装了 Docker 的机器上操作，预计总耗时 30–60 分钟，
 > 其中大头是首次构建镜像和下载 BGE-M3 模型（取决于网络，各 10–20 分钟）。
@@ -107,6 +109,10 @@ chmod 600 configs/llm.json
 
 不填真实 Key 也能启动：backend 会以 LLM 降级模式运行，页面可用但涉及 LLM 的
 功能不可用。生产环境必须填全。
+
+如果要让 `job-extraction` 使用另行交付的 Qwen3.5-0.8B LoRA checkpoint-1600，
+不要复制本节的默认模板，改按 [`local-lora-docker.md`](local-lora-docker.md) 使用
+`configs/llm.local-lora.example.json` 和 `deployments/docker/compose.lora.yaml`。
 
 ### 3.3 可选：构建加速镜像源
 
