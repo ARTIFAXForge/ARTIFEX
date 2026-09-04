@@ -11,7 +11,7 @@
 | JD 导入、清洗、解析与质量评估 | 数据源或手工导入 → 清洗与证据分段 → LLM 结构化抽取 → 技能解析 → 五维质量快照 → PostgreSQL → Outbox/图投影 | 抽取 Prompt `1.3.3`；Rubric `jd_comprehensive_rubric_v3.0`；综合策略 `jd-overall-policy-v4`；来源检测 `jd-provenance-detector-v4` | 有完整代码、契约、持久化、Worker 和证据追溯闭环；岗位详情可直接查看综合分和五个维度，批量导入支持可选公司字段 | 正式 120 条 JD 推理尚未执行，不能先写“准确率 ≥90%”；仓库内评测导出不是正式 Gold |
 | JD 内容复用检测 | 增量词法/可选向量召回 → 词法证据复核 → 自动关系与独立性分数 | v4；迁移 `0078`—`0082` | 只判定**跨数据源**内容复用；同一数据源内重复不判定抄袭或跨源复用 | 文本相似不等于法律意义上的抄袭；同源重复不应进入该指标 |
 | 新岗位生成 | 用户给出岗位方向 → 已发布岗位/技能证据和生态趋势召回 → 有界 LLM 生成 → 技能、方向和证据校验 → 原子创建并发布 `JobVersion` | `POST /api/v1/emerging-jobs/generate`；operationId `generateAndPublishEmergingRole`；Prompt `directed-job-generation/1.5.0` | 成功即直接发布；返回 `published`；失败按 400/409/503 fail-closed，不写岗位 | 不能把 HTTP 成功、候选分析或未校验 Web 摘要写成已发布新岗位 |
-| 新岗位分析 | 已发布岗位技能画像 → 聚类、新颖度和动态特征 → 候选记录 | `emerging-role-discovery/1.5`；`/analyze`、候选列表/详情/编辑 | 可生成和编辑分析候选，供研究、比较和留痕 | 分析候选不是正式 `Job`，当前没有“候选一键晋升为正式岗位”的自动桥接 |
+| 新岗位分析 | （历史）已发布岗位技能画像 → 聚类、新颖度和动态特征 → 候选记录 | 已于 2026-09-04 下线：路由、服务、Agent 工具与候选表全部删除；分析算法层由新岗位生成链复用 | — | — |
 | 既有岗位能力更新 | 当前岗位版本 + 已缓存生态趋势和岗位证据 → 有界 LLM 完整改写 → 对每个旧技能 retain/remove 校验 → 原子发布新 `JobVersion` | `POST /api/v1/jobs/{job_id}/evolution/optimize`；operationId `optimizeAndPublishJob`；算法 `capability-evolution/3.2`；Prompt `job-optimization/1.4.0` | 成功即直接发布不可变新版本，响应固定 `human_review_required=false` | 不能再把旧 RoleCapability 审批接口写成当前用户主流程 |
 | 既有岗位统计分析 | 多窗口/生态趋势分析 → `RoleCapabilityProfile` 候选 → 兼容审批接口发布独立画像 | `job-evolution/1.3`；`analyze/latest/profile/approve` | 作为分析与兼容链路仍在后端保留 | 它不改写正式岗位 `JobVersion`，也不是当前岗位库页面的必经步骤 |
 | 岗位生命周期 | 岗位库查看/编辑 → 归档 → 恢复为 published | `archiveJob` / `unarchiveJob` | 支持归档和恢复；编辑会产生可追溯新版本 | 当前没有单岗位硬删除 API；数据源删除不等于单岗位删除 |
@@ -42,7 +42,7 @@
 - 来源发现 Worker 已对可重试抓取错误执行有上限的指数退避，并在 HTTP 与浏览器抓取之间共享域级并发、限流和 `Retry-After` 冷却；持久化错误会脱敏并限制长度。它提升故障恢复能力，不代表外部来源始终可访问。
 - 简历解析、人岗匹配、能力图谱、GraphRAG、导入运行、技能/领域治理和 Agent 工作台均有实际入口；正式 Agent 工作台支持会话、Run、事件、追问、运行控制，以及 R2 Action 的脱敏摘要与批准/拒绝（`ChatThread` + `useAgentRun.decideAgentAction`）。开发态 `/agent-test` 只作完整协议验证，不再是 R2 决策的唯一入口。
 - 仓库已提供后端、前端和独立 Embedding 服务的 Docker 打包与 Compose 编排；这证明交付配置已进入代码库，不等于任何目标环境已经部署或完成生产验收。
-- 数据驱动的“新岗位发现”候选池当前没有页面入口：`/app/insights/emerging-jobs` 未挂载路由（`sectionWiring.test.ts` 固化为 404），`features/emerging-jobs/` 只保留 API 客户端；分析、候选列表/详情/编辑四个接口可经 Agent 工作台的 `emerging_jobs.analyze`（R2）与 `emerging_jobs.candidates`（只读）两个 Tool 触达。界面上直接可用的是 `POST /emerging-jobs/generate` 的“AI 新岗位生成”，它由人工给出方向，不是数据驱动的发现。“岗位动态”整块已于 2026-08-30 下线：页面、导航、路由与 `features/job-dynamics/` 全部删除，`/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 因此没有前端消费方。
+- 新岗位发现现仅保留一条链路：`POST /emerging-jobs/generate` 的“AI 新岗位生成”（由人工给出方向、证据门控后直接发布），Agent 工作台可经 `emerging_jobs.generate`（R2 审批）触达同一条链。历史上的“新岗位分析”候选池（analyze/candidates 接口、Agent 工具、`emerging_role_*` 四表、`features/emerging-jobs/`）已于 2026-09-04 整体下线。“岗位动态”整块已于 2026-08-30 下线：页面、导航、路由与 `features/job-dynamics/` 全部删除，`/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 因此没有前端消费方。
 
 ## 3. 报告可信度分层
 

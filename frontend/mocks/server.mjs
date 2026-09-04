@@ -2229,92 +2229,6 @@ function settlePreviewEvaluationRun(run) {
   return visible
 }
 
-/*
- * 新兴岗位候选池。种子按「一个主题 = 若干成员岗位」组织，与后端聚类产出同形；
- * analyze 会就地重建它，好让预览能验到「跑一轮 → 候选变化 → 复核改状态」整条链路。
- */
-const emergingCandidateSeeds = [
-  {
-    candidate_id: 'emerging_llm_app_platform',
-    name: '大模型应用平台工程师',
-    field_hint: 'artificial_intelligence',
-    summary: '围绕检索增强、提示工程与推理服务编排出现的新主题，成员岗位在技能画像上明显偏离本领域多数派。',
-    novelty: 0.78,
-    coherence: 0.71,
-    growing_share: 0.34,
-    dynamic_evaluated_skills: 6,
-    // 岗位五要素里的核心职责 / 典型行业应用场景：后端由成员岗位版本聚合，这里给同形种子。
-    core_responsibilities: [
-      '搭建检索增强流水线并维护向量索引',
-      '设计提示词模板并评估回答质量',
-      '编排推理服务并监控延迟与成本',
-    ],
-    application_scenarios: ['企业知识库问答', '智能客服'],
-    skills: [
-      { skill_id: 'skill_rag', name: 'RAG 检索增强', requirement_type: 'required', weight: 0.88, member_count: 3 },
-      { skill_id: 'skill_prompt', name: '提示工程', requirement_type: 'required', weight: 0.81, member_count: 3 },
-      { skill_id: 'skill_vector_db', name: '向量数据库', requirement_type: 'preferred', weight: 0.64, member_count: 2 },
-    ],
-  },
-  {
-    candidate_id: 'emerging_edge_inference',
-    name: '端侧推理优化工程师',
-    field_hint: 'artificial_intelligence',
-    summary: '模型压缩、算子优化与端侧部署聚成的主题，与既有算法岗和嵌入式岗都不完全重合。',
-    novelty: 0.69,
-    coherence: 0.66,
-    growing_share: 0.21,
-    dynamic_evaluated_skills: 4,
-    core_responsibilities: ['压缩与量化视觉 / 语音模型', '优化端侧算子与推理调度'],
-    application_scenarios: ['车载语音助手', '移动端图像识别'],
-    skills: [
-      { skill_id: 'skill_quantization', name: '模型量化', requirement_type: 'required', weight: 0.85, member_count: 2 },
-      { skill_id: 'skill_operator', name: '算子优化', requirement_type: 'required', weight: 0.74, member_count: 2 },
-    ],
-  },
-]
-
-let emergingCandidates = []
-let emergingAnalysisSerial = 0
-
-function rebuildEmergingCandidates() {
-  const publishedJobs = jobs.filter((item) => item.status === 'published')
-  emergingCandidates = emergingCandidateSeeds.map((seed, index) => ({
-    ...seed,
-    discovery_run_id: `emerging_run_${emergingAnalysisSerial}`,
-    status: 'needs_review',
-    // 成员岗位取自真实的 mock 岗位列表，避免候选指向不存在的岗位。
-    members: publishedJobs.slice(index, index + 3).map((job, memberIndex) => ({
-      job_id: job.job_id,
-      name: job.job_name,
-      field: job.field,
-      novelty: Math.max(0, seed.novelty - memberIndex * 0.05),
-      weight: Math.max(0, 0.9 - memberIndex * 0.08),
-    })),
-    member_count: Math.max(1, publishedJobs.slice(index, index + 3).length),
-    dynamic_sample_available: index === 0,
-  }))
-  return emergingCandidates
-}
-
-function runEmergingAnalysis(noveltyThreshold, minClusterMembers) {
-  emergingAnalysisSerial += 1
-  const candidates = rebuildEmergingCandidates()
-  const publishedJobs = jobs.filter((item) => item.status === 'published')
-  return {
-    discovery_run_id: `emerging_run_${emergingAnalysisSerial}`,
-    analysis_version: 'emerging-analysis/preview',
-    novelty_threshold: noveltyThreshold,
-    min_cluster_members: minClusterMembers,
-    listed_count: publishedJobs.length,
-    novel_count: candidates.reduce((total, item) => total + item.member_count, 0),
-    cluster_count: candidates.length,
-    candidate_count: candidates.length,
-  }
-}
-
-rebuildEmergingCandidates()
-
 function pageData(items, requestUrl) {
   const page = Math.max(1, Number(requestUrl.searchParams.get('page') ?? '1'))
   const pageSize = Math.max(1, Math.min(100, Number(requestUrl.searchParams.get('page_size') ?? '20')))
@@ -6002,34 +5916,6 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (!run) return fail(404, 'EVALUATION_RUN_NOT_FOUND', '评测记录不存在')
     settlePreviewEvaluationRun(run)
     return { status: 200, body: ok(pageData(run.failures, requestUrl), 'req_preview_evaluation_failures') }
-  }
-
-  /*
-   * 新兴岗位发现（赛题核心功能①）。三条路由此前 mock 一条都没有，本地预览里
-   * 这条链路完全不可见。分析是同步的：跑一轮就地重建候选池，与后端一致。
-   */
-  if (parts[0] === 'emerging-jobs' && parts[1] === 'analyze' && method === 'POST' && parts.length === 2) {
-    const noveltyThreshold = typeof body?.novelty_threshold === 'number' ? body.novelty_threshold : 0.62
-    const minClusterMembers = Number.isInteger(body?.min_cluster_members) ? body.min_cluster_members : 2
-    const run = runEmergingAnalysis(noveltyThreshold, minClusterMembers)
-    return { status: 200, body: ok(run, 'req_preview_emerging_analyze') }
-  }
-  if (parts[0] === 'emerging-jobs' && parts[1] === 'candidates' && method === 'GET' && parts.length === 2) {
-    const summaries = emergingCandidates.map(({ members: _members, skills: _skills, ...summary }) => summary)
-    return { status: 200, body: ok(pageData(summaries, requestUrl), 'req_preview_emerging_candidates') }
-  }
-  if (parts[0] === 'emerging-jobs' && parts[1] === 'candidates' && parts[2] && parts.length === 3) {
-    const candidate = emergingCandidates.find((item) => item.candidate_id === parts[2])
-    if (!candidate) return fail(404, 'EMERGING_ROLE_NOT_FOUND', '新岗位候选不存在')
-    if (method === 'GET') {
-      return { status: 200, body: ok(candidate, 'req_preview_emerging_candidate') }
-    }
-    if (method === 'PATCH') {
-      if (typeof body?.name === 'string') candidate.name = body.name
-      if (typeof body?.summary === 'string') candidate.summary = body.summary
-      if (typeof body?.status === 'string') candidate.status = body.status
-      return { status: 200, body: ok(candidate, 'req_preview_emerging_candidate_updated') }
-    }
   }
 
   if (parts[0] === 'discovery-records' && method === 'GET' && parts.length === 1) {

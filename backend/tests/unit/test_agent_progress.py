@@ -63,8 +63,7 @@ def test_progress_payload_rejects_raw_or_unbounded_fields(
         ("向校园招聘数据源导入这条岗位 JD", "岗位描述导入需求"),
         ("分析这份简历和后端岗位的匹配程度", "人岗匹配需求"),
         ("生成 AI 工程师的岗位图谱", "岗位知识图谱"),
-        ("运行新兴岗位发现分析", "新兴岗位发现需求"),
-        ("查找新兴岗位候选", "新兴岗位候选"),
+        ("帮我生成并发布一个新兴岗位", "新岗位生成方向与发布条件"),
         ("搜索 AI Agent 工程师岗位", "岗位名称、领域和技能"),
         ("查询已发布的 Python 技能及别名", "技能名称、登记别名"),
         ("联网搜索公开招聘趋势", "公开网页资料"),
@@ -130,14 +129,9 @@ def test_progress_planning_summarizes_the_actual_task(
             "正在核对目标数据源，并准备导入 2 条岗位描述",
         ),
         (
-            "emerging_jobs.candidates",
-            {"name_query": "AI Agent"},
-            "正在查找与「AI Agent」相关的新兴岗位候选",
-        ),
-        (
-            "emerging_jobs.analyze",
-            {"novelty_threshold": 0.65},
-            "正在按新颖度阈值 0.65 准备新兴岗位发现分析",
+            "emerging_jobs.generate",
+            {"direction": "大模型评测与红队对抗工程"},
+            "正在准备生成并发布新岗位，方向为「大模型评测与红队对抗工程」",
         ),
         (
             "web.search",
@@ -211,11 +205,7 @@ def test_progress_never_echoes_private_or_unbounded_search_topics(
         ("jobs.search", {"items": [{}, {}]}, "已找到 2 个相关的已发布岗位"),
         ("data_sources.search", {"items": [{}], "total": 7}, "已找到 7 个匹配的数据源"),
         ("resumes.search", {"items": [{}], "total": 1}, "已找到 1 份可用于匹配的简历"),
-        (
-            "emerging_jobs.candidates",
-            {"items": [], "total": 0},
-            "已找到 0 个符合条件的新兴岗位候选",
-        ),
+
         (
             "web.search",
             {"results": [{}, {}], "result_count": 2},
@@ -238,9 +228,9 @@ def test_progress_never_echoes_private_or_unbounded_search_topics(
             "已完成人岗匹配分析，综合匹配度为 86%",
         ),
         (
-            "emerging_jobs.analyze",
-            {"candidate_count": 4},
-            "已完成新兴岗位发现分析，识别出 4 个候选",
+            "emerging_jobs.generate",
+            {"job_name": "AI 评测工程师", "idempotent_replay": False},
+            "已生成并发布新岗位「AI 评测工程师」",
         ),
     ],
 )

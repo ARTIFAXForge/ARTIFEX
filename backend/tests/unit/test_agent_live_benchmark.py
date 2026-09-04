@@ -992,7 +992,7 @@ def test_canonical_dataset_has_100_strict_unique_cases(dataset_name: str) -> Non
         "planner_boundary": 8,
         "response_quality": 8,
     }
-    assert len(ordinary_covered) == 54
+    assert len(ordinary_covered) == 55
 
 
 @pytest.mark.parametrize("dataset_name", DATASET_FILES)

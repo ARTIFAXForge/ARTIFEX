@@ -70,8 +70,8 @@ NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
             "27e21b886db26d069f395a2f6d67cbc8b354af36863affe6468625f1067a2f76",
         ),
         (
-            "emerging_jobs.analyze",
-            "19b662416a450f328dbe24bd86740d16b3c184c029ed4b42821034a7054adf8c",
+            "emerging_jobs.generate",
+            "3b90d87af1ccd814e9a74f1570265e3ebfccaa102f9c44ea67444ead07d76799",
         ),
         (
             "graphs.generate_job",
@@ -628,7 +628,7 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is not F1B_TOOL_REGISTRY
-    assert len(registry) == 25
+    assert len(registry) == 24
     assert registry.resolve("data_sources.create", "1") is not None
     assert isinstance(
         registry.resolve("data_sources.search", "1").handler,
@@ -636,9 +636,8 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
-    assert registry.resolve("emerging_jobs.analyze", "1") is not None
     assert registry.resolve("web.search", "1") is not None
-    assert registry.resolve("emerging_jobs.candidates", "1") is not None
+    assert registry.resolve("emerging_jobs.generate", "1") is not None
     assert registry.resolve("skills.search", "1") is not None
     assert registry.resolve("fields.search", "1") is not None
     assert registry.resolve("imports.status", "1") is not None

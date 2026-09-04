@@ -33,7 +33,7 @@ from typing import Any
 class AgentRunArtifactKind(StrEnum):
     """Artifact families the workbench can open a real read endpoint for."""
 
-    EMERGING_ROLE_ANALYSIS = "emerging_role_analysis"
+    GENERATED_ROLE = "generated_role"
     JOB_GRAPH = "job_graph"
     MATCH_REPORT = "match_report"
     JOB_POSTING_IMPORT = "job_posting_import"
@@ -81,17 +81,23 @@ _MAX_MAPPING_ENTRIES = 20
 _MAX_STRING_LENGTH = 200
 
 _PROJECTIONS: dict[tuple[str, str], _Projection] = {
-    ("emerging_jobs.analyze", "1"): _Projection(
-        kind=AgentRunArtifactKind.EMERGING_ROLE_ANALYSIS,
-        identifier_field="discovery_run_id",
+    ("emerging_jobs.generate", "1"): _Projection(
+        kind=AgentRunArtifactKind.GENERATED_ROLE,
+        identifier_field="job_id",
         attribute_fields=(
-            "analysis_version",
-            "novelty_threshold",
-            "min_cluster_members",
-            "listed_count",
-            "novel_count",
-            "cluster_count",
-            "candidate_count",
+            "job_number",
+            "job_name",
+            "field",
+            "level",
+            "job_version_id",
+            "version",
+            "skill_count",
+            "overall_quality_score",
+            "idempotent_replay",
+        ),
+        link_fields=(
+            ("job_id", AgentRunArtifactRelation.JOB),
+            ("job_version_id", AgentRunArtifactRelation.JOB_VERSION),
         ),
     ),
     ("graphs.generate_job", "1"): _Projection(

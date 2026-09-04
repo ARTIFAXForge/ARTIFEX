@@ -766,20 +766,6 @@ class StructuredAgentTurnPlanner:
                                     if item not in invalid_job_ids
                                 ],
                             }
-                    if (
-                        raw_call.get("tool_name") == "emerging_jobs.candidates"
-                        and not raw_arguments.get("name_query")
-                        and not raw_arguments.get("candidate_id")
-                        and (
-                            inferred_name_query := _infer_emerging_name_query(
-                                request.user_message
-                            )
-                        )
-                    ):
-                        raw_arguments = {
-                            **raw_arguments,
-                            "name_query": inferred_name_query,
-                        }
                     cleaned_arguments = {
                         key: value
                         for key, value in raw_arguments.items()
@@ -1113,30 +1099,15 @@ _TOOL_ROUTE_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     ),
     (
         ("演化", "变化", "变动", "市场趋势", "evolution"),
-        (
-            "jobs.evolution.get",
-            "jobs.search",
-            "ecosystem.trends",
-            "emerging_jobs.candidates",
-        ),
+        ("jobs.evolution.get", "jobs.search", "ecosystem.trends"),
     ),
     (
         ("生态", "技术趋势", "新技术", "ecosystem"),
-        (
-            "ecosystem.trends",
-            "skills.search",
-            "jobs.evolution.get",
-            "emerging_jobs.candidates",
-        ),
+        ("ecosystem.trends", "skills.search", "jobs.evolution.get"),
     ),
     (
         ("新兴", "新职业", "emerging"),
-        (
-            "emerging_jobs.candidates",
-            "emerging_jobs.analyze",
-            "ecosystem.trends",
-            "jobs.search",
-        ),
+        ("emerging_jobs.generate", "ecosystem.trends", "jobs.search"),
     ),
     (
         ("评测", "测评", "benchmark", "evaluation"),
@@ -1309,12 +1280,6 @@ _RESUME_PROJECTION_TERMS = re.compile(
     r"\bprofile\b|\bskill(?:s)?\b|\bname\b|\bphone\b|\bemail\b|\braw\b",
     re.IGNORECASE,
 )
-_EMERGING_DIRECTION_QUERY = re.compile(
-    r"(?:查询|查找|搜索|列出|查看)\s*"
-    r"(?P<name>[A-Za-z0-9_+#.·\-\u4e00-\u9fff ]{1,48}?)\s*"
-    r"方向(?:的)?新兴(?:岗位|职位|职业|角色)",
-    re.IGNORECASE,
-)
 _EXACT_SOURCE_ID = re.compile(
     r"(?<![A-Za-z0-9_])src_[A-Za-z0-9][A-Za-z0-9_.:-]*",
     re.IGNORECASE,
@@ -1331,15 +1296,6 @@ def _is_exact_resume_projection_request(message: str) -> bool:
         _EXACT_RESUME_ID.search(normalized)
         and _RESUME_PROJECTION_TERMS.search(normalized)
     )
-
-
-def _infer_emerging_name_query(message: str) -> str | None:
-    normalized = " ".join(unicodedata.normalize("NFKC", message).split())
-    match = _EMERGING_DIRECTION_QUERY.search(normalized)
-    if match is None:
-        return None
-    candidate = match.group("name").strip(" ,，。.!！?？:：;；")
-    return candidate or None
 
 
 def _direct_governed_tool_call(

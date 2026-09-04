@@ -13,14 +13,10 @@ from artifex.agent.tools.data_sources import (
     SearchDataSourcesToolOutput,
     bind_data_source_search_tool,
 )
-from artifex.agent.tools.emerging_jobs import (
-    EMERGING_ANALYZE_TOOL,
-    EMERGING_CANDIDATES_TOOL,
-    EmergingAnalyzeToolInput,
-    EmergingAnalyzeToolOutput,
-    EmergingCandidatesToolInput,
-    EmergingCandidatesToolOutput,
-    bind_emerging_candidates_tool,
+from artifex.agent.tools.emerging_jobs_generate import (
+    EMERGING_GENERATE_TOOL,
+    EmergingGenerateToolInput,
+    EmergingGenerateToolOutput,
 )
 from artifex.agent.tools.graphs import (
     GenerateJobGraphToolInput,
@@ -94,12 +90,9 @@ __all__ = [
     "JOB_POSTINGS_IMPORT_TOOL",
     "MATCHING_CREATE_TOOL",
     "RESUME_SEARCH_TOOL",
-    "EMERGING_ANALYZE_TOOL",
-    "EMERGING_CANDIDATES_TOOL",
-    "EmergingAnalyzeToolInput",
-    "EmergingAnalyzeToolOutput",
-    "EmergingCandidatesToolInput",
-    "EmergingCandidatesToolOutput",
+    "EMERGING_GENERATE_TOOL",
+    "EmergingGenerateToolInput",
+    "EmergingGenerateToolOutput",
     "RegisteredTool",
     "RiskClassifier",
     "ToolCallPipeline",
@@ -112,7 +105,6 @@ __all__ = [
     "build_tool_spec",
     "bind_job_search_tool",
     "bind_data_source_search_tool",
-    "bind_emerging_candidates_tool",
     "bind_resume_search_tool",
     "bind_web_search_tool",
     "invocation_signature",

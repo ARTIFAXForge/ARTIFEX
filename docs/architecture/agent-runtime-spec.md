@@ -50,7 +50,7 @@
 | `graphs.generate_job@1` | 已接入 | 绑定精确已发布 JobVersion；批准后只在事务中投递 `job.published` Outbox，Neo4j 写入由 GraphSyncWorker 完成。 |
 | `jobs.search@1` | 已接入，只读 | 按精确 ID、名称包含匹配、领域、级别和技能组合查询已发布 JD；Neo4j 只生成新鲜图谱候选，PostgreSQL 复核最终版本并返回有界安全投影。 |
 | 其他目录/状态/智能读 Tool | 已接入，只读 | 覆盖数据源、领域、技能、质量、状态、演化、图谱、导入、来源发现、匹配、推荐、成长路径、简历、新兴岗位、生态趋势、评测和 WebSearch 的有界投影。 |
-| `emerging_jobs.analyze@1` | 已接入 | 这是第 5 个 R2 Tool；批准后创建分析运行和候选记录，不直接创建或发布正式 `Job`。 |
+| `emerging_jobs.generate@1` | 已接入 | 这是 R2 Tool；批准后调用定向生成服务，证据门控校验通过后生成并直接发布一个正式 `JobVersion`（幂等键由 Action id 派生）。历史上的 `emerging_jobs.analyze@1`/`emerging_jobs.candidates@1` 已随候选池下线删除。 |
 
 ## 3. 运行模型
 
@@ -141,14 +141,13 @@ canonical input -> exact Tool registry -> Schema validation -> current RBAC
 | `matching.create_match@1` | R2，本地事务，串行 | `agent.run` + `analysis.run` | 固定 JobVersion 与 ResumeParseRun；同一 Action 只创建一条派生分析结果，且明确 `employment_decision=false`。 |
 | `job_postings.import@1` | R2，本地事务，串行 | `agent.run` + `data.manage` | 单次 1–20 条、单条最多 100,000 字；固定 DataSource 版本；Action 摘要只保留内容 hash/长度，不复制原始 JD；批准后只创建 ImportTask。 |
 | `graphs.generate_job@1` | R2，本地事务，串行 | `agent.run` + `knowledge.rebuild` | 固定已发布 JobVersion 与内容 hash；批准后原子写 `job.published` Outbox + Receipt，返回 `queued` 不表示 Neo4j 已完成。 |
-| `emerging_jobs.analyze@1` | R2，本地事务，串行 | `agent.run` + `catalog.edit` | 创建一次 `emerging-role-discovery/1.5` 分析运行和候选记录；不创建正式岗位，也不是岗位发布审批。 |
+| `emerging_jobs.generate@1` | R2，本地事务，串行 | `agent.run` + `catalog.edit` | 按用户方向调用定向生成链；证据门控 fail-closed，发布与 Receipt 原子提交；语义是"批准发布一个正式岗位"。 |
 | `data_sources.search@1`、`fields.search@1`、`skills.search@1`、`jobs.search@1` | R1，无副作用，并行读 | `agent.run` + 各自数据/目录读权限 | 返回有界业务投影；岗位候选可由 Neo4j 召回，但 PostgreSQL 必须复核 Workspace、发布版本和权限。 |
 | `jobs.quality@1`、`jobs.status@1`、`jobs.evolution.get@1`、`ecosystem.trends@1` | R1，无副作用，并行读 | `agent.run` + 目录/数据读权限 | 只读质量、状态、兼容演化分析和缓存生态趋势；不得据此绕过岗位生成/优化接口的证据门禁。 |
 | `graphs.get_job@1`、`graphs.get_field@1` | R1，无副作用，并行读 | `agent.run` + 图谱读权限 | 返回有界岗位/领域图谱；读取成功不等于投影已刷新。 |
 | `imports.status@1`、`source_discovery.runs@1`、`evaluations.get@1` | R1，无副作用，并行读 | `agent.run` + 对应数据/评测读权限 | 查询真实任务、发现运行和评测状态；`queued/running` 不解释为业务完成。 |
 | `matching.search@1`、`recommendations.get@1`、`learning_paths.get@1` | R1，无副作用，并行读 | `agent.run` + 分析读权限 | 读取已持久化的匹配和成长结果，不作录用决策。 |
 | `resumes.search@1`、`resumes.profile@1` | R1，无副作用，并行读 | `agent.run` + 简历读权限 | 返回受限候选人投影；不向 Planner 暴露无关个人信息或原始全文。 |
-| `emerging_jobs.candidates@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 查询分析候选列表/详情；候选状态不等于正式岗位状态。 |
 | `web.search@1` | R1，外部网络读，并行执行 | `agent.run` + `data.read` | 只读有界 `title/url/snippet/source` 元数据，带 SSRF 防护；不落库，搜索摘要不作为正式事实。 |
 
 五个 R2 Tool 的 ToolSpec 都允许 Human、AI 正式 Decision，但当前 runtime capability 只启用
@@ -185,10 +184,10 @@ LLM。
 与 ToolReceipt 的同事务提交；GraphSyncWorker 消费事件并写 Neo4j，因此 Tool 返回
 `status=queued`，不能被前端解释成图谱已完成。
 
-`emerging_jobs.analyze@1` 只执行确定性候选分析并保存 `emerging_role_*` 记录。它不调用
-`generateAndPublishEmergingRole`，也不会把候选转成正式 `JobVersion`；当前正式新岗位的直接发布
-仍由岗位库产品接口独立负责。Agent 对这个 R2 Tool 的 Human Decision 是“是否运行一次写库分析”，
-不是“是否批准发布岗位”。
+`emerging_jobs.generate@1` 与岗位库页面的"生成并发布新岗位"弹窗共享同一条
+`DirectedJobGenerationService` 定向生成链与同一套存储；Agent 对它的 Human Decision
+就是"是否批准发布一个正式岗位"。生成包含公开检索与 LLM 推理，执行端口在模型调用前
+释放 Run 围栏并在完成后重建围栏复核决策。
 
 ## 5. Action、Decision 与 Receipt
 

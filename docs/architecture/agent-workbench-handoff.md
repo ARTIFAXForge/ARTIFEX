@@ -53,7 +53,6 @@ backend/src/artifex/ioc/provider.py
 backend/tests/unit/test_main.py                     ← 硬编码路由清单
 backend/tests/unit/test_contracts.py                ← 硬编码 example 清单
 backend/tests/unit/test_migrations.py               ← 硬编码迁移 head
-backend/tests/unit/test_emerging_discovery_e2e.py   ← 同上
 frontend/src/routes/WorkbenchRoute.tsx
 frontend/src/components/navigation/navigationConfig.ts
 frontend/src/components/navigation/workspaceLocation.ts
@@ -100,10 +99,10 @@ docs/architecture/agent-workbench-*.md
 产出工件，只有列举字段进入 `attributes`，嵌套/列表/异常类型一律丢弃。这样绕开了
 「事件流刻意剥离实体 ID」的安全边界又没有破坏它。
 
-登记的 5 个 R2 工具 → 工件类型：
+登记的 R2 工具 → 工件类型：
 
 ```
-emerging_jobs.analyze@1  → emerging_role_analysis   (无 job 链接)
+emerging_jobs.generate@1 → generated_role           (有 job / job_version 链接)
 graphs.generate_job@1    → job_graph                (有 job / job_version 链接)
 matching.create_match@1  → match_report             (有 job / job_version / resume 链接)
 job_postings.import@1    → job_posting_import       (无 job 链接)
@@ -262,7 +261,7 @@ runtime/static 零漂移。
 
 ### P1-5　3/5 种工件只渲染空态　✅
 
-`emerging_role_analysis` / `job_posting_import` / `data_source` 三种 `link_fields` 为空，
+`job_posting_import` / `data_source` 两种 `link_fields` 为空，
 却被路由到靠 `findLinkedJobId` 取数的 `definition` tab，于是 tab 被点亮却永远为空。
 
 **改法**：新增第 6 个 tab `output`「运行产出」，这三种改路由到它；`describeArtifactAttributes()`
@@ -292,7 +291,7 @@ job_postings.import@1  → 状态 待处理 / 提交条数 1 / 接受 1 / 拒绝
 
 > 未选「给 Agent 注册 R2 的 `jobs.evolution.analyze` 工具」这条路：那要动
 > 提案/执行/资源绑定/审批摘要/Action 完整性校验整条安全链路，对一条 P2 而言风险过高。
-> 若后续要做，`emerging_jobs.analyze` 是最接近的模板。
+> 若后续要做，`emerging_jobs.generate` 是最接近的模板。
 
 **验证**：把 UI 实际构造的载荷打到真实后端——
 

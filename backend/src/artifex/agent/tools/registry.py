@@ -61,45 +61,32 @@ _PLANNER_TOOL_GUIDANCE: Mapping[tuple[str, str], _PlannerToolGuidance] = {
             "trust_level": ("high", "medium", "low"),
         },
     ),
-    ("emerging_jobs.analyze", "1"): _PlannerToolGuidance(
+    ("emerging_jobs.generate", "1"): _PlannerToolGuidance(
         description=(
-            "用户明确要求运行、分析、发现或挖掘新兴岗位时，"
-            "基于当前 Workspace 已发布 JD 创建一次新的分析运行及候选记录；"
-            "这会写入数据库，必须经过正式审批。只想查看现有候选时使用 "
-            "emerging_jobs.candidates。"
+            "用户明确要求生成、创建、发布新岗位或新职业时，基于当前 Workspace "
+            "已发布岗位、生态趋势与已验证技能候选定向生成一个新岗位并发布进岗位库；"
+            "这会写入数据库，必须经过正式审批。发布成功后可用 jobs.search 或 "
+            "jobs.quality 读取该岗位。只想了解趋势或查看已有岗位时不要调用本工具。"
         ),
         field_descriptions={
-            "novelty_threshold": (
-                "用户指定的新颖度阈值，0 到 1 的 JSON 数字，例如 0.65；"
-                "未指定时省略，使用服务端算法默认值。"
+            "direction": (
+                "用户期望的新岗位方向描述，至少 8 个字符的 JSON 字符串，"
+                "例如「大模型评测与红队对抗工程」。"
             ),
-            "min_cluster_members": (
-                "用户指定的每组最少岗位数量，1 到 10000 的 JSON 整数，例如 3；"
-                "未指定时省略，使用服务端算法默认值。"
+            "field": (
+                "可选的领域编码，小写字母加下划线，例如 software_development；"
+                "用户没有明确给出时省略，不要猜测。"
+            ),
+            "level": (
+                "可选的岗位级别，取值 intern、junior、intermediate、senior、expert；"
+                "用户未指定时省略。"
+            ),
+            "allow_web_search": (
+                "是否允许检索公开网页补充上下文，JSON 布尔值；用户未表态时省略，"
+                "默认允许。"
             ),
         },
-        field_examples={"novelty_threshold": (0.65,), "min_cluster_members": (3,)},
-    ),
-    ("emerging_jobs.candidates", "1"): _PlannerToolGuidance(
-        description=(
-            "只读查询当前 Workspace 已发现的新兴岗位候选；可以按名称、方向或摘要"
-            "模糊搜索，也可以通过 candidate_id 查看单条详情。浏览、列出、查看或询问"
-            "有哪些新兴岗位时优先使用本工具，不会创建新的分析运行。"
-        ),
-        field_descriptions={
-            "candidate_id": "用户明确提供的候选 ID；查询列表时省略，不要编造。",
-            "name_query": (
-                "需要查找的新兴岗位名称、领域或摘要中的模糊关键词，"
-                "例如 AI Agent、机器人、人工智能。列出全部时省略。"
-            ),
-            "page": "分页页码，从 1 开始；用户未指定时使用默认值 1。",
-            "page_size": "每页返回数量，默认 10、最多 100；用户要求前五个时传 5。",
-        },
-        field_examples={
-            "candidate_id": ("candidate_123",),
-            "name_query": ("AI Agent", "机器人", "人工智能"),
-            "page_size": (5, 10),
-        },
+        field_examples={"level": ("senior",), "allow_web_search": (True, False)},
     ),
     ("graphs.generate_job", "1"): _PlannerToolGuidance(
         description=(

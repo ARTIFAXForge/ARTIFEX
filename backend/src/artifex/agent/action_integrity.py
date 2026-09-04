@@ -18,11 +18,10 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_CREATE_TOOL,
     data_source_create_safe_summary,
 )
-from artifex.agent.tools.emerging_jobs import (
-    EmergingAnalyzeActionResources,
-    EmergingAnalyzeToolInput,
-    EMERGING_ANALYZE_TOOL,
-    validate_emerging_analyze_action_resources,
+from artifex.agent.tools.emerging_jobs_generate import (
+    EmergingGenerateToolInput,
+    EMERGING_GENERATE_TOOL,
+    emerging_generate_safe_summary,
 )
 from artifex.agent.tools.graphs import (
     GenerateJobGraphToolInput,
@@ -74,10 +73,10 @@ def validate_persisted_tool_action(
         value, payload, _ = validate_matching_create_action(invocation, action)
         return value, payload
     if exact_ref == (
-        EMERGING_ANALYZE_TOOL.spec.name,
-        EMERGING_ANALYZE_TOOL.spec.version,
+        EMERGING_GENERATE_TOOL.spec.name,
+        EMERGING_GENERATE_TOOL.spec.version,
     ):
-        value, payload, _ = validate_emerging_analyze_action(invocation, action)
+        value, payload, _ = validate_emerging_generate_action(invocation, action)
         return value, payload
     if exact_ref == (
         JOB_POSTINGS_IMPORT_TOOL.spec.name,
@@ -219,23 +218,15 @@ def validate_matching_create_action(
     return value, payload, resources
 
 
-def validate_emerging_analyze_action(
+def validate_emerging_generate_action(
     invocation: AgentToolInvocation,
     action: AgentActionRequest,
-) -> tuple[
-    EmergingAnalyzeToolInput,
-    ActionDigestPayload,
-    EmergingAnalyzeActionResources,
-]:
-    """Recompute the exact emerging-analyze Tool, review, and input binding."""
+) -> tuple[EmergingGenerateToolInput, ActionDigestPayload]:
+    """Recompute the exact emerging-generate Tool and its binding-free input."""
 
     try:
-        value = EmergingAnalyzeToolInput.model_validate(invocation.canonical_input)
+        value = EmergingGenerateToolInput.model_validate(invocation.canonical_input)
         payload = ActionDigestPayload.model_validate(action.action_payload)
-        resources = validate_emerging_analyze_action_resources(
-            action.safe_summary,
-            payload.resource_bindings,
-        )
         recomputed_input_digest = invocation_signature(
             ProposedToolCall(
                 call_id=invocation.call_id,
@@ -247,22 +238,26 @@ def validate_emerging_analyze_action(
         recomputed_action_digest = action_digest(payload)
     except (TypeError, ValueError) as error:
         raise AgentActionIntegrityError(
-            "Persisted emerging-analyze Agent Action violates its canonical contract"
+            "Persisted emerging-generate Agent Action violates its canonical contract"
         ) from error
 
-    exact_tool = EMERGING_ANALYZE_TOOL.spec
-    if not _matches_exact_r2_action(
-        invocation,
-        action,
-        payload,
-        exact_tool=exact_tool,
-        recomputed_input_digest=recomputed_input_digest,
-        recomputed_action_digest=recomputed_action_digest,
+    exact_tool = EMERGING_GENERATE_TOOL.spec
+    if (
+        not _matches_exact_r2_action(
+            invocation,
+            action,
+            payload,
+            exact_tool=exact_tool,
+            recomputed_input_digest=recomputed_input_digest,
+            recomputed_action_digest=recomputed_action_digest,
+        )
+        or payload.resource_bindings
+        or action.safe_summary != emerging_generate_safe_summary(value)
     ):
         raise AgentActionIntegrityError(
-            "Persisted Agent Action binding no longer matches emerging_jobs.analyze@1"
+            "Persisted Agent Action binding no longer matches emerging_jobs.generate@1"
         )
-    return value, payload, resources
+    return value, payload
 
 
 def validate_job_postings_import_action(
@@ -431,8 +426,8 @@ def validate_persisted_action_decision(
 
 __all__ = [
     "AgentActionIntegrityError",
-    "validate_emerging_analyze_action",
     "validate_data_source_create_action",
+    "validate_emerging_generate_action",
     "validate_job_graph_generate_action",
     "validate_job_postings_import_action",
     "validate_matching_create_action",

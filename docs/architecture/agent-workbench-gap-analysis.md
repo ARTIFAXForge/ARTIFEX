@@ -17,7 +17,7 @@
 | 简历窗口是否在写 | **是**。审计过程中 `frontend/src/features/resume-parse/ImportView.test.tsx` 的 mtime 从 19:53:41 变到 22:25:37。 |
 | `frontend/src/features/agent/**` 的脏改动归属 | **归 Agent 窗口**（上一轮 Agent 会话）。证据：六个改动文件 + 未跟踪的 `AgentActionDecisionCard.tsx` 集中在 15:09–15:26 一个时间簇，与简历簇（02:55–13:44、18:06–22:25）完全不相交；diff 内容 100% 是 Action 审批面（`getAgentAction` / `decideAgentAction` / `pending_action_*` / `AgentReasoningEffort`），零简历引用。 |
 | 例外：`backend/src/artifex/agent/tools/career.py` | **争议文件**。路径属 Agent，改动属简历（`ResumeProfileGetHandler` 过滤 `review_status == 'removed'`、优先 `name_override`/`level_override`，对应迁移 `20260828_0078`）。mtime 09:52:07 落在简历簇。**本轮不修改。** |
-| 迁移 head | **单 head，无多 head**：`20260828_0078_add_resume_workbench_state`（未跟踪，简历所有）。`test_migrations.py` 与 `test_emerging_discovery_e2e.py` 硬编码该 head 串。 |
+| 迁移 head | **单 head，无多 head**。`test_migrations.py` 硬编码当前 head 串。 |
 
 ### 本轮的文件分区
 
@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | **Agent 独占（可自由改）** | `frontend/src/features/agent-workbench/**`（新建）、`frontend/src/features/agent/**` | 直接开发 |
 | **禁止触碰** | `frontend/src/features/resume-parse/**`、`routers/resumes.py`、`routers/resume_workbench*.py`、`schemas/resume*.py`、`ingestion/resume_*.py`、`models/resume.py`、`storage/postgres/resumes.py`、`versions/20260828_0078*`、对应测试、`agent/tools/career.py` | 只读 |
-| **共享串行** | `contracts/api/openapi.yaml`、`api/router.py`、`main.py`、`ioc/provider.py`、`routes/WorkbenchRoute.tsx`、`navigation/navigationConfig.ts`、`navigation/workspaceLocation.ts`、迁移 head、`test_migrations.py`、`test_emerging_discovery_e2e.py`、`test_main.py`、`test_contracts.py` | 改动前重读最新内容；单独列出待集成清单 |
+| **共享串行** | `contracts/api/openapi.yaml`、`api/router.py`、`main.py`、`ioc/provider.py`、`routes/WorkbenchRoute.tsx`、`navigation/navigationConfig.ts`、`navigation/workspaceLocation.ts`、迁移 head、`test_migrations.py`、`test_main.py`、`test_contracts.py` | 改动前重读最新内容；单独列出待集成清单 |
 
 > `workspaceLocation.ts`（mtime 15:17:40）与 `WorkbenchRoute.tsx`（15:27:51）是**唯二双窗口内容同时可见的文件**，最高合并风险点。
 
@@ -77,7 +77,7 @@
 | 执行流 | 等待用户补充输入 | — | ✅ 完整（`run.input_requested` + `POST /runs/{id}/messages`，带 `pending_input_version` + `expected_checkpoint_version` 乐观锁） |
 | 执行流 | 等待审批 | — | ✅ 完整（`run.action_requested` + `GET /actions/{id}` + `POST /actions/{id}/decision`，带 digest/version 绑定与幂等键） |
 | 工件面板 ≥630px | 标签栏 4 tab + 导出 | 岗位定义／能力图谱／证据溯源／变更记录 | 数据源 ✅（`/jobs/{id}`、`/graphs/jobs/{id}`、`/evidence/search`、`/jobs/{id}/evolution/latest`）；**但 Run→工件的关联 ❌**（事件流剥离实体 ID） |
-| 工件面板 | 裁决条：驳回／人工修改／采纳并写入图谱 | — | 对应真实动作存在（`POST /jobs/{id}/evolution/{eid}/approve`、`PATCH /emerging-jobs/candidates/{id}`），但**不由 Agent Run 驱动** |
+| 工件面板 | 裁决条：驳回／人工修改／采纳并写入图谱 | — | 对应真实动作存在（`POST /jobs/{id}/evolution/{eid}/approve`；历史上的 `PATCH /emerging-jobs/candidates/{id}` 已随候选池下线），但**不由 Agent Run 驱动** |
 | 全局 | 加载态骨架 `#141418`／空态／错误态（边框 `#43434B` + `!`，不用红） | — | ✅ 纯前端 |
 | 全局 | WebSocket 断开／重连／补拉／resync | — | ✅ 完整（见第三节） |
 | 全局 | 权限不足 | — | ✅（`agent.run` 权限；401→4401 / 403→4403） |
@@ -134,7 +134,7 @@
 | `GET /roles`、`/roles/{id}` | `GET /jobs`、`GET /jobs/{job_id}` | 已有 |
 | `GET /roles/{id}/diff` | `GET /jobs/{job_id}/evolution/latest` | 已有（形状不同） |
 | `POST /roles/{id}/decisions` | `POST /jobs/{job_id}/evolution/{evolution_id}/approve` | 已有（整包，非逐项） |
-| `GET /candidates` | `GET /emerging-jobs/candidates` | 已有 |
+| `GET /candidates` | （历史映射 `GET /emerging-jobs/candidates`，该端点已下线） | 已删除 |
 | `POST /candidates/{id}/promote` | `POST /emerging-jobs/generate` | 已有 |
 | `GET /graph` | `GET /graphs/jobs/{id}`、`/graphs/fields/{field}`、`/panorama/*` | 已有 |
 | `GET /evidence` | `POST /evidence/search`、`GET /evidence/{id}` | 已有 |

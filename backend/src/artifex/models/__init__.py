@@ -196,13 +196,6 @@ from artifex.models.knowledge_store import (
     SkillCandidate,
     SkillCandidateStatus,
 )
-from artifex.models.emerging_role import (
-    EmergingRoleCandidate,
-    EmergingRoleDiscoveryRun,
-    EmergingRoleMember,
-    EmergingRoleSkill,
-    EmergingRoleStatus,
-)
 from artifex.models.evolution import (
     CapabilityRetrievalStatus,
     CapabilitySupplementStatus,
@@ -414,11 +407,6 @@ __all__ = [
     "KnowledgeVersion",
     "SkillCandidate",
     "SkillCandidateStatus",
-    "EmergingRoleCandidate",
-    "EmergingRoleDiscoveryRun",
-    "EmergingRoleMember",
-    "EmergingRoleSkill",
-    "EmergingRoleStatus",
     "CapabilityRetrievalStatus",
     "CapabilitySupplementStatus",
     "EvolutionDecision",

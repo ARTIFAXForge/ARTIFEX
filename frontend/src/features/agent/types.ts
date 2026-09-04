@@ -575,7 +575,7 @@ export type AgentRolloutState = {
 
 /** Entities an approved tool produced, projected from its durable receipt. */
 export type AgentRunArtifactKind =
-  | 'emerging_role_analysis'
+  | 'generated_role'
   | 'job_graph'
   | 'match_report'
   | 'job_posting_import'

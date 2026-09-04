@@ -26,7 +26,6 @@ from artifex.discovery.job_generator import (
     DirectedJobGenerationService,
     DirectedJobGenerator,
 )
-from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.evolution.ecosystem_topic_modeler import EcosystemTopicModeler
@@ -1116,21 +1115,6 @@ class AppProvider(Provider):
         return EmergingRoleDiscoveryRepository(session)
 
     @provide(scope=Scope.REQUEST)
-    def provide_emerging_role_service(
-        self,
-        repository: EmergingRoleDiscoveryRepository,
-        session: AsyncSession,
-        settings: Settings,
-        catalog_index: CatalogSemanticIndex,
-    ) -> EmergingRoleService:
-        return EmergingRoleService(
-            repository,
-            session,
-            settings,
-            catalog_index,
-        )
-
-    @provide(scope=Scope.REQUEST)
     def provide_job_evolution_repository(
         self,
         session: AsyncSession,
@@ -1217,6 +1201,57 @@ class AppProvider(Provider):
             skill_candidates=skill_candidates,
             job_skills=job_skills,
         )
+
+    @provide(scope=Scope.APP)
+    def provide_directed_job_generation_service_factory(
+        self,
+        generator: DirectedJobGenerator,
+        web_search: WebSearchService,
+    ) -> Callable[[AsyncSession], DirectedJobGenerationService]:
+        """Close over APP-scoped LLM/search singletons; rebuild per session.
+
+        Agent Action 执行端口没有 REQUEST 作用域的 DI 上下文，用该工厂在
+        执行会话内组装定向生成服务的全部 REQUEST 依赖。
+        """
+
+        def factory(session: AsyncSession) -> DirectedJobGenerationService:
+            quality_evaluations = JobQualityEvaluationRepository(session)
+            outbox = OutboxRepository(session)
+            return DirectedJobGenerationService(
+                session=session,
+                discovery=EmergingRoleDiscoveryRepository(session),
+                jobs=JobRepository(session),
+                job_service=JobService(
+                    JobRepository(session),
+                    session,
+                    outbox,
+                    quality_evaluation_repository=quality_evaluations,
+                    status_repository=JobStatusRepository(session),
+                    comprehensive_quality_repository=(
+                        JobComprehensiveQualityRepository(session)
+                    ),
+                ),
+                data_source_service=DataSourceService(
+                    DataSourceRepository(session),
+                    session,
+                    SourceDiscoveryRepository(session),
+                    outbox,
+                ),
+                ecosystem=EcosystemTrendRepository(session),
+                revisions=ExtractionRevisionService(
+                    session,
+                    ExtractionRepository(session),
+                    AuditLogRepository(session),
+                    outbox,
+                ),
+                generator=generator,
+                web_search=web_search,
+                quality_evaluations=quality_evaluations,
+                skill_candidates=EcosystemSkillCandidateRepository(session),
+                job_skills=JobSkillRepository(session),
+            )
+
+        return factory
 
     @provide(scope=Scope.REQUEST)
     def provide_panorama_repository(
@@ -1810,6 +1845,9 @@ class AppProvider(Provider):
         settings: Settings,
         web_search_service: WebSearchService,
         catalog_index: CatalogSemanticIndex,
+        directed_job_generation_factory: Callable[
+            [AsyncSession], DirectedJobGenerationService
+        ],
     ) -> GraphAttemptRunner:
         return DurableAgentGraphRunner(
             session_factory,
@@ -1819,6 +1857,7 @@ class AppProvider(Provider):
             neo4j_session_factory,
             web_search_service,
             catalog_index,
+            directed_job_generation_factory,
         )
 
     @provide(scope=Scope.APP)

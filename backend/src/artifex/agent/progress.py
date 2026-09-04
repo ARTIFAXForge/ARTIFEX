@@ -114,8 +114,7 @@ _TOOL_ACTIONS = {
     "data_sources.create": "数据源创建",
     "data_sources.search": "数据源检索",
     "ecosystem.trends": "技术生态趋势查询",
-    "emerging_jobs.analyze": "新兴岗位发现分析",
-    "emerging_jobs.candidates": "新兴岗位候选查询",
+    "emerging_jobs.generate": "新岗位定向生成",
     "evaluations.get": "评测运行结果查询",
     "fields.search": "职业领域检索",
     "graphs.generate_job": "岗位知识图谱生成",
@@ -175,7 +174,7 @@ class AgentProgressNarrator:
                 "job_import": "正在根据补充信息继续准备岗位描述导入",
                 "matching": "正在根据补充信息继续核对岗位和简历",
                 "graph": "正在根据补充信息继续定位岗位图谱目标",
-                "emerging_analysis": "正在根据补充信息继续准备新兴岗位分析",
+                "emerging_generate": "正在根据补充信息继续准备新岗位定向生成",
             }
             return resumed.get(task, "正在根据你补充的信息继续处理任务")
 
@@ -198,8 +197,7 @@ class AgentProgressNarrator:
             "evaluation": "正在确认需要查看的评测任务与真实指标",
             "skill_search": "正在梳理技能名称、登记别名与分类筛选条件",
             "field_search": "正在确认需要查找的已发布职业领域",
-            "emerging_analysis": "正在梳理新兴岗位发现需求和分析条件",
-            "emerging_candidates": "正在梳理新兴岗位候选的查询条件",
+            "emerging_generate": "正在梳理新岗位生成方向与发布条件",
             "resume_search": "正在确认可用简历的查找条件",
             "web_search": "正在梳理需要查询的公开网页资料",
             "job_search": "正在梳理岗位名称、领域和技能查询条件",
@@ -276,18 +274,11 @@ class AgentProgressNarrator:
                 if count is not None
                 else "正在核对目标数据源，并准备导入岗位描述"
             )
-        if name == "emerging_jobs.candidates":
-            topic = _safe_public_topic(arguments.get("name_query"))
+        if name == "emerging_jobs.generate":
+            topic = _safe_public_topic(arguments.get("direction"))
             if topic:
-                return f"正在查找与「{topic}」相关的新兴岗位候选"
-            if arguments.get("candidate_id"):
-                return "正在读取指定新兴岗位候选的详细信息"
-            return "正在查询当前工作区已有的新兴岗位候选"
-        if name == "emerging_jobs.analyze":
-            threshold = arguments.get("novelty_threshold")
-            if isinstance(threshold, (int, float)) and not isinstance(threshold, bool):
-                return f"正在按新颖度阈值 {threshold:g} 准备新兴岗位发现分析"
-            return "正在准备新兴岗位发现分析，并核对分析条件"
+                return f"正在准备生成并发布新岗位，方向为「{topic}」"
+            return "正在准备新岗位定向生成，并核对发布条件"
         if name == "web.search":
             topic = _safe_public_topic(arguments.get("query"))
             return (
@@ -339,8 +330,6 @@ class AgentProgressNarrator:
             return f"正在整理 {count} 个匹配数据源的信息"
         if name == "resumes.search" and count is not None:
             return f"正在整理 {count} 份可用简历的信息"
-        if name == "emerging_jobs.candidates" and count is not None:
-            return f"正在整理 {count} 个新兴岗位候选的信息"
         if name == "skills.search" and count is not None:
             return f"正在整理 {count} 项技能及其登记别名"
         if name == "fields.search" and count is not None:
@@ -360,7 +349,7 @@ class AgentProgressNarrator:
             "job_postings.import": "正在整理岗位描述导入任务的受理结果",
             "graphs.generate_job": "正在整理岗位知识图谱任务的入队结果",
             "matching.create_match": "正在整理人岗匹配评分和技能差异",
-            "emerging_jobs.analyze": "正在整理新兴岗位发现分析结果",
+            "emerging_jobs.generate": "正在整理新岗位定向生成的发布结果",
             "recommendations.get": "正在整理已有能力提升建议及可执行事项",
             "learning_paths.get": "正在整理成长步骤及完成情况",
             "resumes.profile": "正在整理已解析简历的结构化技能画像",
@@ -456,9 +445,7 @@ class AgentProgressNarrator:
             ("graph_search", "jobs.search"): "正在继续读取岗位技能图谱",
             ("graph_search", "fields.search"): "正在继续读取职业领域技能图谱",
             ("ecosystem_trends", "ecosystem.trends"): "正在整理技术趋势及跨来源依据",
-            ("emerging_candidates", "emerging_jobs.candidates"): (
-                "正在整理新兴岗位候选信息"
-            ),
+            ("emerging_generate", "jobs.search"): "正在继续读取生成岗位的参照信息",
             ("web_search", "web.search"): "正在整理公开网页资料",
         }
         return transitions.get((task, tool_name), "正在确认下一步处理方式")
@@ -473,8 +460,6 @@ class AgentProgressNarrator:
             return f"已找到 {count} 个匹配的数据源"
         if name == "resumes.search" and count is not None:
             return f"已找到 {count} 份可用于匹配的简历"
-        if name == "emerging_jobs.candidates" and count is not None:
-            return f"已找到 {count} 个符合条件的新兴岗位候选"
         counted_actions = {
             "skills.search": ("项匹配技能及登记别名", "已找到"),
             "fields.search": ("个匹配的职业领域", "已找到"),
@@ -509,12 +494,14 @@ class AgentProgressNarrator:
             ):
                 return f"已完成人岗匹配分析，综合匹配度为 {score:.0%}"
             return "已完成人岗匹配分析"
-        if name == "emerging_jobs.analyze":
-            candidates = _safe_count(output.get("candidate_count"))
+        if name == "emerging_jobs.generate":
+            if output.get("idempotent_replay"):
+                return "该生成请求此前已完成，正在返回已发布岗位"
+            name_value = _safe_public_topic(output.get("job_name"))
             return (
-                f"已完成新兴岗位发现分析，识别出 {candidates} 个候选"
-                if candidates is not None
-                else "已完成新兴岗位发现分析"
+                f"已生成并发布新岗位「{name_value}」"
+                if name_value
+                else "已生成并发布新岗位"
             )
         if output.get("found") is False:
             return f"未找到对应的{_TOOL_ACTIONS.get(name, name)}记录"
@@ -543,7 +530,7 @@ def _task_kind(user_message: str) -> str:
         (("job_postings.import", "1"), "job_import"),
         (("matching.create_match", "1"), "matching"),
         (("graphs.generate_job", "1"), "graph"),
-        (("emerging_jobs.analyze", "1"), "emerging_analysis"),
+        (("emerging_jobs.generate", "1"), "emerging_generate"),
     ):
         decision = explicit_tool_intent(*exact_ref, user_message)
         if decision is not None and decision[0]:
@@ -586,11 +573,7 @@ def _task_kind(user_message: str) -> str:
     if any(word in text for word in ("评测结果", "评测任务", "评测指标")):
         return "evaluation"
     if any(token in text for token in ("新兴", "新职业", "emerging")):
-        discovers = any(token in text for token in ("发现", "识别", "挖掘", "运行"))
-        analyzes_new = "分析" in text and "候选" not in text
-        if discovers or analyzes_new:
-            return "emerging_analysis"
-        return "emerging_candidates"
+        return "emerging_generate"
     if is_source:
         if any(token in text for token in ("创建", "新建", "新增", "添加")):
             return "source_create"

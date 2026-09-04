@@ -1,13 +1,12 @@
-"""新兴岗位发现：识别萌芽/新兴岗位并生成候选岗位定义（含评测机制）。
+"""新兴岗位发现：定向生成并发布新岗位（LLM + 证据门控）。
 
 模块结构：
 - :mod:`artifex.discovery.schema`   不可变领域对象
 - :mod:`artifex.discovery.novelty`  技能画像新颖度
 - :mod:`artifex.discovery.cluster`  新颖岗位聚类
 - :mod:`artifex.discovery.define`   候选岗位定义生成
-- :mod:`artifex.discovery.pipeline` 纯编排
-- :mod:`artifex.discovery.evaluate` 评测指标
-- :mod:`artifex.discovery.service`  面向 API 的服务编排
+- :mod:`artifex.discovery.pipeline` 纯编排（分析层，被定向生成复用）
+- :mod:`artifex.discovery.job_generator` 定向生成并发布服务
 """
 
 from artifex.discovery.pipeline import (
@@ -19,7 +18,6 @@ from artifex.discovery.pipeline import (
     DEFAULT_TITLE_RATIO,
     run_discovery,
 )
-from artifex.discovery.service import EmergingRoleService
 from artifex.discovery.schema import (
     DiscoveryAnalysisResult,
     EmergingRoleCandidateResult,
@@ -36,7 +34,6 @@ __all__ = [
     "DEFAULT_TITLE_RATIO",
     "DiscoveryAnalysisResult",
     "EmergingRoleCandidateResult",
-    "EmergingRoleService",
     "JobListing",
     "ListingSkill",
     "run_discovery",

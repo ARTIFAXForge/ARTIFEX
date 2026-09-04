@@ -11,14 +11,6 @@ import {
   listEvaluationFailures,
 } from '../features/evaluation/api.ts'
 import {
-  analyzeEmergingRoles,
-  buildCandidatePath,
-  buildCandidatesPath,
-  editEmergingRoleCandidate,
-  getEmergingRoleCandidate,
-  listEmergingRoleCandidates,
-} from '../features/emerging-jobs/api.ts'
-import {
   createGraphSnapshot,
   deleteGraphSnapshot,
   getFieldGraph,
@@ -141,56 +133,6 @@ describe('evaluation API request contract', () => {
     assert.equal(isEvaluationRunActive('running'), true)
     assert.equal(isEvaluationRunActive('succeeded'), false)
     assert.equal(isEvaluationRunActive('failed'), false)
-  })
-})
-
-describe('emerging-role API request contract', () => {
-  it('builds candidate paths with encoding and pagination', () => {
-    assert.equal(
-      buildCandidatesPath(),
-      '/emerging-jobs/candidates?page=1&page_size=20',
-    )
-    assert.equal(
-      buildCandidatesPath({ page: 4, pageSize: 8 }),
-      '/emerging-jobs/candidates?page=4&page_size=8',
-    )
-    assert.equal(
-      buildCandidatePath('candidate / 1'),
-      '/emerging-jobs/candidates/candidate%20%2F%201',
-    )
-  })
-
-  it('omits absent optional fields and forwards present review fields', async () => {
-    const requests = captureRequests()
-    const controller = new AbortController()
-
-    await analyzeEmergingRoles()
-    await analyzeEmergingRoles({ noveltyThreshold: 0.72, minClusterMembers: 5 }, controller.signal)
-    await listEmergingRoleCandidates()
-    await listEmergingRoleCandidates({ page: 2, pageSize: 6, signal: controller.signal })
-    await getEmergingRoleCandidate('candidate / 1', controller.signal)
-    await editEmergingRoleCandidate('candidate_1', {}, controller.signal)
-    await editEmergingRoleCandidate('candidate_1', {
-      name: 'AI 安全工程师',
-      summary: '新兴岗位摘要',
-      status: 'approved',
-    })
-
-    assert.deepEqual(JSON.parse(String(requests[0]?.init?.body)), {})
-    assert.deepEqual(JSON.parse(String(requests[1]?.init?.body)), {
-      novelty_threshold: 0.72,
-      min_cluster_members: 5,
-    })
-    assert.equal(
-      requests[3]?.url,
-      '/api/v1/emerging-jobs/candidates?page=2&page_size=6',
-    )
-    assert.deepEqual(JSON.parse(String(requests[5]?.init?.body)), {})
-    assert.deepEqual(JSON.parse(String(requests[6]?.init?.body)), {
-      name: 'AI 安全工程师',
-      summary: '新兴岗位摘要',
-      status: 'approved',
-    })
   })
 })
 

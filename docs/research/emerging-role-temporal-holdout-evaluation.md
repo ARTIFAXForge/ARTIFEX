@@ -1,5 +1,8 @@
 # 新兴岗位发现 · 真实历史时间留出评测
 
+> [!NOTE]
+> 链路状态更新：该报告针对的「分析发现」链（含 evaluate.py、llm_refine.py 与 benchmark 脚本）已于 2026-09-04 下线删除；其中的算法评测结论对定向生成链复用的分析算法（pipeline.py）仍有历史参考价值。
+
 > 评测日期：2026-09-01；分析版本 `emerging-role-discovery/1.5`（生产纯函数管线）
 >
 > 抽取：生产 job-extraction profile（`configs/llm.json`：mimo-v2.5，temperature=0，Prompt 1.3.3 / Schema 1.3.0）

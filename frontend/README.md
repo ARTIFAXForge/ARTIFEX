@@ -223,7 +223,6 @@ frontend/
 │   │   ├── data-sources/          # 数据源配置、手工导入和生命周期
 │   │   ├── imports/               # 导入创建、轮询、条目明细与任务操作
 │   │   ├── jobs/                  # 岗位、AI 生成/优化、版本差异与归档恢复
-│   │   ├── emerging-jobs/         # 新岗位发现候选池 API 客户端（无页面，经 Agent Tool 触达）
 │   │   ├── evidence-quality/      # JD 质量、原因、证据和跨源复用
 │   │   ├── candidate-workflow/    # 简历解析、匹配、差距与成长建议
 │   │   ├── graphs/                # 实时领域/岗位图谱浏览与快照
