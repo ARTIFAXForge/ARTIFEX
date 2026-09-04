@@ -159,11 +159,6 @@
   font-size: var(--text-xs);
 }
 
-.insight-board__summary-item > .insight-board__summary-value-label {
-  margin-block-end: -2px;
-  line-height: 1.2;
-}
-
 .insight-board__summary-item > button {
   justify-self: start;
   padding: 0;
@@ -1045,74 +1040,6 @@
 .insight-board__radial.is-empty strong {
   color: var(--n-900);
   font-size: var(--text-lg);
-}
-
-/* Cross validation rows */
-
-.insight-board__validation {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insight-board__validation-item {
-  min-inline-size: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.insight-board__validation-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.insight-board__validation-head span {
-  color: var(--n-900);
-  font-size: var(--text-xs);
-}
-
-.insight-board__validation-head strong {
-  color: var(--n-900);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.insight-board__validation-bar {
-  block-size: 6px;
-  border-radius: 999px;
-  background: var(--n-150);
-  overflow: hidden;
-}
-
-.insight-board__validation-bar > span {
-  display: block;
-  block-size: 100%;
-  border-radius: 999px;
-  background: var(--state-success);
-}
-
-.insight-board__validation-item small {
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  line-height: 1.4;
-}
-
-.insight-board__validation-item.is-empty {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  color: var(--n-600);
-  font-size: var(--text-xs);
-}
-
-.insight-board__validation-item.is-empty strong {
-  color: var(--n-900);
-  font-size: var(--text-sm);
 }
 
 /* Field growth, tables, and jobs */
