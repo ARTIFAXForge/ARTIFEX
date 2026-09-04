@@ -45,8 +45,6 @@ export type EvaluationPageProps = {
 }
 
 type PhaseChoice = {
-  /** 空串表示全量；否则是 sample_limits 里的一个数。 */
-  sampleLimit: string
   /** 空串表示沿用该阶段场景的默认模型。 */
   model: string
   /** 输入时暂存字符串，允许用户清空后重填；发起前再校验为 1–40 的整数。 */
@@ -79,9 +77,7 @@ function formatTime(value: string | null, english: boolean): string {
 }
 
 function defaultChoice(capability: AcceptancePhaseCapability): PhaseChoice {
-  // 默认抽最小的样本：全量一次是上百次真实模型调用，必须由用户明确选择。
   return {
-    sampleLimit: String(capability.total_cases > 0 ? Math.min(10, capability.total_cases) : ''),
     model: capability.default_model ?? '',
     concurrency: String(capability.default_concurrency),
   }
@@ -179,7 +175,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
     try {
       const run = await createAcceptanceRun({
         phase: capability.phase,
-        sampleLimit: choice.sampleLimit ? Number(choice.sampleLimit) : null,
+        sampleLimit: null,
         model: choice.model || null,
         concurrency,
       })
@@ -242,8 +238,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
       <p className="evaluation-page__lead">
         {text(
-          '三个按钮各自真调生产抽取器跑冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以选择样本数、模型和并发数。同一时间只能运行一项评测，进度显示在卡片上，结果在右侧抽屉里查看。',
-          'Each button runs the production extractors over the frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Choose the sample size, model, and concurrency for each run. Only one evaluation can run at a time; progress shows on the card and results open in a side drawer.',
+          '三个按钮各自真调生产抽取器跑完整冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以选择模型和并发数。同一时间只能运行一项评测，进度显示在卡片上，结果在右侧抽屉里查看。',
+          'Each button runs the production extractors over the complete frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Choose the model and concurrency for each run. Only one evaluation can run at a time; progress shows on the card and results open in a side drawer.',
         )}
       </p>
 
@@ -286,7 +282,6 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                   key={capability.phase}
                   capability={capability}
                   choice={choices[capability.phase] ?? defaultChoice(capability)}
-                  sampleLimits={capabilityData.sample_limits}
                   maxConcurrency={capabilityData.max_concurrency}
                   canRun={canRun}
                   starting={startingPhase === capability.phase}
@@ -360,7 +355,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
         {runsStatus === 'ready' && runsData && runsData.items.length === 0 && (
           <ResourceEmpty
             title={text('还没有评测运行', 'No evaluation runs yet')}
-            description={text('从上面三张卡片选样本数和模型后发起，运行会在这里排队、显示进度并给出判定。', 'Pick a sample size and model on one of the cards above to start. Runs queue here with live progress and a verdict.')}
+            description={text('从上面三张卡片选择模型和并发数后发起，运行会使用完整冻结数据集，并在这里排队、显示进度和判定。', 'Choose a model and concurrency on one of the cards above to start. Runs use the complete frozen dataset and queue here with live progress and a verdict.')}
             headingLevel={3}
           />
         )}
@@ -455,7 +450,6 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 function PhaseCard({
   capability,
   choice,
-  sampleLimits,
   maxConcurrency,
   canRun,
   starting,
@@ -473,7 +467,6 @@ function PhaseCard({
 }: {
   capability: AcceptancePhaseCapability
   choice: PhaseChoice
-  sampleLimits: number[]
   maxConcurrency: number
   canRun: boolean
   starting: boolean
@@ -490,11 +483,9 @@ function PhaseCard({
   text: TextFn
 }) {
   const titleId = useId()
-  const sampleId = useId()
   const modelId = useId()
   const concurrencyId = useId()
   const concurrencyHelpId = useId()
-  const limits = sampleLimits.filter((value) => value > 0 && value < capability.total_cases)
   const ownsActiveRun = activeRunId !== null && activePhase === capability.phase
   const latestActive = ownsActiveRun
     && latestRun !== null
@@ -563,20 +554,6 @@ function PhaseCard({
         </div>
       </dl>
       <div className="evaluation-phase-card__controls">
-        <label htmlFor={sampleId}>
-          <span>{text('样本数', 'Sample size')}</span>
-          <ThemedSelect
-            id={sampleId}
-            value={choice.sampleLimit}
-            onValueChange={(value) => onChoiceChange({ ...choice, sampleLimit: value })}
-            disabled={!canRun || busy || startingAny}
-          >
-            {limits.map((limit) => (
-              <option key={limit} value={String(limit)}>{text(`前 ${limit} 条（抽样）`, `First ${limit} (sample)`)}</option>
-            ))}
-            <option value="">{text(`全量 ${capability.total_cases} 条`, `All ${capability.total_cases} cases`)}</option>
-          </ThemedSelect>
-        </label>
         <label htmlFor={modelId}>
           <span>{text('评测模型', 'Evaluation model')}</span>
           <ThemedSelect
@@ -633,7 +610,7 @@ function PhaseCard({
                     : text('开始评测', 'Start evaluation')}
           </button>
         )}
-        {choice.sampleLimit === '' && canRun && !busy && !startingAny && (
+        {canRun && !busy && !startingAny && (
           <span className="evaluation-phase-card__warning">
             {text('全量运行是上百次真实模型调用，分钟级耗时并产生费用。', 'A full run makes hundreds of real model calls, takes minutes and costs tokens.')}
           </span>

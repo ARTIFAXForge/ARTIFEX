@@ -243,11 +243,12 @@ describe('EvaluationPage', () => {
     expect(screen.getByRole('article', { name: '人岗匹配' })).toBeVisible()
     expect(screen.getByText('xh-202621-acceptance-v1')).toBeVisible()
     expect(screen.getByText('为保证评测稳定，请不要在评测时使用其他功能')).toBeVisible()
+    expect(within(jd).queryByRole('combobox', { name: '样本数' })).not.toBeInTheDocument()
     expect(within(jd).getByRole('spinbutton', { name: /^并发数/ })).toHaveValue(4)
     expect(within(jd).getByRole('spinbutton', { name: /^并发数/ })).toHaveAttribute('max', '40')
   })
 
-  it('starts a sampled run with the default model and opens it', async () => {
+  it('starts a full run with the default model and opens it', async () => {
     const user = userEvent.setup()
     const onOpenRun = vi.fn()
     render(<EvaluationPage canRun onOpenRun={onOpenRun} />)
@@ -258,10 +259,10 @@ describe('EvaluationPage', () => {
     await user.type(concurrency, '40')
     await user.click(within(resume).getByRole('button', { name: '开始评测' }))
 
-    // 默认抽最小样本、沿用场景默认模型：全量是上百次真实模型调用，必须由用户明确选。
+    // 页面固定跑完整冻结集，仍沿用该阶段的默认模型并允许调整并发数。
     await waitFor(() => expect(createAcceptanceRun).toHaveBeenCalledWith({
       phase: 'resume',
-      sampleLimit: 10,
+      sampleLimit: null,
       model: 'mimo-v2.5',
       concurrency: 40,
     }))
