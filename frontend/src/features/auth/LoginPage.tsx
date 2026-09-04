@@ -1,5 +1,4 @@
 import {
-  CirclePlay,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -92,23 +91,6 @@ function AuthBrand() {
   )
 }
 
-function AuthMedia() {
-  const { text } = useUiLanguage()
-  return (
-    <aside className="login-media" aria-label={text('ARTIFEX 品牌短片预留区域', 'ARTIFEX brand video area')}>
-      <div className="login-media__frame" data-video-slot>
-        <div className="login-media__placeholder" role="note">
-          <span className="login-media__play" aria-hidden="true">
-            <CirclePlay size={34} strokeWidth={1.45} />
-          </span>
-          <strong>{text('品牌短片位置已预留', 'Brand video space reserved')}</strong>
-          <p>{text('建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。', 'Recommended: 4:5 portrait video, muted loop, 8–12 seconds.')}</p>
-        </div>
-      </div>
-    </aside>
-  )
-}
-
 function LoginScaffold({
   children,
   description,
@@ -131,7 +113,6 @@ function LoginScaffold({
             {children}
           </div>
         </div>
-        <AuthMedia />
       </section>
     </main>
   )

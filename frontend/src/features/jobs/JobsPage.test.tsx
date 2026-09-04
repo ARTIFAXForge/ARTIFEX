@@ -656,11 +656,15 @@ describe('JobsPage detail actions', () => {
     expect(mockedGetLatestGenerationTrends).not.toHaveBeenCalled()
   })
 
-  it('limits the status filter to all, published, and archived', async () => {
+  it('defaults to published and limits the status filter to all, published, and archived', async () => {
     const user = userEvent.setup()
     render(<JobsPage onJobSelected={vi.fn()} onJobClosed={vi.fn()} />)
 
     const statusFilter = await screen.findByRole('combobox', { name: '状态' })
+    expect(statusFilter).toHaveAttribute('data-value', 'published')
+    await waitFor(() => expect(mockedGetJobs).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, status: 'published' }),
+    ))
     await user.click(statusFilter)
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '全部状态',

@@ -12,9 +12,16 @@ async function loginWithPassword(
 }
 
 test('登录页展示组织声明的方式并在提交前完成字段校验', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/login')
 
   await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
+  await expect(page.locator('.login-media')).toHaveCount(0)
+  const horizontalOffset = await page.locator('.login-panel').evaluate((panel) => {
+    const panelRect = panel.getBoundingClientRect()
+    return Math.abs(panelRect.left + panelRect.width / 2 - window.innerWidth / 2)
+  })
+  expect(horizontalOffset).toBeLessThan(1)
   await expect(page.getByRole('button', { name: '飞书', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '钉钉', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '微信', exact: true })).toBeVisible()
@@ -167,12 +174,11 @@ test('已登录账号仍可验证现有密码并接受新工作区邀请', async
   await expect(invitedWorkspace).toContainText('分析员')
 })
 
-test('窄屏登录保留完整表单并隐藏非关键媒体占位', async ({ page }) => {
+test('窄屏登录保留完整的居中表单且不渲染媒体区', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/login')
 
   await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
   await expect(page.getByLabel(/^邮箱/)).toBeVisible()
-  await expect(page.locator('.login-media')).toHaveCount(1)
-  await expect(page.locator('.login-media')).toBeHidden()
+  await expect(page.locator('.login-media')).toHaveCount(0)
 })

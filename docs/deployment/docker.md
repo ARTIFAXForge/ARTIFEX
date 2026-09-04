@@ -10,6 +10,8 @@
 - `embedding`：独立 Hugging Face Text Embeddings Inference（TEI）实例，加载
   `BAAI/bge-m3` 并向后端提供 OpenAI-compatible `/v1/embeddings`；
 - `reranker`：可选的第二个 TEI 实例，通过 `rerank` profile 提供 `/rerank`；
+- `lora-model`：可选的 vLLM 实例，通过 `compose.lora.yaml` 加载
+  Qwen3.5-0.8B LoRA checkpoint-1600；
 - `migration`：一次性执行 PostgreSQL Alembic、LangGraph Checkpoint 和 Neo4j migration；
 - `postgres`：业务事实数据库；
 - `neo4j`：由 PostgreSQL 重建的图谱投影；
@@ -22,6 +24,10 @@ Docker 命名卷中；BGE-M3 与可选 Reranker 模型缓存在各自模型卷�
 模型运行时与 API 镜像相互隔离：默认 backend 安装不会解析或下载本地 ML extra。
 只有显式执行 `uv sync --extra local-ml` 的非默认进程内部署才会安装
 `FlagEmbedding/Torch/CUDA`。
+
+LoRA 权重同样不进入应用镜像或 Git。需要本地岗位抽取时，使用独立的 vLLM 容器、
+宿主机只读 adapter 挂载和专用 LLM profile；完整步骤见
+[`local-lora-docker.md`](local-lora-docker.md)。
 
 ## 首次启动
 
