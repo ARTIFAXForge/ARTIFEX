@@ -159,6 +159,12 @@ backend 镜像的 HEALTHCHECK `start-period` 为 240s：启动依赖检查会真
 的 Worker-bearing 后端实例，避免每个 API 副本重复放大 LLM 并发。启用
 `ARTIFEX_AGENT_WORKER_ENABLED=true` 前，必须确认 `migration` 已完成 Checkpoint schema。
 
+单机栈（仓库根的 `compose.yaml`）默认 `ARTIFEX_AGENT_WORKER_ENABLED=true`：它的
+`migration` 服务会跑 `python tools/setup_agent_checkpoints.py`，而 `backend`
+`depends_on` 它 `service_completed_successfully`，Checkpoint schema 在 backend 启动前
+必定就绪。多主机栈（`deployments/docker/multi-host/app/`）仍默认 `false`——那里的
+`migration` 挂在 `migrate` profile 下、由人工触发，`backend` 不等它。
+
 前端生产入口应放在 TLS 反向代理后。数据库服务默认不映射宿主机端口；如果使用云数据库，
 应通过受控的 Compose override 替换连接地址，而不是把数据库密码写入镜像。
 

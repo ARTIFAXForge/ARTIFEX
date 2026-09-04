@@ -21,7 +21,11 @@ x-backend-environment: &backend-environment
   ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: ${ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE:-offline-training-relabel}
   ARTIFEX_EMBEDDED_WORKERS_ENABLED: ${ARTIFEX_EMBEDDED_WORKERS_ENABLED:-true}
   ARTIFEX_RESUME_WORKER_CONCURRENCY: ${ARTIFEX_RESUME_WORKER_CONCURRENCY:-4}
-  ARTIFEX_AGENT_WORKER_ENABLED: ${ARTIFEX_AGENT_WORKER_ENABLED:-false}
+  # 「Agent 工作台」是前端的置顶导航项；Worker 关掉时它的所有写请求都是 503，
+  # 按部署说明起来的系统里点开就报错。本栈的 migration 服务已经跑过
+  # setup_agent_checkpoints.py，而 backend 又 depends_on 它 completed_successfully，
+  # 所以 Checkpoint schema 在 backend 启动前必定就绪，可以安全地默认打开。
+  ARTIFEX_AGENT_WORKER_ENABLED: ${ARTIFEX_AGENT_WORKER_ENABLED:-true}
   # 开放世界生态趋势扫描（17 源采集 → 新技能/新岗位候选）。未透出时 settings 默认 false，
   # 整条“新岗位/新技能发现”链路在随附部署里永远不会有数据。
   ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED: ${ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED:-false}
