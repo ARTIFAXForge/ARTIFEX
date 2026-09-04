@@ -145,6 +145,9 @@ describe('LoginPage SSO callback recovery', () => {
       </AuthContext.Provider>,
     )
 
+    expect(
+      screen.queryByLabelText('ARTIFEX 品牌短片预留区域'),
+    ).not.toBeInTheDocument()
     const iconSources = [
       ['微信', 'auth-wechat.svg'],
       ['飞书', 'auth-feishu.svg'],

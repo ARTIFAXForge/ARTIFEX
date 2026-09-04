@@ -40,6 +40,25 @@
   box-shadow: none;
 }
 
+.login-page--default,
+.login-page--bootstrap,
+.login-page--status {
+  background: var(--login-panel);
+}
+
+.login-surface--default,
+.login-surface--status {
+  width: min(100%, 720px);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--login-panel);
+}
+
+.login-surface--bootstrap {
+  width: min(100%, 900px);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--login-panel);
+}
+
 .login-panel {
   min-width: 0;
   display: flex;
