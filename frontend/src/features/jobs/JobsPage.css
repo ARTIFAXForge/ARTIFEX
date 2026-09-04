@@ -272,7 +272,8 @@
 }
 
 .app-shell--workbench .jobs-page__optimization-panel,
-.app-shell--workbench .jobs-page__optimization-result {
+.app-shell--workbench .jobs-page__optimization-result,
+.app-shell--workbench .jobs-page__generation-result {
   display: grid;
   gap: var(--space-4);
 }
@@ -493,7 +494,7 @@
   font-size: var(--text-sm);
 }
 
-.app-shell--workbench .jobs-page__optimization-block > ul:not(.jobs-page__optimization-skill-list):not(.jobs-page__optimization-removal-list) {
+.app-shell--workbench .jobs-page__optimization-block > ul:not(.jobs-page__optimization-skill-list):not(.jobs-page__optimization-removal-list):not(.jobs-page__generation-reference-list):not(.jobs-page__generation-topic-list):not(.jobs-page__generation-source-list) {
   display: grid;
   gap: var(--space-1);
   margin: 0;
@@ -579,6 +580,74 @@
 
 .app-shell--workbench .jobs-page__optimization-evidence-chip.is-static {
   background: var(--n-50);
+}
+
+/* 生成证据面板的三张清单：参考岗位、匹配热点、未验证公开摘要。 */
+.app-shell--workbench .jobs-page__generation-reference-list,
+.app-shell--workbench .jobs-page__generation-topic-list,
+.app-shell--workbench .jobs-page__generation-source-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-shell--workbench .jobs-page__generation-reference-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--n-50);
+}
+
+.app-shell--workbench .jobs-page__generation-topic-list > li,
+.app-shell--workbench .jobs-page__generation-source-list > li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--n-50);
+}
+
+.app-shell--workbench .jobs-page__generation-topic-list > li > div,
+.app-shell--workbench .jobs-page__generation-source-list > li > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.app-shell--workbench .jobs-page__generation-reference-list strong,
+.app-shell--workbench .jobs-page__generation-topic-list strong {
+  color: var(--n-800);
+  font-size: var(--text-sm);
+}
+
+.app-shell--workbench .jobs-page__generation-reference-list span,
+.app-shell--workbench .jobs-page__generation-topic-list span,
+.app-shell--workbench .jobs-page__generation-source-list span {
+  color: var(--n-500);
+  font-size: var(--text-xs);
+}
+
+.app-shell--workbench .jobs-page__generation-topic-list span.is-verified {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--n-100);
+  color: var(--n-700);
+}
+
+.app-shell--workbench .jobs-page__generation-source-list a {
+  color: var(--n-800);
+  font-size: var(--text-sm);
+}
+
+.app-shell--workbench .jobs-page__generation-source-list > li > p {
+  color: var(--n-600);
+  font-size: var(--text-xs);
 }
 
 .app-shell--workbench .jobs-page__job-drawer .jobs-page__detail h4 {

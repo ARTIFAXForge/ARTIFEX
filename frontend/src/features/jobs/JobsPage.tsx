@@ -39,6 +39,7 @@ import {
   updateJob,
   type EcosystemTrendSnapshot,
   type EcosystemTrendTopic,
+  type GeneratedJobResult,
   type JobDetail,
   type JobLevel,
   type JobOptimizationResult,
@@ -282,14 +283,27 @@ const percent = (value: number): string => `${Math.round(value * 100)}%`
  * 必备技能与加分技能分开呈现。服务端在 required_skills / preferred_skills 两个数组里
  * 返回它们，把两者合并会丢掉岗位定义中「必备 vs 加分」这一关键区分。
  */
+/**
+ * 岗位技能分组。
+ *
+ * 每项技能都带着自己的证据 ID（岗位抽取证据 `evidence_ids` 与生态证据
+ * `ecosystem_evidence_ids`），此前只渲染名称与权重，能力要求因此是一句无法回溯
+ * 的断言。这里把数据源摊到每项技能下面：生态证据可点开原文，两者都没有时如实说明
+ * ——这是「支持人工核验」最低成本的一环。
+ *
+ * 岗位抽取证据只报条数不报编号：它没有对应的原文抽屉，编号本身是内部主键，抽屉里
+ * 不外露内部标识是既有约定（同一处也不显示 job_id / job_number / 领域代码）。
+ */
 function JobSkillGroup({
   title,
   hint,
   skills,
+  onOpenEvidence,
 }: {
   title: string
   hint: string
   skills: JobDetail['required_skills']
+  onOpenEvidence: (evidenceId: string, skillName: string) => void
 }): ReactNode {
   const { text } = useUiLanguage()
   return (
@@ -317,6 +331,21 @@ function JobSkillGroup({
               >
                 <span style={{ inlineSize: percent(skill.weight) }} />
               </div>
+              <EvidenceIdList
+                ids={skill.ecosystem_evidence_ids ?? []}
+                label={text('生态证据：', 'Ecosystem evidence:')}
+                onOpenEvidence={(evidenceId) => onOpenEvidence(evidenceId, skill.skill_name)}
+              />
+              {skill.evidence_ids.length > 0 && (
+                <p className="jobs-page__optimization-evidence">
+                  <span>{text(`岗位证据 ${skill.evidence_ids.length} 条`, `${skill.evidence_ids.length} job evidence items`)}</span>
+                </p>
+              )}
+              {skill.evidence_ids.length === 0 && (skill.ecosystem_evidence_ids ?? []).length === 0 && (
+                <p className="jobs-page__optimization-evidence">
+                  <span>{text('该技能暂无可核验的数据源。', 'This skill has no verifiable data source yet.')}</span>
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -770,6 +799,140 @@ function JobOptimizationResultPanel({
   )
 }
 
+/**
+ * 定向生成的证据与数据源。
+ *
+ * 后端每次生成都会返回参考岗位、匹配到的技术热点（含是否多源互证）、未验证的公开
+ * 网页摘要和聚类候选数，页面此前一条都不渲染——「这个新岗位凭什么这么定义」因此
+ * 没有出口，而它恰恰是幻觉防控里最该被看见的一环。
+ *
+ * 这些字段只存在于本次生成的响应里。岗位重新打开后要复核来源，看的是「证据质量」
+ * 页的生成依据，以及下方每项技能各自的数据源。
+ */
+function JobGenerationEvidencePanel({
+  result,
+  resolveFieldName,
+}: {
+  result: GeneratedJobResult
+  resolveFieldName: (fieldCode: string) => string
+}) {
+  const { text } = useUiLanguage()
+  const crossVerifiedTopics = result.matched_topics.filter((topic) => topic.robust_cross_source)
+  const topicEvidenceCount = result.matched_topics.reduce(
+    (total, topic) => total + topic.evidence_count,
+    0,
+  )
+
+  return (
+    <section
+      className="jobs-page__generation-result"
+      aria-labelledby="job-generation-evidence-heading"
+    >
+      <div className="jobs-page__optimization-result-heading">
+        <div>
+          <h4 id="job-generation-evidence-heading">{text('生成证据与数据源', 'Generation evidence and data sources')}</h4>
+          <p>{result.generation_summary}</p>
+        </div>
+        <span className="rw-pill rw-pill--published">{text('已发布', 'Published')}</span>
+      </div>
+
+      <dl className="jobs-page__optimization-facts">
+        <div>
+          <dt>{text('参考岗位', 'Reference jobs')}</dt>
+          <dd>{text(`${result.reference_jobs.length} 个`, `${result.reference_jobs.length} jobs`)}</dd>
+        </div>
+        <div>
+          <dt>{text('多源互证热点', 'Cross-verified trends')}</dt>
+          <dd>{text(`${crossVerifiedTopics.length} / ${result.matched_topics.length} 个`, `${crossVerifiedTopics.length} of ${result.matched_topics.length}`)}</dd>
+        </div>
+        <div>
+          <dt>{text('热点证据', 'Trend evidence')}</dt>
+          <dd>{text(`${topicEvidenceCount} 条`, `${topicEvidenceCount} items`)}</dd>
+        </div>
+        <div>
+          <dt>{text('公开网页摘要', 'Public web summaries')}</dt>
+          <dd>{text(`${result.web_sources.length} 条`, `${result.web_sources.length} items`)}</dd>
+        </div>
+        <div>
+          <dt>{text('聚类候选', 'Clustered candidates')}</dt>
+          <dd>{text(`${result.discovery_candidate_count} 个`, `${result.discovery_candidate_count} candidates`)}</dd>
+        </div>
+        <div>
+          <dt>{text('生成模型', 'Model')}</dt>
+          <dd>{result.model_name}</dd>
+        </div>
+        <div>
+          <dt>{text('模型调用', 'Model calls')}</dt>
+          <dd>{result.llm_requests} {text('次', 'calls')} · {result.input_tokens + result.output_tokens} tokens</dd>
+        </div>
+        <div>
+          <dt>{text('生成耗时', 'Duration')}</dt>
+          <dd>{(result.latency_ms / 1000).toFixed(1)} {text('秒', 'seconds')}</dd>
+        </div>
+      </dl>
+
+      <div className="jobs-page__optimization-block">
+        <strong>{text('目标方向', 'Target direction')}</strong>
+        <p>{result.direction}</p>
+      </div>
+
+      <div className="jobs-page__optimization-block">
+        <strong>{text(`参考岗位（${result.reference_jobs.length}）`, `Reference jobs (${result.reference_jobs.length})`)}</strong>
+        <p className="jobs-page__evidence-note">{text('本次生成的每项技能都必须来自这些已发布岗位的技能证据，或来自已通过多源门槛的生态技能候选。', 'Every generated skill must come from the verified skill evidence of these published jobs, or from ecosystem skill candidates that already passed the multi-source threshold.')}</p>
+        {result.reference_jobs.length ? (
+          <ul className="jobs-page__generation-reference-list">
+            {result.reference_jobs.map((reference) => (
+              <li key={reference.job_version_id}>
+                <strong>{reference.name}</strong>
+                <span>{resolveFieldName(reference.field)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p>{text('没有参考岗位。', 'No reference jobs.')}</p>}
+      </div>
+
+      <div className="jobs-page__optimization-block">
+        <strong>{text(`匹配的技术热点（${result.matched_topics.length}）`, `Matched technology trends (${result.matched_topics.length})`)}</strong>
+        {result.matched_topics.length ? (
+          <ul className="jobs-page__generation-topic-list">
+            {result.matched_topics.map((topic) => (
+              <li key={topic.topic_id}>
+                <div>
+                  <strong>{topic.capability_name}</strong>
+                  {/* 主题名与能力名常常相同（生态侧同名归一），相同就不重复占一行。 */}
+                  {topic.topic_name !== topic.capability_name && <span>{topic.topic_name}</span>}
+                  <span className={topic.robust_cross_source ? 'is-verified' : ''}>
+                    {topic.robust_cross_source ? text('多源互证', 'Cross-verified') : text('单源观察', 'Single source')}
+                  </span>
+                  <span>{text(`证据 ${topic.evidence_count} 条`, `${topic.evidence_count} evidence`)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="jobs-page__evidence-note">{text('本次生成没有匹配到技术热点，技能全部来自已发布岗位的技能证据。', 'No technology trend matched this generation; all skills come from the skill evidence of published jobs.')}</p>}
+      </div>
+
+      {result.web_sources.length > 0 && (
+        <div className="jobs-page__optimization-block">
+          <strong>{text(`未验证的公开网页摘要（${result.web_sources.length}）`, `Unverified public web summaries (${result.web_sources.length})`)}</strong>
+          <p className="jobs-page__evidence-note">{text('仅作为补充上下文参与生成，不能作为技能证据。', 'These only supply extra context to the model and can never serve as skill evidence.')}</p>
+          <ul className="jobs-page__generation-source-list">
+            {result.web_sources.map((source) => (
+              <li key={source.url}>
+                <div>
+                  <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+                  <span>{source.source}</span>
+                </div>
+                <p>{source.snippet}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function JobDialog({
   className = '',
   labelledBy,
@@ -851,6 +1014,7 @@ export function JobsPage({
   const [generationLevel, setGenerationLevel] = useState<JobLevel | ''>('')
   const [allowGenerationWebSearch, setAllowGenerationWebSearch] = useState(true)
   const [generationError, setGenerationError] = useState<string | null>(null)
+  const [generationResult, setGenerationResult] = useState<GeneratedJobResult | null>(null)
   const [generationTrendState, setGenerationTrendState] = useState<EcosystemTrendState>({ status: 'idle' })
   const [isEditingJob, setIsEditingJob] = useState(false)
   const [isSavingJob, setIsSavingJob] = useState(false)
@@ -1062,6 +1226,9 @@ export function JobsPage({
     setOptimizationError(null)
     setOptimizationConflict(false)
     setOptimizationResult(null)
+    // 生成证据跟着它所属的岗位走：切到别的岗位就丢弃，切回同一个岗位（生成成功后
+    // 立即选中的就是它）保留，否则刚生成的证据会被这次选中顺手清掉。
+    setGenerationResult((current) => (current?.job_id === jobId ? current : null))
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
@@ -1083,6 +1250,7 @@ export function JobsPage({
     setOptimizationError(null)
     setOptimizationConflict(false)
     setOptimizationResult(null)
+    setGenerationResult(null)
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
@@ -1195,6 +1363,7 @@ export function JobsPage({
       )
       if (controller.signal.aborted) return
       generationRequestRef.current = null
+      setGenerationResult(result)
       setIsGenerationOpen(false)
       setGenerationDirection('')
       setFeedback(
@@ -2160,6 +2329,13 @@ export function JobsPage({
                     />
                   )}
 
+                  {generationResult?.job_id === displayedDetailState.data.job_id && (
+                    <JobGenerationEvidencePanel
+                      result={generationResult}
+                      resolveFieldName={(fieldCode) => resolveFieldName(fieldCode)}
+                    />
+                  )}
+
                   <dl>
                     <div><dt>{text('数据源', 'Data sources')}</dt><dd>{formatJobSources(displayedDetailState.data.sources, english)}</dd></div>
                     <div><dt>{text('岗位版本', 'Job version')}</dt><dd>v{displayedDetailState.data.version}</dd></div>
@@ -2174,8 +2350,18 @@ export function JobsPage({
                   <section><h4>{text('岗位定义', 'Job definition')}</h4><p>{displayedDetailState.data.definition}</p></section>
                   <section><h4>{text('核心职责', 'Core responsibilities')}</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{text('暂无', 'None')}</p>}</section>
                   <section><h4>{text('应用场景', 'Application scenarios')}</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{text('暂无', 'None')}</p>}</section>
-                  <JobSkillGroup title={text('必备技能', 'Required skills')} hint={text('岗位要求必须具备的能力。', 'Capabilities required for this job.')} skills={displayedDetailState.data.required_skills} />
-                  <JobSkillGroup title={text('加分技能', 'Preferred skills')} hint={text('具备后更有竞争力，但不是硬性要求。', 'Helpful for competitiveness but not mandatory.')} skills={displayedDetailState.data.preferred_skills} />
+                  <JobSkillGroup
+                    title={text('必备技能', 'Required skills')}
+                    hint={text('岗位要求必须具备的能力。', 'Capabilities required for this job.')}
+                    skills={displayedDetailState.data.required_skills}
+                    onOpenEvidence={(evidenceId, skillName) => setTrendEvidence({ evidenceId, topicName: skillName })}
+                  />
+                  <JobSkillGroup
+                    title={text('加分技能', 'Preferred skills')}
+                    hint={text('具备后更有竞争力，但不是硬性要求。', 'Helpful for competitiveness but not mandatory.')}
+                    skills={displayedDetailState.data.preferred_skills}
+                    onOpenEvidence={(evidenceId, skillName) => setTrendEvidence({ evidenceId, topicName: skillName })}
+                  />
                   {!displayedDetailState.data.generated_quality && (
                     <small className="jobs-page__evidence-note">{text('暂无可用技能证据。', 'No skill evidence is available.')}</small>
                   )}
