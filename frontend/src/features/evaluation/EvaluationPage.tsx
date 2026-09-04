@@ -238,8 +238,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
       <p className="evaluation-page__lead">
         {text(
-          '三个按钮各自真调生产抽取器跑完整冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以选择模型和并发数。同一时间只能运行一项评测，进度显示在卡片上，结果在右侧抽屉里查看。',
-          'Each button runs the production extractors over the complete frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Choose the model and concurrency for each run. Only one evaluation can run at a time; progress shows on the card and results open in a side drawer.',
+          '三个按钮各自真调生产抽取器跑该阶段的完整冻结金标，再用冻结语义评分器判分；每次运行可以选择模型和并发数。同一时间只能运行一项评测，进度显示在卡片上，结果在右侧抽屉里查看。',
+          'Each button runs the production extractor over that phase\'s complete frozen gold set and grades the result with the frozen semantic scorer. Choose the model and concurrency for each run. Only one evaluation can run at a time; progress shows on the card and results open in a side drawer.',
         )}
       </p>
 
@@ -355,7 +355,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
         {runsStatus === 'ready' && runsData && runsData.items.length === 0 && (
           <ResourceEmpty
             title={text('还没有评测运行', 'No evaluation runs yet')}
-            description={text('从上面三张卡片选择模型和并发数后发起，运行会使用完整冻结数据集，并在这里排队、显示进度和判定。', 'Choose a model and concurrency on one of the cards above to start. Runs use the complete frozen dataset and queue here with live progress and a verdict.')}
+            description={text('从上面三张卡片选择模型和并发数后发起，运行会使用该阶段的完整冻结数据集，并在这里排队、显示进度和判定。', 'Choose a model and concurrency on one of the cards above to start. Runs use that phase\'s complete frozen dataset and queue here with live progress and a verdict.')}
             headingLevel={3}
           />
         )}
