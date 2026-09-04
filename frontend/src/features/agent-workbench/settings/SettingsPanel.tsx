@@ -1,5 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -11,6 +10,7 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
+import { useModalDialog } from '../../../components/overlays/useModalDialog'
 import type {
   AgentModelOption,
   AgentNotificationDeliveryCapabilities,
@@ -261,15 +261,10 @@ function SettingsPanelContent({
   const [diagnosticsCopyState, setDiagnosticsCopyState] = useState<
     'idle' | 'copied' | 'failed'
   >('idle')
-
-  // Escape 关闭：这是接管型面板的通用逃生口。
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const { initialFocusRef, panelRef } = useModalDialog<
+    HTMLButtonElement,
+    HTMLDivElement
+  >({ onClose })
 
   const readinessTone =
     readiness === null ? undefined : readiness.accepts_runs ? 'good' : 'bad'
@@ -471,23 +466,21 @@ function SettingsPanelContent({
           : text('使用服务端默认设置。', 'Using service defaults.')
 
   return (
-    <div
-      className="dsh-settings"
-      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key === 'Escape') onClose()
-      }}
-    >
+    <div className="dsh-settings">
       <button
         type="button"
         className="dsh-settings__mask"
-        aria-label={text('关闭 Agent 设置', 'Close Agent settings')}
+        aria-hidden="true"
+        tabIndex={-1}
         onClick={onClose}
       />
       <div
+        ref={panelRef}
         className="dsh-settings__panel"
         role="dialog"
         aria-modal="true"
         aria-label={text('Agent 设置', 'Agent settings')}
+        tabIndex={-1}
       >
         <aside className="dsh-settings__nav">
           <h1 className="dsh-settings__nav-title">{text('Agent 设置', 'Agent settings')}</h1>
@@ -496,6 +489,7 @@ function SettingsPanelContent({
               const Icon = item.icon
               return (
                 <button
+                  ref={activeSection === item.id ? initialFocusRef : undefined}
                   key={item.id}
                   type="button"
                   className="dsh-settings__nav-item"

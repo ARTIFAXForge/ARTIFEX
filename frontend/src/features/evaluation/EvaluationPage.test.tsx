@@ -284,6 +284,43 @@ describe('EvaluationPage', () => {
     expect(within(resume).getByText('还没有运行过')).toBeVisible()
   })
 
+  it('keeps the page-one phase cards polling while the table is on page two', async () => {
+    const user = userEvent.setup()
+    let pageOneCalls = 0
+    const finishedMatching: AcceptanceRun = {
+      ...runningRun,
+      status: 'succeeded',
+      completed_cases: runningRun.total_cases,
+      passed: true,
+      metrics: { matching_accuracy: 0.95 },
+      finished_at: '2026-09-04T02:04:00Z',
+    }
+    vi.mocked(listAcceptanceRuns).mockImplementation(async (options) => {
+      if (options?.page === 1) {
+        pageOneCalls += 1
+        return {
+          ...page([pageOneCalls === 1 ? runningRun : finishedMatching]),
+          total: 21,
+          has_next: true,
+        }
+      }
+      return { ...page([finishedRun]), page: 2, total: 21 }
+    })
+
+    render(<EvaluationPage canRun onOpenRun={vi.fn()} />)
+    const matching = await screen.findByRole('article', { name: '人岗匹配' })
+    expect(within(matching).getByRole('button', { name: '运行中…' })).toBeDisabled()
+
+    await user.click(await screen.findByRole('button', { name: '下一页' }))
+    await waitFor(() => expect(
+      vi.mocked(listAcceptanceRuns).mock.calls.some(([options]) => options?.page === 2),
+    ).toBe(true))
+
+    await waitFor(() => expect(pageOneCalls).toBeGreaterThan(1), { timeout: 5_000 })
+    expect(within(matching).getByRole('button', { name: '开始评测' })).toBeEnabled()
+    expect(within(matching).getByText('95.00%')).toBeVisible()
+  }, 7_000)
+
   it('lists runs with progress, sample badges and verdicts', async () => {
     vi.mocked(listAcceptanceRuns).mockResolvedValue(page([runningRun, finishedRun]))
     render(<EvaluationPage onOpenRun={vi.fn()} />)

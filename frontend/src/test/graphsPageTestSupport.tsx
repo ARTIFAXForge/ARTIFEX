@@ -7,7 +7,7 @@ import {
   vi,
 } from 'vitest'
 
-import { getOccupationFields } from '../features/fields/api'
+import { getAllOccupationFields, getOccupationFields } from '../features/fields/api'
 import { getJobs } from '../features/jobs/api'
 import {
   createGraphSnapshot,
@@ -30,6 +30,7 @@ vi.mock('../features/graphs/api', async (importOriginal) => ({
 }))
 vi.mock('../features/fields/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../features/fields/api')>(),
+  getAllOccupationFields: vi.fn(),
   getOccupationFields: vi.fn(),
 }))
 vi.mock('../features/jobs/api', async (importOriginal) => ({
@@ -205,6 +206,7 @@ export const mockedGetGraphSnapshotExport = vi.mocked(getGraphSnapshotExport)
 export const mockedGetJobGraph = vi.mocked(getJobGraph)
 export const mockedGetJobs = vi.mocked(getJobs)
 const mockedGetOccupationFields = vi.mocked(getOccupationFields)
+const mockedGetAllOccupationFields = vi.mocked(getAllOccupationFields)
 export const recentSnapshotKey = (workspaceId: string) => (
   `artifex.graphs.recent-snapshot:${workspaceId}`
 )
@@ -255,6 +257,7 @@ beforeEach(() => {
     },
   }))
   mockedGetOccupationFields.mockResolvedValue(fieldsPage)
+  mockedGetAllOccupationFields.mockResolvedValue(fieldsPage.items)
   mockedGetJobs.mockResolvedValue(emptyJobsPage)
   mockedGetFieldGraph.mockResolvedValue(fieldGraph)
   mockedGetJobGraph.mockResolvedValue(jobGraph)

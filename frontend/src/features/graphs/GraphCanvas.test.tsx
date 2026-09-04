@@ -124,6 +124,28 @@ describe('GraphCanvas StrictMode 生命周期', () => {
 })
 
 describe('GraphCanvas 键盘全流程', () => {
+  it('设为支点时只发一次聚焦回调，不再另发搜索回调覆盖路由', () => {
+    const onFocusBusinessIdsChange = vi.fn()
+    const onSearchQueryChange = vi.fn()
+    render(
+      <GraphCanvas
+        snapshot={snapshot}
+        focusNodeId="skill-1"
+        onFocusBusinessIdsChange={onFocusBusinessIdsChange}
+        onSearchQueryChange={onSearchQueryChange}
+      />,
+    )
+
+    fireEvent.keyDown(stage(), { key: ' ' })
+
+    expect(onFocusBusinessIdsChange).toHaveBeenCalledOnce()
+    expect(onFocusBusinessIdsChange).toHaveBeenCalledWith({
+      pivot: 'skill_python',
+      selection: 'skill_python',
+    })
+    expect(onSearchQueryChange).not.toHaveBeenCalled()
+  })
+
   it('回车打开详情，Esc 逐层关闭，最后一次不消费而是放行给宿主', () => {
     render(<GraphCanvas snapshot={snapshot} focusNodeId="job-1" />)
     const surface = stage()

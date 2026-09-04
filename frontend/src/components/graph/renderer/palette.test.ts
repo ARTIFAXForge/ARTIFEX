@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
   axisColor,
+  createGraphPaletteSource,
   defaultGraphPalette,
   graphAxisTokenCount,
   graphPaletteTokenNames,
@@ -80,4 +81,67 @@ test('轴取色对越界与零序号退回按类型着色', () => {
   assert.equal(axisColor(palette, graphAxisTokenCount + 1, '#fallback'), palette.axis[0])
   assert.equal(axisColor(palette, 0, '#fallback'), '#fallback')
   assert.equal(axisColor(palette, -3, '#fallback'), '#fallback')
+})
+
+test('调色板只在订阅期间连接外部监听器，并成对释放', () => {
+  const matchMediaDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia')
+  const observerDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'MutationObserver')
+  let mediaListener: () => void = () => {}
+  let mediaAdds = 0
+  let mediaRemoves = 0
+  let observerStarts = 0
+  let observerStops = 0
+
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    value: () => ({
+      addEventListener: (_type: string, listener: () => void) => {
+        mediaAdds += 1
+        mediaListener = listener
+      },
+      removeEventListener: () => {
+        mediaRemoves += 1
+        mediaListener = () => {}
+      },
+    }),
+  })
+  Object.defineProperty(globalThis, 'MutationObserver', {
+    configurable: true,
+    value: class {
+      observe() { observerStarts += 1 }
+      disconnect() { observerStops += 1 }
+    },
+  })
+
+  try {
+    const source = createGraphPaletteSource({} as Element)
+    assert.equal(mediaAdds, 0, 'construction must stay render-phase side-effect free')
+    assert.equal(observerStarts, 0)
+
+    let notifications = 0
+    const unsubscribe = source.subscribe(() => { notifications += 1 })
+    assert.equal(mediaAdds, 1)
+    assert.equal(observerStarts, 1)
+    mediaListener()
+    assert.equal(notifications, 1)
+
+    unsubscribe()
+    unsubscribe()
+    assert.equal(mediaRemoves, 1)
+    assert.equal(observerStops, 1)
+    source.dispose()
+    assert.equal(mediaRemoves, 1)
+    assert.equal(observerStops, 1)
+  } finally {
+    if (matchMediaDescriptor) {
+      Object.defineProperty(globalThis, 'matchMedia', matchMediaDescriptor)
+    } else {
+      Reflect.deleteProperty(globalThis, 'matchMedia')
+    }
+    if (observerDescriptor) {
+      Object.defineProperty(globalThis, 'MutationObserver', observerDescriptor)
+    } else {
+      Reflect.deleteProperty(globalThis, 'MutationObserver')
+    }
+  }
 })

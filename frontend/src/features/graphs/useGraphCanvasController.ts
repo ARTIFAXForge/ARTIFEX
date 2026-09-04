@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   createGraphStageEngine,
   type GraphDisclosureMode,
   type GraphViewMode,
 } from '../../components/graph/ui'
-import { buildGraphModel, type GraphViewEdge } from './graphModel'
+import {
+  buildGraphModel,
+  emptyGraphFilters,
+  type GraphFilters,
+  type GraphViewEdge,
+} from './graphModel'
+import { resolveNodeIdentifier } from '../../components/graph/model'
 import { graphAxisValues, type GraphExplorerView } from './graphAxis'
 import { buildStageNodes } from './graphStageNodes'
 import { stepGraphSimulation, type SimulationNode } from './graphSimulation'
@@ -93,7 +99,109 @@ function useExternalGraphFocus(
   }, [appliedFocusId, engine])
 }
 
-export function useGraphCanvasController({
+function sameSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((value) => right.has(value))
+}
+
+function buildControlledFilters(
+  model: ReturnType<typeof buildGraphModel>,
+  props: GraphCanvasProps,
+): GraphFilters {
+  const defaults = emptyGraphFilters(model)
+  const { kindFilters, relationFilters } = props
+  return {
+    kinds: kindFilters === undefined
+      ? defaults.kinds
+      : new Set([...defaults.kinds].filter((kind) => kindFilters.includes(kind))),
+    relTypes: relationFilters === undefined
+      ? defaults.relTypes
+      : new Set([...defaults.relTypes].filter((type) => relationFilters.includes(type))),
+    skillCategories: new Set(props.categoryFilters ?? []),
+    jobLevels: new Set(props.levelFilters ?? []),
+    search: props.searchQuery ?? '',
+  }
+}
+
+function useGraphCanvasRouteState(
+  model: ReturnType<typeof buildGraphModel>,
+  props: GraphCanvasProps,
+) {
+  const {
+    onFiltersChange,
+    onFocusBusinessIdsChange,
+    onPivotBusinessIdChange,
+    onSelectedBusinessIdChange,
+  } = props
+  const businessIdByNodeId = useMemo(() => new Map(
+    model.nodes.flatMap((node) => {
+      const identifier = resolveNodeIdentifier(node)
+      return identifier === null ? [] : [[node.id, identifier] as const]
+    }),
+  ), [model.nodes])
+  const nodeIdByBusinessId = useMemo(() => {
+    const result = new Map<string, string>()
+    for (const [nodeId, identifier] of businessIdByNodeId) {
+      if (!result.has(identifier)) result.set(identifier, nodeId)
+    }
+    return result
+  }, [businessIdByNodeId])
+  const controlledFilters = buildControlledFilters(model, props)
+  const emitFilters = useCallback((filters: GraphFilters) => {
+    if (!onFiltersChange) return
+    const defaults = emptyGraphFilters(model)
+    onFiltersChange({
+      kinds: sameSet(filters.kinds, defaults.kinds) ? undefined : [...filters.kinds],
+      rels: sameSet(filters.relTypes, defaults.relTypes) ? undefined : [...filters.relTypes],
+      cat: filters.skillCategories.size === 0 ? undefined : [...filters.skillCategories],
+      lvl: filters.jobLevels.size === 0 ? undefined : [...filters.jobLevels],
+    })
+  }, [model, onFiltersChange])
+  const toBusinessId = useCallback((nodeId: string | null) => (
+    nodeId === null ? undefined : businessIdByNodeId.get(nodeId)
+  ), [businessIdByNodeId])
+  const emitPivot = useCallback((nodeId: string | null) => {
+    onPivotBusinessIdChange?.(toBusinessId(nodeId))
+  }, [onPivotBusinessIdChange, toBusinessId])
+  const emitSelection = useCallback((nodeId: string | null) => {
+    onSelectedBusinessIdChange?.(toBusinessId(nodeId))
+  }, [onSelectedBusinessIdChange, toBusinessId])
+  const emitFocus = useCallback((pivotId: string | null, selectedNodeId: string | null) => {
+    onFocusBusinessIdsChange?.({
+      pivot: toBusinessId(pivotId),
+      selection: toBusinessId(selectedNodeId),
+    })
+  }, [onFocusBusinessIdsChange, toBusinessId])
+  const filterControls = [
+    props.onFiltersChange,
+    props.kindFilters,
+    props.relationFilters,
+    props.categoryFilters,
+    props.levelFilters,
+  ]
+  const selectionControls = [
+    props.onPivotBusinessIdChange,
+    props.onSelectedBusinessIdChange,
+    props.onFocusBusinessIdsChange,
+    props.pivotBusinessId,
+    props.selectedBusinessId,
+  ]
+  return {
+    controlledFilters,
+    controlledPivotId: props.pivotBusinessId
+      ? nodeIdByBusinessId.get(props.pivotBusinessId) ?? null : null,
+    controlledSelectedNodeId: props.selectedBusinessId
+      ? nodeIdByBusinessId.get(props.selectedBusinessId) ?? null : null,
+    emitFilters,
+    emitFocus,
+    emitPivot,
+    emitSelection,
+    filtersControlled: filterControls.some((value) => value !== undefined),
+    selectionControlled: selectionControls.some((value) => value !== undefined),
+  }
+}
+
+export function useGraphCanvasController(props: GraphCanvasProps) {
+  const {
   snapshot,
   colorMode,
   viewMode,
@@ -108,7 +216,7 @@ export function useGraphCanvasController({
   allowDisclosureModeSwitch = false,
   allowColorModeSwitch = false,
   onActiveNodeChange,
-}: GraphCanvasProps) {
+  } = props
   const display = useCanvasDisplayState(
     colorMode,
     viewMode,
@@ -121,6 +229,7 @@ export function useGraphCanvasController({
     () => new Map(model.nodes.map((node) => [node.id, node])),
     [model.nodes],
   )
+  const routeState = useGraphCanvasRouteState(model, props)
   const engine = useMemo(() => createCanvasEngine(), [])
   const inspectorRef = useRef<HTMLElement>(null)
   const interaction = useGraphInteraction({
@@ -129,6 +238,10 @@ export function useGraphCanvasController({
     engine,
     isProgressive: display.isProgressive,
     onActiveNodeChange,
+    onPivotIdChange: routeState.emitPivot,
+    onSelectedNodeIdChange: routeState.emitSelection,
+    onFocusIdsChange: props.onFocusBusinessIdsChange ? routeState.emitFocus : undefined,
+    onFiltersChange: routeState.emitFilters,
   })
   const layout = useGraphLayout({
     model,
@@ -194,6 +307,7 @@ export function useGraphCanvasController({
       onSearchQueryChange,
       onViewModeChange,
       searchQuery,
+      ...routeState,
     },
     display,
     engine,
@@ -258,6 +372,31 @@ export function useGraphCanvasEffects(
       })
     }
   }, [controls.searchQuery, interaction])
+  useEffect(() => {
+    if (!controls.filtersControlled && !controls.selectionControlled) return
+    const sameSet = (left: ReadonlySet<string>, right: ReadonlySet<string>) => (
+      left.size === right.size && [...left].every((value) => right.has(value))
+    )
+    const filtersMatch = !controls.filtersControlled || (
+      sameSet(interaction.filters.kinds, controls.controlledFilters.kinds)
+      && sameSet(interaction.filters.relTypes, controls.controlledFilters.relTypes)
+      && sameSet(interaction.filters.skillCategories, controls.controlledFilters.skillCategories)
+      && sameSet(interaction.filters.jobLevels, controls.controlledFilters.jobLevels)
+      && interaction.filters.search === controls.controlledFilters.search
+    )
+    const selectionMatches = !controls.selectionControlled || (
+      interaction.pivotId === controls.controlledPivotId
+      && interaction.selectedNodeId === controls.controlledSelectedNodeId
+    )
+    if (filtersMatch && selectionMatches) return
+    interaction.syncExternalState(
+      controls.filtersControlled ? controls.controlledFilters : interaction.filters,
+      controls.selectionControlled ? controls.controlledPivotId : interaction.pivotId,
+      controls.selectionControlled
+        ? controls.controlledSelectedNodeId
+        : interaction.selectedNodeId,
+    )
+  }, [controls, interaction])
   useEffect(() => {
     if (interaction.detailId !== null || interaction.selectedEdgeId !== null) {
       inspectorRef.current?.focus()

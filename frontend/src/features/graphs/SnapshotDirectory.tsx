@@ -88,6 +88,7 @@ function triggerSnapshotDownload(fileName: string, content: string): void {
 function useSnapshotDirectoryActions(
   onSnapshotDeleted: SnapshotDirectoryProps['onSnapshotDeleted'],
   refetch: () => void,
+  correctPageAfterDelete: () => void,
 ) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -110,6 +111,7 @@ function useSnapshotDirectoryActions(
     onSuccess: (_result, snapshotId) => {
       setConfirmingId(null)
       onSnapshotDeleted?.(snapshotId)
+      correctPageAfterDelete()
       refetch()
     },
   })
@@ -166,6 +168,11 @@ export function SnapshotDirectory({
   const actions = useSnapshotDirectoryActions(
     onSnapshotDeleted,
     () => { void snapshots.refetch() },
+    () => {
+      if (page > 1 && snapshots.data?.items.length === 1) {
+        setPage((current) => Math.max(1, current - 1))
+      }
+    },
   )
 
   const listing = snapshots.data

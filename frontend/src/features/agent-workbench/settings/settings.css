@@ -490,6 +490,57 @@
 }
 
 @media (max-width: 680px) {
+  .dsh-settings {
+    place-items: stretch;
+  }
+
+  .dsh-settings__panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .dsh-settings__nav {
+    min-width: 0;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+  }
+
+  .dsh-settings__nav-title {
+    display: none;
+  }
+
+  .dsh-settings__nav-list {
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+  }
+
+  .dsh-settings__nav-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: max-content;
+    height: 44px;
+  }
+
+  .dsh-settings__head {
+    min-height: 60px;
+    height: auto;
+    padding: 8px 16px;
+  }
+
+  .dsh-settings__body {
+    padding: 0 16px max(24px, env(safe-area-inset-bottom));
+  }
+
   .dsh-settings__row {
     align-items: flex-start;
     flex-direction: column;
@@ -512,5 +563,14 @@
 
   .dsh-settings__save-state {
     flex-basis: 100%;
+  }
+
+  .dsh-settings__facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .dsh-settings__fact-key:not(:first-child) {
+    margin-top: 8px;
   }
 }

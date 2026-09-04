@@ -219,7 +219,7 @@ describe('GraphWorkbench routing shell', () => {
   it('keeps the stage mounted while drilling from one field to another', async () => {
     const view = renderWorkbench({
       section: 'graphs',
-      snapshotId: 'snap_1',
+      graphLive: true,
       graphField: 'ai',
     })
 
@@ -232,7 +232,7 @@ describe('GraphWorkbench routing shell', () => {
 
     view.rerender({
       section: 'graphs',
-      snapshotId: 'snap_1',
+      graphLive: true,
       graphField: 'robotics',
     })
 
@@ -247,7 +247,7 @@ describe('GraphWorkbench routing shell', () => {
     // 再钻一层到岗位，同样不重挂。
     view.rerender({
       section: 'graphs',
-      snapshotId: 'snap_1',
+      graphLive: true,
       graphJobId: 'job_1',
     })
     expect(screen.getByTestId('explorer-slice')).toHaveTextContent('job_1')
@@ -297,14 +297,14 @@ describe('GraphWorkbench routing shell', () => {
     const user = userEvent.setup()
     const view = renderWorkbench({
       section: 'graphs',
-      snapshotId: 'snap_1',
+      graphLive: true,
       graphField: 'ai',
     })
 
     await user.click(screen.getByRole('button', { name: '表格' }))
     expect(view.onNavigate).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        snapshotId: 'snap_1',
+        graphLive: true,
         graphField: 'ai',
         graphQuery: { view: 'table' },
       }),

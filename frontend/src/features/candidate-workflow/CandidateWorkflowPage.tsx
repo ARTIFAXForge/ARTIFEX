@@ -26,6 +26,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,7 +48,7 @@ import {
   getMatch,
   getMatchRecommendation,
   getMatches,
-  getPublishedJobs,
+  getAllPublishedJobs,
   getRecommendation,
   getResume,
   getResumes,
@@ -497,21 +498,51 @@ function ResumeWorkspace({
   const [listLoading, setListLoading] = useState(true)
   const [listError, setListError] = useState<unknown>(null)
   const [listVersion, setListVersion] = useState(0)
-  const [detail, setDetail] = useState<ResumeDetail | null>(null)
+  const [loadedDetail, setLoadedDetail] = useState<{
+    resumeId: string
+    value: ResumeDetail
+  } | null>(null)
   const [detailLoading, setDetailLoading] = useState(Boolean(initialResumeId))
   const [detailError, setDetailError] = useState<unknown>(null)
   const [detailVersion, setDetailVersion] = useState(0)
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null)
-  const [disposition, setDisposition] = useState<ResumeDisposition>('unknown')
-  const [mutation, setMutation] = useState<'archive' | 'restore' | 'delete' | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [disposition, setDisposition] = useState<{
+    resumeId: string
+    value: ResumeDisposition
+  } | null>(null)
+  const [mutation, setMutation] = useState<{
+    resumeId: string
+    kind: 'archive' | 'restore' | 'delete'
+  } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<{
+    resumeId: string
+    fileName: string
+  } | null>(null)
+  const activeResumeIdRef = useRef(initialResumeId)
+  useLayoutEffect(() => {
+    activeResumeIdRef.current = initialResumeId
+  }, [initialResumeId])
+  const detail = loadedDetail !== null
+    && loadedDetail.resumeId === initialResumeId
+    && loadedDetail.value.resume_id === initialResumeId
+    ? loadedDetail.value
+    : null
+  const visibleDisposition = disposition !== null && disposition.resumeId === initialResumeId
+    ? disposition.value
+    : 'unknown'
+  const visibleMutation = mutation !== null && mutation.resumeId === initialResumeId
+    ? mutation.kind
+    : null
+  const visibleDeleteConfirmation = confirmDelete?.resumeId === detail?.resume_id
+    ? confirmDelete
+    : null
 
   useEffect(() => {
     if (!initialResumeId) return
     const timer = window.setTimeout(() => {
       setView('detail')
-      setDisposition('unknown')
-      setConfirmDelete(false)
+      setDisposition(null)
+      setConfirmDelete(null)
     }, 0)
     return () => window.clearTimeout(timer)
   }, [initialResumeId])
@@ -536,7 +567,7 @@ function ResumeWorkspace({
   useEffect(() => {
     if (!initialResumeId) {
       const timer = window.setTimeout(() => {
-        setDetail(null)
+        setLoadedDetail(null)
         setDetailError(null)
         setDetailLoading(false)
       }, 0)
@@ -550,9 +581,10 @@ function ResumeWorkspace({
       setDetailLoading(true)
       setDetailError(null)
       try {
-        const result = await getResume(initialResumeId as string, controller.signal)
+        const resumeId = initialResumeId as string
+        const result = await getResume(resumeId, controller.signal)
         if (cancelled) return
-        setDetail(result)
+        setLoadedDetail({ resumeId, value: result })
         setItems((current) => {
           let changed = false
           const next = current.map((item) => {
@@ -608,43 +640,56 @@ function ResumeWorkspace({
   }, [onResumeSelected])
 
 
-  const handleDisposition = useCallback(async (next: 'archive' | 'restore') => {
-    if (!initialResumeId || mutation) return
-    setMutation(next)
+  const handleDisposition = useCallback(async (
+    next: 'archive' | 'restore',
+    targetResumeId: string,
+  ) => {
+    if (activeResumeIdRef.current !== targetResumeId || mutation) return
+    setMutation({ resumeId: targetResumeId, kind: next })
     setDetailError(null)
     try {
       if (next === 'archive') {
-        await archiveResume(initialResumeId)
-        setDisposition('archived')
+        await archiveResume(targetResumeId)
+        if (activeResumeIdRef.current === targetResumeId) {
+          setDisposition({ resumeId: targetResumeId, value: 'archived' })
+        }
       } else {
-        await unarchiveResume(initialResumeId)
-        setDisposition('active')
+        await unarchiveResume(targetResumeId)
+        if (activeResumeIdRef.current === targetResumeId) {
+          setDisposition({ resumeId: targetResumeId, value: 'active' })
+        }
       }
       setListVersion((value) => value + 1)
     } catch (error) {
-      setDetailError(error)
+      if (activeResumeIdRef.current === targetResumeId) setDetailError(error)
     } finally {
-      setMutation(null)
+      setMutation((current) => current?.resumeId === targetResumeId && current.kind === next
+        ? null
+        : current)
     }
-  }, [initialResumeId, mutation])
+  }, [mutation])
 
-  const handleDelete = useCallback(async () => {
-    if (!initialResumeId || mutation) return
-    setMutation('delete')
+  const handleDelete = useCallback(async (targetResumeId: string) => {
+    if (activeResumeIdRef.current !== targetResumeId || mutation) return
+    setMutation({ resumeId: targetResumeId, kind: 'delete' })
     setDetailError(null)
     try {
-      await deleteResume(initialResumeId)
-      setConfirmDelete(false)
-      setDetail(null)
-      setView('empty')
+      await deleteResume(targetResumeId)
+      setConfirmDelete((current) => current?.resumeId === targetResumeId ? null : current)
+      setLoadedDetail((current) => current?.resumeId === targetResumeId ? null : current)
       setListVersion((value) => value + 1)
-      onResumeClosed()
+      if (activeResumeIdRef.current === targetResumeId) {
+        setView('empty')
+        onResumeClosed()
+      }
     } catch (error) {
-      setDetailError(error)
+      if (activeResumeIdRef.current === targetResumeId) setDetailError(error)
     } finally {
-      setMutation(null)
+      setMutation((current) => current?.resumeId === targetResumeId && current.kind === 'delete'
+        ? null
+        : current)
     }
-  }, [initialResumeId, mutation, onResumeClosed])
+  }, [mutation, onResumeClosed])
 
   const records = (
     <>
@@ -690,11 +735,11 @@ function ResumeWorkspace({
     <div className="cw-canvas-state"><LoadingLine label={text('读取解析结果', 'Loading parsing result')} /></div>
   ) : detail ? (
     <ResumeDetailCanvas
-      detail={detail} error={detailError} disposition={disposition} mutation={mutation} confirmDelete={confirmDelete} canManageResumes={canManageResumes} selectedSkillId={selectedSkillId} versions={versions}
+      detail={detail} error={detailError} disposition={visibleDisposition} mutation={visibleMutation} confirmDelete={visibleDeleteConfirmation !== null} canManageResumes={canManageResumes} selectedSkillId={selectedSkillId} versions={versions}
       onSelectSkill={setSelectedSkillId}
       onOpenReview={onOpenReview}
       onOpenVersions={onOpenVersions}
-      onRefresh={() => setDetailVersion((value) => value + 1)} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} onRequestDelete={() => setConfirmDelete(true)} onCancelDelete={() => setConfirmDelete(false)} onDelete={() => void handleDelete()}
+      onRefresh={() => setDetailVersion((value) => value + 1)} onArchive={() => void handleDisposition('archive', detail.resume_id)} onRestore={() => void handleDisposition('restore', detail.resume_id)} onRequestDelete={() => setConfirmDelete({ resumeId: detail.resume_id, fileName: detail.file_name })} onCancelDelete={() => setConfirmDelete(null)} onDelete={() => { if (visibleDeleteConfirmation) void handleDelete(visibleDeleteConfirmation.resumeId) }}
     />
   ) : (
     <div className="cw-canvas-state"><EmptyPanel icon={<FileSearch size={19} />} title={text('选择一位候选人', 'Select a candidate')} description={text('从左侧打开一条已有记录。', 'Open an existing record from the left rail.')} /></div>
@@ -1203,19 +1248,21 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
   const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null)
   const [jobKeyword, setJobKeyword] = useState('')
   const [loading, setLoading] = useState(true)
+  const [jobListLoading, setJobListLoading] = useState(true)
+  const [jobListError, setJobListError] = useState<unknown>(null)
+  const [jobListToken, setJobListToken] = useState(0)
   const [jobLoading, setJobLoading] = useState(false)
   const [candidateName, setCandidateName] = useState('')
   const [manualSkills, setManualSkills] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const searchedJobs = useRef(false)
+  const jobRequestGeneration = useRef(0)
 
   useEffect(() => {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setLoading(true)
       void Promise.all([
-        getPublishedJobs(controller.signal).then((result) => setJobs(result.items)),
         canManageResumes ? loadAllSucceededResumes(controller.signal).then(setResumes).catch((nextError) => { if (!isAbortError(nextError)) setResumeError(nextError) }) : Promise.resolve(),
         initialResumeId ? getResume(initialResumeId, controller.signal).then(setInitialResume).catch((nextError) => { if (!isAbortError(nextError)) setResumeError(nextError) }) : Promise.resolve(),
       ]).catch((nextError) => { if (!isAbortError(nextError)) setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
@@ -1225,27 +1272,33 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
 
   useEffect(() => {
     const term = jobKeyword.trim()
-    if (!term && !searchedJobs.current) return
-    searchedJobs.current = true
     const controller = new AbortController()
+    const generation = ++jobRequestGeneration.current
     const timer = window.setTimeout(() => {
-      setJobLoading(true)
-      void getPublishedJobs(controller.signal, term)
-        .then((result) => setJobs(result.items))
+      setJobListLoading(true)
+      setJobListError(null)
+      void getAllPublishedJobs({ signal: controller.signal, keyword: term })
+        .then((result) => {
+          if (generation === jobRequestGeneration.current) setJobs(result)
+        })
         .catch((nextError) => {
-          if (!isAbortError(nextError)) setError(nextError)
+          if (!isAbortError(nextError) && generation === jobRequestGeneration.current) {
+            setJobListError(nextError)
+          }
         })
         .finally(() => {
-          if (!controller.signal.aborted) setJobLoading(false)
+          if (!controller.signal.aborted && generation === jobRequestGeneration.current) {
+            setJobListLoading(false)
+          }
         })
     }, 260)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [jobKeyword])
+  }, [jobKeyword, jobListToken])
 
-  const visibleJobs = useMemo(() => { const term = jobKeyword.trim().toLowerCase(); if (!term) return jobs; return jobs.filter((item) => item.job_name.toLowerCase().includes(term)) }, [jobKeyword, jobs])
+  const visibleJobs = jobs
   const selectedResume = resumes.find((item) => item.resume_id === selectedResumeId)
   const resumeReady = selectedResume?.parse_status === 'succeeded' || (initialResume?.resume_id === selectedResumeId && initialResume.parse_status === 'succeeded')
 
@@ -1274,7 +1327,7 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
 
   return <form className="cw-new-match" onSubmit={handleSubmit}><header className="cw-canvas-header"><div><span className="cw-eyebrow">{text('新建分析', 'New analysis')}</span><h1>{text('创建人岗匹配', 'Create job match')}</h1><p>{text('绑定一个候选来源和一个已发布岗位，生成新的只读结论。', 'Bind a candidate source to a published job and generate a new read-only conclusion.')}</p></div><Button variant="quiet" onClick={onCancel}><ArrowLeft size={14} />{text('返回', 'Back')}</Button></header>{error ? <Notice tone="danger">{errorText(error, english)}</Notice> : null}{loading ? <LoadingLine label={text('读取候选材料与已发布岗位', 'Loading candidate materials and published jobs')} /> : null}<div className="cw-new-match__grid">
     <section className="cw-form-section"><div className="cw-step-title"><span>01</span><div><h2>{text('候选来源', 'Candidate source')}</h2></div></div><div className="cw-source-toggle" role="tablist" aria-label={text('候选来源', 'Candidate source')}><button type="button" className={source === 'resume' ? 'is-active' : undefined} disabled={!canManageResumes} onClick={() => setSource('resume')}>{text('解析简历', 'Parsed resume')}</button><button type="button" className={source === 'manual' ? 'is-active' : undefined} onClick={() => setSource('manual')}>{text('手动技能', 'Manual skills')}</button></div>{source === 'resume' ? <><label className="cw-field"><span>{text('解析完成的简历', 'Parsed resume')}</span><ThemedSelect value={selectedResumeId} onChange={(event) => setSelectedResumeId(event.target.value)}><option value="">{text('选择简历', 'Select resume')}</option>{initialResume && !resumes.some((item) => item.resume_id === initialResume.resume_id) ? <option value={initialResume.resume_id}>{initialResume.file_name}</option> : null}{resumes.map((item) => <option key={item.resume_id} value={item.resume_id}>{getResumeLabel(item, resumes)}</option>)}</ThemedSelect></label>{resumeError ? <Notice tone="warning">{text('简历列表不可用：', 'Resume list unavailable: ')}{errorText(resumeError, english)}. {text('仍可切换到手动技能。', 'You can still switch to manual skills.')}</Notice> : null}{selectedResumeId ? <div className="cw-selection-summary"><FileText size={16} /><div><strong>{selectedResume ? getResumeLabel(selectedResume, resumes) : initialResume?.file_name ?? text('所选简历', 'Selected resume')}</strong></div><span>{resumeReady ? text('可匹配', 'Ready') : text('状态不可用', 'Unavailable')}</span></div> : null}</> : <><label className="cw-field"><span>{text('候选人姓名', 'Candidate name')} <small>{text('可选', 'Optional')}</small></span><input value={candidateName} onChange={(event) => setCandidateName(event.target.value)} placeholder={text('例如：候选人 01', 'e.g. Candidate 01')} /></label><label className="cw-field"><span>{text('候选技能', 'Candidate skills')}</span><textarea rows={8} value={manualSkills} onChange={(event) => setManualSkills(event.target.value)} placeholder={text('每行一项，例如：\nPython\n数据建模\nFlink', 'One per line, for example:\nPython\nData modeling\nFlink')} /></label></>}</section>
-    <section className="cw-form-section"><div className="cw-step-title"><span>02</span><div><h2>{text('目标岗位', 'Target job')}</h2></div></div><label className="cw-search-field cw-search-field--large"><Search size={14} /><input value={jobKeyword} onChange={(event) => setJobKeyword(event.target.value)} placeholder={text('检索已发布岗位', 'Search published jobs')} /></label><div className="cw-job-picker">{visibleJobs.map((item) => <button type="button" key={item.job_id} className={selectedJob?.job_id === item.job_id ? 'is-selected' : undefined} onClick={() => void selectJob(item.job_id)}><div><strong>{getJobLabel(item, jobs)}</strong><small>{item.level}</small></div><ChevronRight size={15} /></button>)}{!loading && !visibleJobs.length ? <p>{text('没有可选的已发布岗位。', 'No published jobs are available.')}</p> : null}</div>{jobLoading ? <LoadingLine label={text('读取岗位详情', 'Loading job details')} /> : null}{selectedJob ? <div className="cw-job-summary"><div><strong>{selectedJob.job_name}</strong></div><span>{text('版本', 'Version')} {selectedJob.version}</span><p>{selectedJob.definition || text('岗位没有返回定义文本。', 'No definition was returned for this job.')}</p><small>{text('必备', 'Required')} {selectedJob.required_skills.length} · {text('加分', 'Preferred')} {selectedJob.preferred_skills.length}</small></div> : null}</section>
+    <section className="cw-form-section"><div className="cw-step-title"><span>02</span><div><h2>{text('目标岗位', 'Target job')}</h2></div></div><label className="cw-search-field cw-search-field--large"><Search size={14} /><input value={jobKeyword} onChange={(event) => setJobKeyword(event.target.value)} placeholder={text('检索已发布岗位', 'Search published jobs')} /></label>{jobListError ? <Notice tone="warning" action={<button type="button" onClick={() => setJobListToken((value) => value + 1)}>{text('重试', 'Retry')}</button>}>{text('岗位列表读取失败：', 'Could not load jobs: ')}{errorText(jobListError, english)}</Notice> : null}<div className="cw-job-picker">{visibleJobs.map((item) => <button type="button" key={item.job_id} className={selectedJob?.job_id === item.job_id ? 'is-selected' : undefined} onClick={() => void selectJob(item.job_id)}><div><strong>{getJobLabel(item, jobs)}</strong><small>{item.level}</small></div><ChevronRight size={15} /></button>)}{!jobListLoading && !visibleJobs.length && !jobListError ? <p>{text('没有可选的已发布岗位。', 'No published jobs are available.')}</p> : null}</div>{jobListLoading ? <LoadingLine label={text('读取已发布岗位', 'Loading published jobs')} /> : null}{jobLoading ? <LoadingLine label={text('读取岗位详情', 'Loading job details')} /> : null}{selectedJob ? <div className="cw-job-summary"><div><strong>{selectedJob.job_name}</strong></div><span>{text('版本', 'Version')} {selectedJob.version}</span><p>{selectedJob.definition || text('岗位没有返回定义文本。', 'No definition was returned for this job.')}</p><small>{text('必备', 'Required')} {selectedJob.required_skills.length} · {text('加分', 'Preferred')} {selectedJob.preferred_skills.length}</small></div> : null}</section>
   </div><footer className="cw-form-footer"><span>{selectedJob ? text(`将绑定岗位版本 v${selectedJob.version} 创建新结论。`, `A new conclusion will be bound to job version v${selectedJob.version}.`) : text('先选择一个已发布岗位。', 'Select a published job first.')}</span><div><Button variant="quiet" onClick={onCancel}>{text('取消', 'Cancel')}</Button><Button type="submit" variant="primary" disabled={!canAnalyze || creating || !selectedJob || (source === 'resume' && !resumeReady)}>{creating ? <><LoaderCircle className="cw-spin" size={14} />{text('正在计算', 'Calculating')}</> : <>{text('创建匹配', 'Create match')}<ArrowRight size={14} /></>}</Button></div></footer></form>
 }
 

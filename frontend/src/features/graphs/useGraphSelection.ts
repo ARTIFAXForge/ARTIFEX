@@ -10,6 +10,9 @@ type GraphSelectionOptions = {
   onActiveNodeChange: ((node: GraphViewNode | null) => void) | undefined
   announce: (message: string) => void
   clearSearch: () => void
+  onPivotIdChange?: ((nodeId: string | null) => void) | undefined
+  onSelectedNodeIdChange?: ((nodeId: string | null) => void) | undefined
+  onFocusIdsChange?: ((pivotId: string | null, selectedNodeId: string | null) => void) | undefined
 }
 
 type GraphSelectionCore = {
@@ -28,6 +31,7 @@ type GraphSelectionCore = {
   setSelectedEdgeId: Dispatch<SetStateAction<string | null>>
   setDetailId: Dispatch<SetStateAction<string | null>>
   emitActiveNode: (nodeId: string | null) => void
+  emitRouteFocus: (pivotId: string | null, selectedNodeId: string | null) => void
   labelOf: (nodeId: string) => string
   clearSelection: () => void
   openDetail: (nodeId: string) => void
@@ -35,15 +39,30 @@ type GraphSelectionCore = {
   selectNode: (nodeId: string) => void
   selectEdge: (edgeId: string) => void
   focusExternal: (nodeId: string) => void
+  syncExternalState: (pivotId: string | null, selectedNodeId: string | null) => void
 }
 
 function useGraphSelectionCore(
   options: Pick<
     GraphSelectionOptions,
-    'nodeById' | 'engine' | 'onActiveNodeChange' | 'announce'
+    | 'nodeById'
+    | 'engine'
+    | 'onActiveNodeChange'
+    | 'announce'
+    | 'onPivotIdChange'
+    | 'onSelectedNodeIdChange'
+    | 'onFocusIdsChange'
   >,
 ): GraphSelectionCore {
-  const { nodeById, engine, onActiveNodeChange, announce } = options
+  const {
+    nodeById,
+    engine,
+    onActiveNodeChange,
+    announce,
+    onPivotIdChange,
+    onSelectedNodeIdChange,
+    onFocusIdsChange,
+  } = options
   const [pivotId, setPivotId] = useState<string | null>(null)
   const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(() => new Set())
   const [maxHops, setMaxHops] = useState(2)
@@ -59,6 +78,14 @@ function useGraphSelectionCore(
   const emitActiveNode = useCallback((nodeId: string | null) => {
     onActiveNodeChange?.(nodeId === null ? null : nodeById.get(nodeId) ?? null)
   }, [nodeById, onActiveNodeChange])
+  const emitRouteFocus = useCallback((nextPivotId: string | null, nextSelectedNodeId: string | null) => {
+    if (onFocusIdsChange) {
+      onFocusIdsChange(nextPivotId, nextSelectedNodeId)
+      return
+    }
+    onPivotIdChange?.(nextPivotId)
+    onSelectedNodeIdChange?.(nextSelectedNodeId)
+  }, [onFocusIdsChange, onPivotIdChange, onSelectedNodeIdChange])
   const clearSelection = useCallback(() => {
     setSelectedNodeId(null)
     setSelectedEdgeId(null)
@@ -67,13 +94,15 @@ function useGraphSelectionCore(
     setExpandedNodeIds(new Set())
     setMaxHops(2)
     emitActiveNode(null)
-  }, [emitActiveNode])
+    emitRouteFocus(null, null)
+  }, [emitActiveNode, emitRouteFocus])
   const openDetail = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId)
     setSelectedEdgeId(null)
     setDetailId(nodeId)
     emitActiveNode(nodeId)
-  }, [emitActiveNode])
+    emitRouteFocus(pivotId, nodeId)
+  }, [emitActiveNode, emitRouteFocus, pivotId])
   const closeDetail = useCallback(() => {
     setDetailId(null)
     setSelectedEdgeId(null)
@@ -84,31 +113,50 @@ function useGraphSelectionCore(
     setSelectedEdgeId(null)
     emitActiveNode(nodeId)
     announce(`已选中 ${labelOf(nodeId)}。`)
-  }, [announce, emitActiveNode, labelOf])
+    emitRouteFocus(pivotId, nodeId)
+  }, [announce, emitActiveNode, emitRouteFocus, labelOf, pivotId])
   const selectEdge = useCallback((edgeId: string) => {
     setSelectedNodeId(null)
     setSelectedEdgeId(edgeId)
     setDetailId(null)
     emitActiveNode(null)
     announce('已选中一条关系。')
-  }, [announce, emitActiveNode])
+    emitRouteFocus(pivotId, null)
+  }, [announce, emitActiveNode, emitRouteFocus, pivotId])
   const focusExternal = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId)
     setSelectedEdgeId(null)
     setKeyboardNodeId(nodeId)
   }, [])
+  const syncExternalState = useCallback((nextPivotId: string | null, nextSelectedNodeId: string | null) => {
+    setPivotId(nextPivotId)
+    setSelectedNodeId(nextSelectedNodeId)
+    setSelectedEdgeId(null)
+    setDetailId(null)
+    emitActiveNode(nextSelectedNodeId)
+  }, [emitActiveNode])
 
   return {
     pivotId, setPivotId, expandedNodeIds, setExpandedNodeIds, maxHops, setMaxHops,
     detailId, selectedEdgeId, selectedNodeId, keyboardNodeId, setKeyboardNodeId,
-    setSelectedNodeId, setSelectedEdgeId, setDetailId, emitActiveNode, labelOf,
+    setSelectedNodeId, setSelectedEdgeId, setDetailId, emitActiveNode, emitRouteFocus, labelOf,
     clearSelection, openDetail, closeDetail, selectNode, selectEdge, focusExternal,
+    syncExternalState,
   }
 }
 
 function useGraphDisclosureActions(
   core: GraphSelectionCore,
-  options: Pick<GraphSelectionOptions, 'engine' | 'isProgressive' | 'announce' | 'clearSearch'>,
+  options: Pick<
+    GraphSelectionOptions,
+    | 'engine'
+    | 'isProgressive'
+    | 'announce'
+    | 'clearSearch'
+    | 'onPivotIdChange'
+    | 'onSelectedNodeIdChange'
+    | 'onFocusIdsChange'
+  >,
 ) {
   const { engine, isProgressive, announce, clearSearch } = options
   const togglePivot = useCallback((nodeId: string, canToggleExpansion: boolean) => {
@@ -129,6 +177,7 @@ function useGraphDisclosureActions(
         return next
       })
       core.setPivotId(isExpanded ? null : nodeId)
+      core.emitRouteFocus(isExpanded ? null : nodeId, nodeId)
       clearSearch()
       announce(`${core.labelOf(nodeId)} 已${isExpanded ? '折叠' : '展开'}下一层。`)
       return
@@ -141,6 +190,7 @@ function useGraphDisclosureActions(
     core.setSelectedNodeId(nodeId)
     core.setDetailId(null)
     core.setPivotId(nodeId)
+    core.emitRouteFocus(nodeId, nodeId)
     core.setMaxHops(2)
     core.emitActiveNode(nodeId)
     clearSearch()
@@ -156,6 +206,7 @@ function useGraphDisclosureActions(
     core.setSelectedEdgeId(null)
     core.setDetailId(null)
     core.setPivotId(nodeId)
+    core.emitRouteFocus(nodeId, nodeId)
     core.setMaxHops(1)
     core.emitActiveNode(nodeId)
     announce(`只看 ${core.labelOf(nodeId)} 的相邻节点。`)
@@ -200,6 +251,7 @@ export function useGraphSelection(options: GraphSelectionOptions) {
     selectNode: core.selectNode,
     selectEdge: core.selectEdge,
     focusExternal: core.focusExternal,
+    syncExternalState: core.syncExternalState,
     consumeEscape,
     ...disclosure,
   }

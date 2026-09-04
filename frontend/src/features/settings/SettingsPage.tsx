@@ -18,11 +18,10 @@ import {
 } from '../../components/navigation/workspaceLocation'
 import { ApiRequestError } from '../../api/client'
 import {
-  applyThemePreference,
-  readStoredTheme,
-  writeStoredTheme,
+  setThemePreference,
   type ThemePreference,
 } from '../../components/shell/theme'
+import { useThemePreference } from '../../components/shell/useThemePreference'
 import { formatVersionTimestamp } from '../../buildInfo'
 import { AccountSecurityPanel } from '../auth/AccountSecurityPanel'
 import {
@@ -441,15 +440,13 @@ function AppearanceSettings({
   language: LanguagePreference
 }) {
   const english = language === 'en-US'
-  const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme())
+  const theme = useThemePreference()
   const [accent, setAccent] = useState<AccentPreference>(() =>
     readAccentPreference(),
   )
 
   function selectTheme(next: ThemePreference) {
-    setTheme(next)
-    applyThemePreference(next)
-    writeStoredTheme(next)
+    setThemePreference(next)
   }
 
   function selectAccent(next: AccentPreference) {

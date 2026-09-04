@@ -3,9 +3,6 @@ import {
   Download,
   GripVertical,
   Network,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
   PanelRightOpen,
   Search,
 } from 'lucide-react'
@@ -18,8 +15,8 @@ import {
 import { getWorkspaceHref } from '../../components/navigation/workspaceLocation'
 import type { GraphHops } from '../../components/navigation/graphRouteQuery'
 import { GraphApiErrorNotice } from './GraphApiErrorNotice'
-import { GraphCanvas } from './GraphCanvas'
 import { GraphExplorer } from './GraphExplorer'
+import { GraphsSnapshotCanvasPanel } from './GraphsSnapshotCanvasPanel'
 import { SnapshotCompositionOverview } from './SnapshotCompositionOverview'
 import {
   getGraphPanelAriaMaxWidth,
@@ -182,20 +179,34 @@ function GraphsPrimaryPanel({ controller }: { controller: GraphsPageController }
             <GraphExplorer
               graphField={props.graphField}
               graphJobId={props.graphJobId}
+              graphSkillId={props.graphSkillId}
+              jobSearchQuery={props.graphJobSearch}
               colorMode={props.graphColor}
               viewMode={props.graphView}
               hops={props.graphHops}
               searchQuery={props.graphSearch}
+              pivotBusinessId={props.graphPivot}
+              selectedBusinessId={props.graphSelection}
+              kindFilters={props.graphKinds}
+              relationFilters={props.graphRelations}
+              categoryFilters={props.graphCategories}
+              levelFilters={props.graphLevels}
               onColorModeChange={(mode) => props.onGraphColorChange?.(
                 mode === 'technology' ? 'tech' : 'level',
               )}
               onViewModeChange={props.onGraphViewChange}
               onHopsChange={(hops) => props.onGraphHopsChange?.(hops as GraphHops)}
               onSearchQueryChange={props.onGraphSearchChange}
+              onJobSearchQueryChange={props.onGraphJobSearchChange}
+              onPivotBusinessIdChange={props.onGraphPivotChange}
+              onSelectedBusinessIdChange={props.onGraphSelectionChange}
+              onFocusBusinessIdsChange={props.onGraphFocusChange}
+              onFiltersChange={props.onGraphFiltersChange}
               showBreadcrumb={props.showBreadcrumb}
               onOpenOverview={props.onOpenOverview}
               onOpenField={props.onOpenField}
               onOpenJob={props.onOpenJob}
+              onOpenSkill={props.onOpenSkill}
               onManualQuery={controller.handleAdvancedGraphQuery}
             />
           )}
@@ -260,93 +271,6 @@ function GraphPanelResizer({ controller }: { controller: GraphsPageController })
   )
 }
 
-function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) {
-  const { text } = useUiLanguage()
-  const { panel, snapshot } = controller
-  const {
-    collapseGraphCanvas,
-    graphViewerTitleRef,
-    isCanvasStageOpen,
-    isGraphPanelVisible,
-    toggleGraphCanvasVisibility,
-    toggleGraphPanelVisibility,
-  } = panel
-  if (!isCanvasStageOpen || snapshot.state.status !== 'success') return null
-  return (
-    <section
-      id="graphs-split-canvas"
-      className="graphs-split__canvas graphs-immersive-canvas"
-      aria-labelledby="graphs-split-canvas-title"
-    >
-      <header className="graphs-split__canvas-bar graphs-immersive-canvas__bar">
-        <nav
-          className="graphs-split__canvas-identity graphs-immersive-canvas__breadcrumb"
-          aria-label={text('图谱查看路径', 'Graph viewing path')}
-        >
-          <button type="button" onClick={collapseGraphCanvas} title={text('返回能力图谱概览', 'Back to graph overview')}>
-            {text('能力图谱', 'Capability graph')}
-          </button>
-          <span aria-hidden="true">›</span>
-          <h2 id="graphs-split-canvas-title" ref={graphViewerTitleRef} tabIndex={-1}>
-            {text('星云图谱', 'Nebula graph')}
-          </h2>
-        </nav>
-        <div className="graphs-split__canvas-actions graphs-immersive-canvas__actions">
-          <div className="graphs-immersive-canvas__panel-actions">
-            <button
-              type="button"
-              className="graphs-split__icon-button"
-              onClick={toggleGraphPanelVisibility}
-              aria-controls="graphs-split-panel"
-              aria-label={isGraphPanelVisible ? text('隐藏图谱页面栏', 'Hide graph page panel') : text('显示图谱页面栏', 'Show graph page panel')}
-              title={`${isGraphPanelVisible ? text('隐藏', 'Hide') : text('显示', 'Show')} ${text('图谱页面栏', 'graph page panel')} (Ctrl+Alt+B)`}
-            >
-              {isGraphPanelVisible
-                ? <PanelLeftClose size={15} aria-hidden="true" />
-                : <PanelLeftOpen size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className="graphs-split__icon-button"
-              onClick={toggleGraphCanvasVisibility}
-              aria-controls="graphs-split-canvas"
-              aria-expanded={isCanvasStageOpen}
-              aria-label={isCanvasStageOpen ? text('收起图谱栏', 'Collapse graph panel') : text('展开图谱栏', 'Expand graph panel')}
-              title={`${isCanvasStageOpen ? text('收起', 'Collapse') : text('展开', 'Expand')} ${text('图谱栏', 'graph panel')} (Ctrl+Alt+G)`}
-            >
-              {isCanvasStageOpen
-                ? <PanelRightClose size={15} aria-hidden="true" />
-                : <PanelRightOpen size={15} aria-hidden="true" />}
-            </button>
-          </div>
-        </div>
-      </header>
-      <div className="graphs-split__canvas-body graphs-immersive-canvas__body">
-        <GraphCanvas
-          key={`${snapshot.state.data.snapshot_id}:${snapshot.state.data.created_at}:${snapshot.state.data.nodes.length}:${snapshot.state.data.edges.length}`}
-          snapshot={snapshot.state.data}
-          allowDisclosureModeSwitch
-          allowColorModeSwitch
-          colorMode={controller.props.graphColor === 'kind'
-            ? 'kind'
-            : controller.props.graphColor === 'level' ? 'level' : 'technology'}
-          viewMode={controller.props.graphView}
-          hops={controller.props.graphHops}
-          searchQuery={controller.props.graphSearch}
-          onViewModeChange={controller.props.onGraphViewChange}
-          onColorModeChange={(mode) => controller.props.onGraphColorChange?.(
-            mode === 'kind' ? 'kind' : mode === 'level' ? 'level' : 'tech',
-          )}
-          onHopsChange={(hops) => controller.props.onGraphHopsChange?.(hops as GraphHops)}
-          onSearchQueryChange={controller.props.onGraphSearchChange}
-          immersiveHint={text('按 Esc 收起图谱栏。', 'Press Esc to collapse the graph panel.')}
-          onDrillDownNode={controller.handleCanvasDrillDown}
-        />
-      </div>
-    </section>
-  )
-}
-
 export function GraphsPageWorkspace({ controller }: { controller: GraphsPageController }) {
   const { text } = useUiLanguage()
   const { panel } = controller
@@ -375,7 +299,7 @@ export function GraphsPageWorkspace({ controller }: { controller: GraphsPageCont
       {controller.isSnapshotView && <SnapshotContextBar controller={controller} />}
       <GraphsPrimaryPanel controller={controller} />
       <GraphPanelResizer controller={controller} />
-      <GraphCanvasPanel controller={controller} />
+      <GraphsSnapshotCanvasPanel controller={controller} />
       {isCanvasStageAvailable && isCanvasCollapsed && (
         <button
           type="button"

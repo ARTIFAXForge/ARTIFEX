@@ -19,21 +19,45 @@ import { useUiLanguage } from '../../i18n/uiLanguage'
 export type GraphExplorerProps = {
   graphField?: string | undefined
   graphJobId?: string | undefined
+  graphSkillId?: string | undefined
   colorMode?: GraphColorMode | undefined
   viewMode?: GraphViewMode | undefined
   hops?: number | undefined
   searchQuery?: string | undefined
+  jobSearchQuery?: string | undefined
+  pivotBusinessId?: string | undefined
+  selectedBusinessId?: string | undefined
+  kindFilters?: string[] | undefined
+  relationFilters?: string[] | undefined
+  categoryFilters?: string[] | undefined
+  levelFilters?: string[] | undefined
   onColorModeChange?: ((mode: GraphExplorerView) => void) | undefined
   onViewModeChange?: ((mode: GraphViewMode) => void) | undefined
   onHopsChange?: ((hops: number) => void) | undefined
   onSearchQueryChange?: ((query: string) => void) | undefined
+  onJobSearchQueryChange?: ((query: string) => void) | undefined
+  onPivotBusinessIdChange?: ((identifier: string | undefined) => void) | undefined
+  onSelectedBusinessIdChange?: ((identifier: string | undefined) => void) | undefined
+  onFocusBusinessIdsChange?: ((focus: {
+    pivot?: string | undefined
+    selection?: string | undefined
+  }) => void) | undefined
+  onFiltersChange?: GraphCanvasRouteFilterHandler | undefined
   onOpenOverview?: (() => void) | undefined
   onOpenField?: ((field: string) => void) | undefined
   onOpenJob?: ((jobId: string) => void) | undefined
+  onOpenSkill?: ((skillId: string) => void) | undefined
   onManualQuery: (kind: GraphExplorerQueryKind, identifier: string) => void
   /** 外壳接管层级路径时关闭重复的 navigation，但保留领域选择入口。 */
   showBreadcrumb?: boolean | undefined
 }
+
+type GraphCanvasRouteFilterHandler = (filters: {
+  kinds?: string[] | undefined
+  rels?: string[] | undefined
+  cat?: string[] | undefined
+  lvl?: string[] | undefined
+}) => void
 
 function GraphExplorerHeading({ controller }: { controller: GraphExplorerController }) {
   const { text } = useUiLanguage()
@@ -42,7 +66,11 @@ function GraphExplorerHeading({ controller }: { controller: GraphExplorerControl
       <div>
         <span className="graph-explorer__eyebrow">Live graph slice</span>
         <h2 id="graph-explorer-heading">
-          {controller.base.graphSource === 'job' ? text('实时岗位切片', 'Live job slice') : text('实时领域切片', 'Live field slice')}
+          {controller.base.graphSource === 'job'
+            ? text('实时岗位切片', 'Live job slice')
+            : controller.base.graphSource === 'skill'
+              ? text('实时技能切片', 'Live skill slice')
+              : text('实时领域切片', 'Live field slice')}
         </h2>
         <p>{text('沿领域、岗位和技能逐层下钻，图谱轴与呈现方式在每一层保持可切换。', 'Drill from fields to jobs and skills while switching graph axes and presentation at every level.')}</p>
       </div>

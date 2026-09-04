@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Building2, Check, LoaderCircle, Plus, X } from 'lucide-react'
 
+import { useModalDialog } from '../../../components/overlays/useModalDialog'
 import type { WorkspaceAccessItem } from '../../auth/api'
 import { CreateWorkspaceDrawer } from '../../organizations/CreateWorkspaceDrawer'
 import { agentWorkspaceRoleLabel, useAgentWorkbenchLanguage } from '../i18n'
@@ -26,26 +27,15 @@ export function WorkspaceDialog({
   onClose,
 }: WorkspaceDialogProps) {
   const { language, text } = useAgentWorkbenchLanguage()
-  const dialog = useRef<HTMLDivElement | null>(null)
   const [mode, setMode] = useState<WorkspaceDialogMode>('pick')
   const [error, setError] = useState<string | null>(null)
+  const { initialFocusRef, panelRef: dialog } = useModalDialog<
+    HTMLButtonElement,
+    HTMLDivElement
+  >({ enabled: mode === 'pick', onClose })
   const currentWorkspace = workspaces.find(
     (workspace) => workspace.workspace_id === currentWorkspaceId,
   )
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => dialog.current?.focus())
-    const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      onClose()
-    }
-    document.addEventListener('keydown', closeOnEscape)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      document.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [onClose])
 
   async function switchWorkspace(workspaceId: string): Promise<void> {
     if (
@@ -96,7 +86,7 @@ export function WorkspaceDialog({
             <span>{text('ARTIFEX 工作区', 'ARTIFEX workspace')}</span>
             <h2>{text('切换工作区', 'Switch workspace')}</h2>
           </div>
-          <button type="button" aria-label={text('关闭工作区窗口', 'Close workspace window')} onClick={onClose}>
+          <button ref={initialFocusRef} type="button" aria-label={text('关闭工作区窗口', 'Close workspace window')} onClick={onClose}>
             <X size={17} />
           </button>
         </header>

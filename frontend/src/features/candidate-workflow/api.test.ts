@@ -5,6 +5,7 @@ import {
   archiveMatch,
   archiveResume,
   createMatch,
+  getAllPublishedJobs,
   getMatches,
   getMatchRecommendation,
   getPublishedJobs,
@@ -187,12 +188,41 @@ describe('candidate workflow API', () => {
       })
     }) as typeof fetch
 
-    await getPublishedJobs(undefined, '  光电嵌入式  ')
+    await getPublishedJobs({ keyword: '  光电嵌入式  ' })
 
     assert.equal(
       requestedUrl,
       '/api/v1/jobs?page=1&page_size=100&keyword=%E5%85%89%E7%94%B5%E5%B5%8C%E5%85%A5%E5%BC%8F&status=published',
     )
+  })
+
+  it('loads every published-job page so options after the first 100 remain reachable', async () => {
+    const requestedUrls: string[] = []
+    globalThis.fetch = (async (input) => {
+      const url = String(input)
+      requestedUrls.push(url)
+      const secondPage = url.includes('page=2')
+      return responseEnvelope({
+        items: [{
+          job_id: secondPage ? 'job_101' : 'job_001',
+          job_name: secondPage ? '第 101 个岗位' : '第 1 个岗位',
+          job_number: secondPage ? 'JOB-101' : 'JOB-001',
+          level: 'senior',
+        }],
+        page: secondPage ? 2 : 1,
+        page_size: 100,
+        total: 2,
+        has_next: !secondPage,
+      })
+    }) as typeof fetch
+
+    const jobs = await getAllPublishedJobs({ keyword: '光电' })
+
+    assert.deepEqual(jobs.map((job) => job.job_id), ['job_001', 'job_101'])
+    assert.deepEqual(requestedUrls, [
+      '/api/v1/jobs?page=1&page_size=100&keyword=%E5%85%89%E7%94%B5&status=published',
+      '/api/v1/jobs?page=2&page_size=100&keyword=%E5%85%89%E7%94%B5&status=published',
+    ])
   })
 
   it('uses reversible, bodyless match archive routes', async () => {

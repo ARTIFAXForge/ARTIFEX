@@ -229,20 +229,34 @@ export function GraphWorkbench({
             snapshotId={graphRoute.snapshotId || undefined}
             graphField={graphRoute.field || undefined}
             graphJobId={graphRoute.jobId || undefined}
+            graphSkillId={graphRoute.skillId || undefined}
             graphView={graphRoute.query.view}
             graphColor={graphRoute.query.color}
             graphHops={graphRoute.query.hops}
             graphSearch={graphRoute.query.q}
+            graphJobSearch={graphRoute.query.jobq}
+            graphPivot={graphRoute.query.pivot}
+            graphSelection={graphRoute.query.sel}
+            graphKinds={graphRoute.query.kinds}
+            graphRelations={graphRoute.query.rels}
+            graphCategories={graphRoute.query.cat}
+            graphLevels={graphRoute.query.lvl}
             onGraphViewChange={(view) => graphRoute.patchQuery({ view })}
             onGraphColorChange={(color) => graphRoute.patchQuery({ color })}
             onGraphHopsChange={(hops) => graphRoute.patchQuery({ hops })}
             onGraphSearchChange={(query) => graphRoute.patchQuery({ q: query })}
+            onGraphJobSearchChange={(query) => graphRoute.patchQuery({ jobq: query })}
+            onGraphPivotChange={graphRoute.setPivot}
+            onGraphSelectionChange={graphRoute.setSelection}
+            onGraphFocusChange={graphRoute.setFocus}
+            onGraphFiltersChange={(filters) => graphRoute.patchQuery(filters)}
             showBreadcrumb={false}
             autoRestoreSnapshot={false}
             onOpenOverview={graphRoute.openDirectory}
             onOpenSnapshot={graphRoute.openSnapshot}
             onOpenField={openField}
             onOpenJob={openJob}
+            onOpenSkill={graphRoute.openSkill}
           />
         )}
       </div>

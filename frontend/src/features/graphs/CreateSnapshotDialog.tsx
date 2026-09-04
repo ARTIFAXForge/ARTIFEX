@@ -33,6 +33,10 @@ type SnapshotBuildState =
   | { status: 'success'; data: GraphSnapshotBuildResult }
   | { status: 'error'; error: unknown }
 
+function snapshotInput(label: string, rebuild: boolean): CreateGraphSnapshotInput {
+  return { rebuild, label: label.trim() || null }
+}
+
 /**
  * 「先重建再创建」会替换当前业务图谱，是不可逆动作，所以它不是一个复选框就完事：
  * 勾上之后提交只会走到这一步，真正发请求要再点一次。
@@ -153,6 +157,7 @@ export function CreateSnapshotDialog({
   const { text } = useUiLanguage()
   const labelInputRef = useRef<HTMLInputElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  const requestGenerationRef = useRef(0)
   const [label, setLabel] = useState('')
   const [rebuildFirst, setRebuildFirst] = useState(false)
   const [pending, setPending] = useState<CreateGraphSnapshotInput | null>(null)
@@ -160,7 +165,17 @@ export function CreateSnapshotDialog({
     status: 'idle',
   })
 
-  useEffect(() => () => controllerRef.current?.abort(), [])
+  useEffect(() => () => {
+    requestGenerationRef.current += 1
+    controllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    if (open) return
+    requestGenerationRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+  }, [open])
 
   // 重新打开时把上一次的失败与待确认清掉：留着的话，用户会对着一条讲的是
   // 上一次操作的报错填这一次的表单。在渲染期做，放进 effect 会先提交一帧
@@ -177,27 +192,35 @@ export function CreateSnapshotDialog({
   async function runBuild(input: CreateGraphSnapshotInput) {
     controllerRef.current?.abort()
     const controller = new AbortController()
+    const generation = requestGenerationRef.current + 1
+    requestGenerationRef.current = generation
     controllerRef.current = controller
     setPending(null)
     setBuildState({ status: 'loading' })
 
     try {
       const data = await createGraphSnapshot(input, controller.signal)
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || requestGenerationRef.current !== generation) return
       setBuildState({ status: 'success', data })
       onCreated(data)
     } catch (error: unknown) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || requestGenerationRef.current !== generation) return
       setBuildState({ status: 'error', error })
     }
   }
 
+  function handleRequestClose() {
+    requestGenerationRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+    setPending(null)
+    setBuildState({ status: 'idle' })
+    onRequestClose()
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const input: CreateGraphSnapshotInput = {
-      rebuild: rebuildFirst,
-      label: label.trim() || null,
-    }
+    const input = snapshotInput(label, rebuildFirst)
 
     // 重建会替换当前业务图谱，是不可逆动作：必须先确认再发请求。
     if (input.rebuild) {
@@ -208,16 +231,24 @@ export function CreateSnapshotDialog({
     void runBuild(input)
   }
 
+  function handleRetry() {
+    const input = snapshotInput(label, rebuildFirst)
+    // 报错后用户仍可修改表单。若此时新勾选了「先重建」，重试也必须重新经过
+    // 不可逆操作确认，不能借着普通创建的重试入口绕过确认。
+    if (input.rebuild) {
+      setPending(input)
+      return
+    }
+    void runBuild(input)
+  }
+
   return (
     <GraphsDialog
       open={open}
       className="graphs-action-dialog"
       labelledBy="graphs-create-dialog-title"
       initialFocusRef={labelInputRef}
-      onRequestClose={() => {
-        setPending(null)
-        onRequestClose()
-      }}
+      onRequestClose={handleRequestClose}
     >
       <article className="graphs-action-dialog__body">
         <header>
@@ -227,7 +258,7 @@ export function CreateSnapshotDialog({
           <button
             type="button"
             aria-label={text('关闭创建快照', 'Close create snapshot')}
-            onClick={onRequestClose}
+            onClick={handleRequestClose}
           >
             <X size={17} aria-hidden="true" />
           </button>
@@ -245,16 +276,12 @@ export function CreateSnapshotDialog({
             setPending(null)
           }}
           onSubmit={handleSubmit}
-          /* 重试重放的是用户刚刚确认过的那一次，所以不再要一次确认。 */
-          onRetry={() => void runBuild({
-            rebuild: rebuildFirst,
-            label: label.trim() || null,
-          })}
+          onRetry={handleRetry}
           onConfirmRebuild={() => {
             if (pending !== null) void runBuild(pending)
           }}
           onCancelRebuild={() => setPending(null)}
-          onRequestClose={onRequestClose}
+          onRequestClose={handleRequestClose}
         />
       </article>
     </GraphsDialog>

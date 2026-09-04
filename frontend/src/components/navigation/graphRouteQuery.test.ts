@@ -22,13 +22,14 @@ describe('graph view query codec', () => {
       cat: ['language'],
       lvl: ['senior'],
       q: 'rust',
+      jobq: 'platform',
     }
     const search = serializeGraphViewQuery(query)
 
     assert.equal(
       search,
       'view=table&color=tech&pivot=job_1&hops=3&sel=skill_1'
-      + '&kinds=Job%2CSkill&rels=REQUIRES&cat=language&lvl=senior&q=rust',
+      + '&kinds=Job%2CSkill&rels=REQUIRES&cat=language&lvl=senior&q=rust&jobq=platform',
     )
     assert.deepEqual(parseGraphViewQuery(`?${search}`), query)
     // 往返必须字符串级稳定，否则 WorkbenchRoute 的 replaceState 对账会每帧重写地址栏。
@@ -66,7 +67,7 @@ describe('graph view query codec', () => {
     assert.deepEqual(parseGraphViewQuery('?kinds=Job,%20Job%20,,Skill'), {
       kinds: ['Job', 'Skill'],
     })
-    assert.equal(serializeGraphViewQuery({ kinds: [' ', ''] }), '')
+    assert.equal(serializeGraphViewQuery({ kinds: [' ', ''] }), 'kinds=')
     assert.equal(serializeGraphViewQuery({ q: '   ' }), '')
   })
 
@@ -81,6 +82,7 @@ describe('graph view query codec', () => {
       view: 'table',
       pivot: 'job_1',
       hops: 2,
+      kinds: [],
     })
     assert.deepEqual(withGraphViewQuery(base, { view: 'graph', sel: 'skill_9' }), {
       view: 'graph',

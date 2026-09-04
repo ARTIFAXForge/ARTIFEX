@@ -338,7 +338,6 @@ export function UserMenu({
           }}
           onClose={() => {
             setIsLanguageDialogOpen(false)
-            window.requestAnimationFrame(() => triggerRef.current?.focus())
           }}
         />
       )}

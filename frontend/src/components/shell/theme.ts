@@ -17,6 +17,45 @@ const labels: Record<ThemePreference, string> = {
   dark: '暗色',
 }
 
+const listeners = new Set<() => void>()
+let listeningForStorage = false
+let currentThemePreference: ThemePreference = defaultThemePreference
+let hasUnpersistedThemePreference = false
+
+function notifyThemeListeners(): void {
+  for (const listener of [...listeners]) listener()
+}
+
+function handleThemeStorage(event: StorageEvent): void {
+  if (event.key !== null && event.key !== themeStorageKey) return
+  currentThemePreference = isThemePreference(event.newValue)
+    ? event.newValue
+    : defaultThemePreference
+  hasUnpersistedThemePreference = false
+  applyThemePreference(currentThemePreference)
+  notifyThemeListeners()
+}
+
+function startListeningForStorage(): void {
+  if (
+    listeningForStorage
+    || typeof window === 'undefined'
+    || typeof window.addEventListener !== 'function'
+  ) return
+  window.addEventListener('storage', handleThemeStorage)
+  listeningForStorage = true
+}
+
+function stopListeningForStorage(): void {
+  if (
+    !listeningForStorage
+    || typeof window === 'undefined'
+    || typeof window.removeEventListener !== 'function'
+  ) return
+  window.removeEventListener('storage', handleThemeStorage)
+  listeningForStorage = false
+}
+
 export function isThemePreference(value: unknown): value is ThemePreference {
   return value === 'system' || value === 'light' || value === 'dark'
 }
@@ -34,29 +73,62 @@ export function nextThemePreference(
 }
 
 export function readStoredTheme(): ThemePreference {
+  if (hasUnpersistedThemePreference) return currentThemePreference
   try {
+    if (typeof window === 'undefined') return currentThemePreference
     const stored = window.localStorage.getItem(themeStorageKey)
-    return isThemePreference(stored) ? stored : defaultThemePreference
+    currentThemePreference = isThemePreference(stored)
+      ? stored
+      : defaultThemePreference
+    return currentThemePreference
   } catch {
-    // 隐私模式下读不到存储；仍使用产品默认的深灰主题。
-    return defaultThemePreference
+    // 读不到存储时仍保留本会话最后一次选择。
+    return currentThemePreference
   }
 }
 
 export function writeStoredTheme(preference: ThemePreference): void {
+  currentThemePreference = preference
   try {
+    if (typeof window === 'undefined') {
+      hasUnpersistedThemePreference = true
+      return
+    }
     // `system` 也必须显式保存，否则无法区分用户选择与首次访问。
     window.localStorage.setItem(themeStorageKey, preference)
+    hasUnpersistedThemePreference = false
   } catch {
-    // 存不下只影响下次打开时的记忆，不影响本次切换。
+    // 存不下只影响下次打开时的记忆，本会话继续使用内存真值。
+    hasUnpersistedThemePreference = true
   }
 }
 
 export function applyThemePreference(preference: ThemePreference): void {
+  if (typeof document === 'undefined') return
   const root = document.documentElement
   if (preference === 'system') {
     delete root.dataset.theme
     return
   }
   root.dataset.theme = preference
+}
+
+/** The only application-level write path for the shared theme preference. */
+export function setThemePreference(preference: ThemePreference): void {
+  applyThemePreference(preference)
+  writeStoredTheme(preference)
+  notifyThemeListeners()
+}
+
+/** Subscribe React and non-React consumers to same-tab and cross-tab changes. */
+export function subscribeThemePreference(listener: () => void): () => void {
+  listeners.add(listener)
+  if (listeners.size === 1) {
+    applyThemePreference(readStoredTheme())
+    startListeningForStorage()
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) stopListeningForStorage()
+  }
 }

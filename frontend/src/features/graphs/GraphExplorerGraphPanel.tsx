@@ -15,10 +15,14 @@ function GraphPanelHeader({ controller }: { controller: GraphExplorerController 
     <header className="graph-explorer__graph-heading">
       <div>
         <span className="graph-explorer__eyebrow">
-          {base.graphSource === 'job' ? 'Job projection' : 'Field projection'}
+          {base.graphSource === 'job'
+            ? 'Job projection'
+            : base.graphSource === 'skill' ? 'Skill projection' : 'Field projection'}
         </span>
         <h3 id="graph-live-heading">
-          {base.graphSource === 'job' ? graph.resolvedJobName : graph.resolvedFieldName}
+          {base.graphSource === 'job'
+            ? graph.resolvedJobName
+            : base.graphSource === 'skill' ? graph.resolvedSkillName : graph.resolvedFieldName}
         </h3>
       </div>
       {graph.snapshot !== null && (
@@ -97,6 +101,7 @@ function GraphLegend({ controller }: { controller: GraphExplorerController }) {
 
 function GraphSnapshotResult({ controller }: { controller: GraphExplorerController }) {
   const { actions, activeView, base, graph } = controller
+  const props = controller.props ?? ({} as GraphExplorerController['props'])
   if (graph.snapshot === null) return null
 
   return (
@@ -105,13 +110,23 @@ function GraphSnapshotResult({ controller }: { controller: GraphExplorerControll
         <GraphCanvas
           key={graph.snapshot.snapshot_id}
           snapshot={graph.snapshot}
-          colorMode={controller.props?.colorMode === 'kind' ? 'kind' : activeView}
-          viewMode={controller.props?.viewMode}
-          hops={controller.props?.hops}
-          searchQuery={controller.props?.searchQuery}
-          onViewModeChange={controller.props?.onViewModeChange}
-          onHopsChange={controller.props?.onHopsChange}
-          onSearchQueryChange={controller.props?.onSearchQueryChange}
+          colorMode={props.colorMode === 'kind' ? 'kind' : activeView}
+          viewMode={props.viewMode}
+          hops={props.hops}
+          searchQuery={props.searchQuery}
+          pivotBusinessId={props.pivotBusinessId}
+          selectedBusinessId={props.selectedBusinessId}
+          kindFilters={props.kindFilters}
+          relationFilters={props.relationFilters}
+          categoryFilters={props.categoryFilters}
+          levelFilters={props.levelFilters}
+          onViewModeChange={props.onViewModeChange}
+          onHopsChange={props.onHopsChange}
+          onSearchQueryChange={props.onSearchQueryChange}
+          onPivotBusinessIdChange={props.onPivotBusinessIdChange}
+          onSelectedBusinessIdChange={props.onSelectedBusinessIdChange}
+          onFocusBusinessIdsChange={props.onFocusBusinessIdsChange}
+          onFiltersChange={props.onFiltersChange}
           allowDisclosureModeSwitch
           focusNodeId={base.graphSource === 'job' ? actions.focusedNodeId : null}
           onActiveNodeChange={actions.handleActiveNodeChange}
@@ -126,7 +141,9 @@ function GraphSnapshotResult({ controller }: { controller: GraphExplorerControll
 function GraphResult({ controller }: { controller: GraphExplorerController }) {
   const { text } = useUiLanguage()
   const { base, graph } = controller
-  const hasSelection = base.selectedFieldCode !== '' || base.selectedJobId !== ''
+  const hasSelection = base.selectedFieldCode !== ''
+    || base.selectedJobId !== ''
+    || base.selectedSkillId !== ''
 
   return (
     <>
@@ -143,7 +160,13 @@ function GraphResult({ controller }: { controller: GraphExplorerController }) {
       {graph.failed && (
         <GraphApiErrorNotice
           error={graph.query.error}
-          classifyOptions={{ resource: base.graphSource === 'job' ? text('岗位图谱', 'job graph') : text('领域图谱', 'field graph') }}
+          classifyOptions={{
+            resource: base.graphSource === 'job'
+              ? text('岗位图谱', 'job graph')
+              : base.graphSource === 'skill'
+                ? text('技能图谱', 'skill graph')
+                : text('领域图谱', 'field graph'),
+          }}
           onRetry={() => { void graph.query.refetch() }}
         />
       )}

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SettingsTab } from '../../components/navigation/workspaceLocation'
+import { ThemeToggle } from '../../components/shell/ThemeToggle'
 import {
   uploadCurrentUserAvatar,
   type CurrentUser,
@@ -107,6 +108,7 @@ beforeEach(() => {
   document.documentElement.lang = 'zh-CN'
   document.documentElement.removeAttribute('data-artifex-language')
   document.documentElement.removeAttribute('data-artifex-accent')
+  document.documentElement.removeAttribute('data-theme')
   vi.mocked(getOrganizations).mockResolvedValue([
     {
       organization_id: 'org_1',
@@ -267,6 +269,22 @@ describe('外观栏', () => {
 
     expect(dark).toHaveAttribute('aria-pressed', 'true')
     expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('顶栏开关与设置页共享同一份主题状态', async () => {
+    renderSettings('appearance')
+    render(<ThemeToggle />)
+
+    const group = screen.getByRole('group', { name: '主题' })
+    const light = within(group).getByRole('button', { name: '浅色' })
+    const dark = within(group).getByRole('button', { name: '深色' })
+    const toggle = screen.getByRole('button', { name: /主题：暗色/ })
+
+    await userEvent.click(light)
+    expect(toggle).toHaveAccessibleName(/主题：亮色/)
+
+    await userEvent.click(toggle)
+    expect(dark).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('切换强调色会立即更新全局令牌并持久化', async () => {

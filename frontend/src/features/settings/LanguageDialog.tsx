@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { Check, Globe2, X } from 'lucide-react'
 
+import { useModalDialog } from '../../components/overlays/useModalDialog'
 import type { LanguagePreference } from './settingsPreferences'
 import './LanguageDialog.css'
 
@@ -38,6 +39,10 @@ export function LanguageDialog({
 }: LanguageDialogProps) {
   const titleId = useId()
   const english = value === 'en-US'
+  const { initialFocusRef, panelRef } = useModalDialog<
+    HTMLButtonElement,
+    HTMLElement
+  >({ onClose })
 
   return (
     <div
@@ -46,14 +51,9 @@ export function LanguageDialog({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          onClose()
-        }
-      }}
     >
       <article
+        ref={panelRef}
         className="settings-language-dialog"
         role="dialog"
         aria-modal="true"
@@ -80,6 +80,7 @@ export function LanguageDialog({
             const isCurrent = option.value === value
             return (
               <button
+                ref={isCurrent ? initialFocusRef : undefined}
                 key={option.value}
                 className={[
                   'settings-language-dialog__option',

@@ -1,19 +1,18 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
 import { useResource } from '../../api/resource'
-import { getOccupationFields } from '../fields/api'
+import { getAllOccupationFields } from '../fields/api'
 import { getJobs, type JobSummary } from '../jobs/api'
 import { getFieldGraph, getJobGraph } from './api'
+import { loadGraphBusinessLens } from './graphBusinessLens'
 import {
   buildGraphAxisLegend,
   type GraphExplorerView,
 } from './graphAxis'
 import {
-  applyGraphJobQuery,
   buildGraphJobsQuery,
   buildGraphSnapshotFromData,
   graphExplorerJobPageSize,
-  readGraphJobQuery,
   selectDefaultField,
   type GraphExplorerQueryKind,
 } from './graphExplorerLogic'
@@ -25,33 +24,33 @@ import {
   resolveNodeIdentifier,
   type GraphViewNode,
 } from '../../components/graph/model'
-import type { FieldGraphData, JobGraphData, JsonObject } from './types'
+import type { FieldGraphData, GraphSnapshotExport, JobGraphData, JsonObject } from './types'
 import type { GraphExplorerProps } from './GraphExplorer'
 
 const jobQueryDebounceMs = 300
 
-function currentRelativeHref(): string {
-  return `${window.location.pathname}${window.location.search}${window.location.hash}`
-}
+type GraphExplorerSource = GraphExplorerQueryKind | 'skill'
 
-function useExplorerBase({ graphField, graphJobId }: GraphExplorerProps) {
+function useExplorerBase({ graphField, graphJobId, graphSkillId }: GraphExplorerProps) {
   const [fallbackSource, setFallbackSource] = useState<GraphExplorerQueryKind>('field')
   const [fallbackFieldCode, setFallbackFieldCode] = useState('')
   const [fallbackJobId, setFallbackJobId] = useState('')
   const [selectedJob, setSelectedJob] = useState<JobSummary | null>(null)
-  const graphSource: GraphExplorerQueryKind = graphJobId
+  const graphSource: GraphExplorerSource = graphJobId
     ? 'job'
+    : graphSkillId
+      ? 'skill'
     : graphField
       ? 'field'
       : fallbackSource
   const fieldsQuery = useResource(
     ['graphs', 'explorer', 'fields'],
-    ({ signal }) => getOccupationFields({ page: 1, pageSize: 100, signal }),
+    ({ signal }) => getAllOccupationFields({ pageSize: 100, signal }),
     { staleTime: 120_000 },
   )
-  const fields = useMemo(() => fieldsQuery.data?.items ?? [], [fieldsQuery.data])
+  const fields = useMemo(() => fieldsQuery.data ?? [], [fieldsQuery.data])
   const fieldsFailed = fieldsQuery.status === 'error'
-  const isFallbackRoute = !graphField && !graphJobId
+  const isFallbackRoute = !graphField && !graphJobId && !graphSkillId
   const resolvedFallbackFieldCode = isFallbackRoute
     && !fields.some((field) => field.code === fallbackFieldCode)
     ? selectDefaultField(fields)?.code ?? fallbackFieldCode
@@ -70,14 +69,20 @@ function useExplorerBase({ graphField, graphJobId }: GraphExplorerProps) {
     selectedFieldCode: graphField ?? resolvedFallbackFieldCode,
     selectedJob,
     selectedJobId: graphJobId ?? fallbackJobId,
+    selectedSkillId: graphSkillId ?? '',
     setSelectedJob,
   }
 }
 
-function useExplorerJobs(base: ReturnType<typeof useExplorerBase>) {
-  const [jobListQuery, setJobListQuery] = useState(
-    () => (typeof window === 'undefined' ? '' : readGraphJobQuery(window.location.search)),
-  )
+function useExplorerJobs(
+  base: ReturnType<typeof useExplorerBase>,
+  props: GraphExplorerProps,
+) {
+  const { jobSearchQuery, onJobSearchQueryChange } = props
+  const externalJobQuery = jobSearchQuery ?? ''
+  const [jobListQuery, setJobListQuery] = useState(externalJobQuery)
+  const [syncedExternalJobQuery, setSyncedExternalJobQuery] = useState(externalJobQuery)
+  const lastEmittedJobQueryRef = useRef<string | null>(null)
   const debouncedJobQuery = useDebouncedValue(jobListQuery.trim(), jobQueryDebounceMs)
   const [jobPage, setJobPage] = useState(1)
   const [pagedJobQuery, setPagedJobQuery] = useState(debouncedJobQuery)
@@ -87,12 +92,29 @@ function useExplorerJobs(base: ReturnType<typeof useExplorerBase>) {
     setJobPage(1)
   }
 
+  // 只在 URL 的值真正变化时同步。否则用户编辑 URL 恢复出的 jobq 时，每个按键
+  // 都会被仍旧停留在旧 URL 的 props 立即覆盖，表现为输入框不断回弹。
+  if (externalJobQuery !== syncedExternalJobQuery) {
+    setSyncedExternalJobQuery(externalJobQuery)
+    setJobListQuery(externalJobQuery)
+  }
+
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const current = currentRelativeHref()
-    const next = applyGraphJobQuery(current, debouncedJobQuery)
-    if (next !== current) window.history.replaceState(window.history.state, '', next)
-  }, [debouncedJobQuery])
+    // 外部前进/后退会先改草稿，再由防抖值追上；这段窗口不能把旧防抖值写回 URL。
+    if (jobListQuery.trim() !== debouncedJobQuery) return
+    if (debouncedJobQuery === externalJobQuery) {
+      lastEmittedJobQueryRef.current = null
+      return
+    }
+    if (lastEmittedJobQueryRef.current === debouncedJobQuery) return
+    lastEmittedJobQueryRef.current = debouncedJobQuery
+    onJobSearchQueryChange?.(debouncedJobQuery)
+  }, [
+    debouncedJobQuery,
+    externalJobQuery,
+    jobListQuery,
+    onJobSearchQueryChange,
+  ])
 
   const jobsEnabled = base.graphSource === 'field' && base.selectedFieldCode !== ''
   const jobsRequest = buildGraphJobsQuery({
@@ -130,17 +152,22 @@ type ExplorerBase = ReturnType<typeof useExplorerBase>
 type ExplorerModel = ReturnType<typeof buildGraphModel> | null
 
 function getExplorerIdentifier(base: ExplorerBase): string {
-  return base.graphSource === 'job' ? base.selectedJobId : base.selectedFieldCode
+  if (base.graphSource === 'job') return base.selectedJobId
+  if (base.graphSource === 'skill') return base.selectedSkillId
+  return base.selectedFieldCode
 }
 
 function fetchExplorerGraph(
   base: ExplorerBase,
   identifier: string,
   signal: AbortSignal,
+  hops: number,
 ) {
   return base.graphSource === 'job'
     ? getJobGraph(identifier, signal)
-    : getFieldGraph(identifier, signal)
+    : base.graphSource === 'skill'
+      ? loadGraphBusinessLens('Skill', identifier, signal, hops)
+      : getFieldGraph(identifier, signal)
 }
 
 function resolveExplorerField(base: ExplorerBase, model: ExplorerModel) {
@@ -168,17 +195,25 @@ function resolveExplorerJobName(
 function useExplorerGraph(
   base: ExplorerBase,
   activeView: GraphExplorerView,
+  requestedHops: number | undefined,
 ) {
   const identifier = getExplorerIdentifier(base)
-  const query = useResource<FieldGraphData | JobGraphData>(
-    ['graphs', 'explorer', 'slice', base.graphSource, identifier],
-    ({ signal }) => fetchExplorerGraph(base, identifier, signal),
+  const skillHops = base.graphSource === 'skill' ? requestedHops ?? 1 : 0
+  const query = useResource<FieldGraphData | JobGraphData | GraphSnapshotExport>(
+    ['graphs', 'explorer', 'slice', base.graphSource, identifier, skillHops],
+    ({ signal }) => fetchExplorerGraph(base, identifier, signal, skillHops),
     { enabled: identifier !== '', staleTime: 0 },
   )
   const snapshot = useMemo(
     () => (query.data === undefined || identifier === ''
       ? null
-      : buildGraphSnapshotFromData(base.graphSource, query.data, identifier)),
+      : base.graphSource === 'skill'
+        ? query.data as GraphSnapshotExport
+        : buildGraphSnapshotFromData(
+            base.graphSource,
+            query.data as FieldGraphData | JobGraphData,
+            identifier,
+          )),
     [base.graphSource, identifier, query.data],
   )
   const model = useMemo(
@@ -196,6 +231,9 @@ function useExplorerGraph(
     resolvedFieldCode: field.code,
     resolvedFieldName: field.name,
     resolvedJobName: resolveExplorerJobName(base, field.jobRecord),
+    resolvedSkillName: model?.nodes.find((node) => (
+      node.kind === 'Skill' && resolveNodeIdentifier(node) === base.selectedSkillId
+    ))?.label ?? base.selectedSkillId,
     skillNodes: base.graphSource === 'job' && model
       ? model.nodes.filter((node) => node.kind === 'Skill')
       : [],
@@ -223,6 +261,7 @@ function useExplorerActions(
     jobs.setJobListQuery('')
     jobs.setJobPage(1)
     if (props.onOpenField) return props.onOpenField(value)
+    props.onJobSearchQueryChange?.('')
     base.fallback.setFieldCode(value)
     base.fallback.setJobId('')
     base.setSelectedJob(null)
@@ -253,9 +292,18 @@ function useExplorerActions(
       props.onOpenJob(identifier)
       return true
     }
+    if (node.kind === 'Skill' && props.onOpenSkill) {
+      props.onOpenSkill(identifier)
+      return true
+    }
     return false
   }
   function handleSkillSelect(skill: GraphViewNode) {
+    const identifier = resolveNodeIdentifier(skill)
+    if (identifier && props.onOpenSkill) {
+      props.onOpenSkill(identifier)
+      return
+    }
     setActiveSkill(skill)
     setFocusedNodeId(skill.id)
   }
@@ -287,8 +335,8 @@ export function useGraphExplorerController(props: GraphExplorerProps) {
     ? 'technology'
     : props.colorMode === 'level' ? 'level' : localActiveView
   const base = useExplorerBase(props)
-  const jobs = useExplorerJobs(base)
-  const graph = useExplorerGraph(base, activeView)
+  const jobs = useExplorerJobs(base, props)
+  const graph = useExplorerGraph(base, activeView, props.hops)
   const actions = useExplorerActions(props, base, jobs)
 
   function setActiveView(next: GraphExplorerView): void {

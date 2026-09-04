@@ -23,7 +23,7 @@ import {
   freshnessLabels,
   freshnessPillModifiers,
 } from './graphFormatting.ts'
-import type { GraphProjectionFailure } from './types'
+import type { GraphFreshness, GraphProjectionFailure } from './types'
 import './GraphFreshnessBadge.css'
 import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
@@ -126,7 +126,13 @@ export function GraphFreshnessBadge({
         </button>
       )}
 
-      {expanded && <FreshnessFailureList failures={failures.data?.failures} />}
+      {expanded && (
+        <FreshnessFailureDetails
+          data={failures.data}
+          error={failures.error}
+          onRetry={() => void failures.refetch()}
+        />
+      )}
 
       {data.latest_snapshot && (
         <p className="graph-freshness__snapshot">
@@ -135,6 +141,29 @@ export function GraphFreshnessBadge({
         </p>
       )}
     </section>
+  )
+}
+
+function FreshnessFailureDetails({
+  data,
+  error,
+  onRetry,
+}: {
+  data: GraphFreshness | undefined
+  error: unknown
+  onRetry: () => void
+}) {
+  const { text } = useUiLanguage()
+  if (error === undefined) return <FreshnessFailureList failures={data?.failures} />
+  return (
+    <>
+      <GraphApiErrorNotice
+        error={error}
+        classifyOptions={{ resource: text('失败岗位清单', 'failed job list') }}
+        onRetry={onRetry}
+      />
+      {data !== undefined && <FreshnessFailureList failures={data.failures} />}
+    </>
   )
 }
 

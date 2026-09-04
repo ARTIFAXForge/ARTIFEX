@@ -24,6 +24,7 @@ import {
 } from '../features/data-sources/api.ts'
 import {
   createOccupationField,
+  getAllOccupationFields,
   getOccupationField,
   getOccupationFields,
   updateOccupationField,
@@ -321,6 +322,40 @@ describe('feature API read routes', () => {
     assert.deepEqual(requestedUrls, [
       '/api/v1/data-sources?page=1&page_size=100',
       '/api/v1/data-sources?page=2&page_size=100',
+    ])
+  })
+
+  it('loads all occupation-field pages in order', async () => {
+    const requestedUrls: string[] = []
+    const pages = [
+      {
+        items: [{ code: 'field_001', display_name: '领域 1', description: null, status: 'published' }],
+        page: 1,
+        page_size: 100,
+        total: 101,
+        has_next: true,
+      },
+      {
+        items: [{ code: 'field_101', display_name: '领域 101', description: null, status: 'published' }],
+        page: 2,
+        page_size: 100,
+        total: 101,
+        has_next: false,
+      },
+    ]
+    globalThis.fetch = (async (input) => {
+      requestedUrls.push(String(input))
+      const page = pages.shift()
+      assert.ok(page)
+      return successResponse(page)
+    }) as typeof fetch
+
+    const result = await getAllOccupationFields()
+
+    assert.deepEqual(result.map((field) => field.code), ['field_001', 'field_101'])
+    assert.deepEqual(requestedUrls, [
+      '/api/v1/fields?page=1&page_size=100',
+      '/api/v1/fields?page=2&page_size=100',
     ])
   })
 })

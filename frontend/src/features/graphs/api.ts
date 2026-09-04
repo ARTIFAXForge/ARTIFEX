@@ -191,7 +191,10 @@ export async function getCompleteGraphSnapshotExport(
   const first = signal === undefined
     ? await fetchPage(snapshotId)
     : await fetchPage(snapshotId, signal)
-  if (!first.page.has_more || !first.page.next_cursor) return first
+  if (!first.page.has_more) return first
+  if (!first.page.next_cursor) {
+    throw new Error('快照导出仍有后续数据，但服务端未返回分页游标')
+  }
 
   const nodes = [...first.nodes]
   const edges = [...first.edges]
@@ -210,6 +213,9 @@ export async function getCompleteGraphSnapshotExport(
       : await fetchPage(snapshotId, { cursor, limit: 5000 }, signal)
     nodes.push(...current.nodes)
     edges.push(...current.edges)
+    if (current.page.has_more && !current.page.next_cursor) {
+      throw new Error('快照导出仍有后续数据，但服务端未返回分页游标')
+    }
     cursor = current.page.next_cursor
   }
 

@@ -1,6 +1,7 @@
 import { apiRequest } from '../../api/client.ts'
+import { collectPaginatedItems } from '../../api/pagination.ts'
 import { getJob, getJobs } from '../jobs/api.ts'
-import type { JobDetail, JobPage } from '../jobs/api.ts'
+import type { JobDetail, JobPage, JobSummary } from '../jobs/api.ts'
 import { rememberArtifact } from './artifactStore.ts'
 import type {
   CreateMatchInput,
@@ -193,13 +194,35 @@ export function unarchiveMatch(
   )
 }
 
-export function getPublishedJobs(signal?: AbortSignal, keyword?: string): Promise<JobPage> {
+export type GetPublishedJobsOptions = {
+  page?: number
+  pageSize?: number
+  keyword?: string
+  signal?: AbortSignal
+}
+
+export function getPublishedJobs(options: GetPublishedJobsOptions = {}): Promise<JobPage> {
   return getJobs({
     status: 'published',
-    page: 1,
-    pageSize: 100,
-    ...(keyword?.trim() ? { keyword: keyword.trim() } : {}),
-    signal,
+    page: options.page ?? 1,
+    pageSize: options.pageSize ?? 100,
+    ...(options.keyword?.trim() ? { keyword: options.keyword.trim() } : {}),
+    signal: options.signal,
+  })
+}
+
+export function getAllPublishedJobs(
+  options: Omit<GetPublishedJobsOptions, 'page'> = {},
+): Promise<JobSummary[]> {
+  const controller = options.signal ?? new AbortController().signal
+  return collectPaginatedItems({
+    signal: controller,
+    loadPage: (page, signal) => getPublishedJobs({
+      ...options,
+      page,
+      pageSize: options.pageSize ?? 100,
+      signal,
+    }),
   })
 }
 

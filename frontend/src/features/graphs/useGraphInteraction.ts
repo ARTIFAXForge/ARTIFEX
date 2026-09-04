@@ -30,6 +30,10 @@ export type GraphInteractionOptions = {
   engine: GraphStageEngine
   isProgressive: boolean
   onActiveNodeChange: ((node: GraphViewNode | null) => void) | undefined
+  onPivotIdChange?: ((nodeId: string | null) => void) | undefined
+  onSelectedNodeIdChange?: ((nodeId: string | null) => void) | undefined
+  onFocusIdsChange?: ((pivotId: string | null, selectedNodeId: string | null) => void) | undefined
+  onFiltersChange?: ((filters: GraphFilters) => void) | undefined
 }
 
 export type GraphInteraction = {
@@ -64,12 +68,24 @@ export type GraphInteraction = {
   handleEscape: () => boolean
   resetDisclosure: () => void
   focusExternal: (nodeId: string) => void
+  syncExternalState: (
+    filters: GraphFilters,
+    pivotId: string | null,
+    selectedNodeId: string | null,
+  ) => void
 }
 
 export function useGraphInteraction(
   options: GraphInteractionOptions,
 ): GraphInteraction {
-  const { model, nodeById, engine, isProgressive, onActiveNodeChange } = options
+  const {
+    model,
+    nodeById,
+    engine,
+    isProgressive,
+    onActiveNodeChange,
+    onFiltersChange,
+  } = options
   const [filters, setFilters] = useState<GraphFilters>(() => emptyGraphFilters(model))
   const [activeFilterMenu, setActiveMenu] = useState<GraphFilterMenuKey | null>(null)
   const [announcement, setAnnouncement] = useState('')
@@ -86,13 +102,26 @@ export function useGraphInteraction(
     onActiveNodeChange,
     announce,
     clearSearch,
+    onPivotIdChange: options.onPivotIdChange,
+    onSelectedNodeIdChange: options.onSelectedNodeIdChange,
+    onFocusIdsChange: options.onFocusIdsChange,
   })
 
   const changeFilters = useCallback((next: GraphFilters) => {
     setFilters(next)
+    onFiltersChange?.(next)
     const result = applyGraphFilters(model, next)
     announce(`筛选后显示 ${result.nodes.length} 个节点、${result.edges.length} 条关系。`)
-  }, [announce, model])
+  }, [announce, model, onFiltersChange])
+
+  const syncExternalState = useCallback((
+    nextFilters: GraphFilters,
+    pivotId: string | null,
+    selectedNodeId: string | null,
+  ) => {
+    setFilters(nextFilters)
+    selection.syncExternalState(pivotId, selectedNodeId)
+  }, [selection])
 
   const handleEscape = useCallback((): boolean => {
     if (activeFilterMenu !== null) {
@@ -148,5 +177,6 @@ export function useGraphInteraction(
     handleEscape,
     resetDisclosure,
     focusExternal: selection.focusExternal,
+    syncExternalState,
   }
 }

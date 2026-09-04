@@ -1,4 +1,5 @@
 import { apiRequest } from '../../api/client.ts'
+import { collectPaginatedItems } from '../../api/pagination.ts'
 
 const occupationFieldsPath = '/fields'
 
@@ -82,6 +83,21 @@ export function getOccupationFields(
     `${occupationFieldsPath}?${query.toString()}`,
     { signal: options.signal },
   )
+}
+
+export function getAllOccupationFields(
+  options: Omit<GetOccupationFieldsOptions, 'page'> = {},
+): Promise<OccupationField[]> {
+  const signal = options.signal ?? new AbortController().signal
+  return collectPaginatedItems({
+    signal,
+    loadPage: (page, nextSignal) => getOccupationFields({
+      ...options,
+      page,
+      pageSize: options.pageSize ?? 100,
+      signal: nextSignal,
+    }),
+  })
 }
 
 export function getOccupationField(

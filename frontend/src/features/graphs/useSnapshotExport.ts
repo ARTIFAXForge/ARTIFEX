@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { getGraphSnapshotExport } from './api'
+import {
+  getCompleteGraphSnapshotExport,
+  getGraphSnapshotExport,
+} from './api'
 import {
   readRecentSnapshotId,
   rememberRecentSnapshotId,
@@ -58,7 +61,11 @@ export function useSnapshotExport({
     const controller = new AbortController()
     controllerRef.current?.abort()
     controllerRef.current = controller
-    void getGraphSnapshotExport(targetSnapshotId, controller.signal)
+    void getCompleteGraphSnapshotExport(
+      targetSnapshotId,
+      controller.signal,
+      getGraphSnapshotExport,
+    )
       .then((data) => {
         if (controller.signal.aborted) return
         rememberRecentSnapshotId(workspaceId, data.snapshot_id)

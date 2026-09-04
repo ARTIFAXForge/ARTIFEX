@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiRequest } from '../../api/client'
 import { resourceClient } from '../../api/resource'
 import { GraphExplorer } from './GraphExplorer'
-import { readGraphJobQuery } from './graphExplorerLogic'
 import type { GraphSnapshotExport } from './types'
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -100,6 +99,25 @@ const unfilteredJobsPage = {
   has_next: false,
 }
 
+const skillNeighbors = {
+  center: {
+    node_id: 'skill:skill_python',
+    node_type: 'skill' as const,
+    label: 'Python',
+    degree: 0,
+  },
+  nodes: [],
+  edges: [],
+  truncation: {
+    returned_node_count: 0,
+    total_neighbor_count: 0,
+    truncated: false,
+    next_cursor: null,
+    by_kind: [],
+    by_rel_type: [],
+  },
+}
+
 beforeEach(() => {
   // 查询层是模块级单例；不清掉的话上一条用例的缓存会让下一条根本不发请求。
   resourceClient.clear()
@@ -120,14 +138,22 @@ beforeEach(() => {
       return path.includes('keyword=') ? keywordJobsPage : unfilteredJobsPage
     }
     if (path.startsWith('/graphs/fields/')) return fieldGraph
+    if (path.startsWith('/graphs/nodes/skill%3Askill_python/neighbors')) {
+      return skillNeighbors
+    }
     throw new Error(`unexpected path ${path}`)
   })
 })
 
-function renderExplorer() {
+function renderExplorer(
+  onJobSearchQueryChange = vi.fn(),
+  jobSearchQuery?: string,
+) {
   return render(
     <GraphExplorer
       graphField="artificial_intelligence"
+      jobSearchQuery={jobSearchQuery}
+      onJobSearchQueryChange={onJobSearchQueryChange}
       onManualQuery={vi.fn()}
     />,
   )
@@ -136,9 +162,27 @@ function renderExplorer() {
 const jobsPaths = () => requestedPaths.filter((path) => path.startsWith('/jobs'))
 
 describe('GraphExplorer 岗位面板', () => {
+  it('允许编辑 URL 恢复出的岗位关键词，不会在输入时回弹到旧值', async () => {
+    const user = userEvent.setup()
+    const onJobSearchQueryChange = vi.fn()
+    renderExplorer(onJobSearchQueryChange, '旧词')
+
+    const sidebar = screen.getByRole('complementary', { name: '图谱下钻导航' })
+    const search = within(sidebar).getByRole('searchbox', { name: '筛选岗位列表' })
+    expect(search).toHaveValue('旧词')
+
+    await user.clear(search)
+    await user.type(search, '应用')
+    expect(search).toHaveValue('应用')
+    await waitFor(() => {
+      expect(onJobSearchQueryChange).toHaveBeenLastCalledWith('应用')
+    })
+  })
+
   it('把关键词发到服务端并让「显示 / 共」两个数字一起变', async () => {
     const user = userEvent.setup()
-    renderExplorer()
+    const onJobSearchQueryChange = vi.fn()
+    renderExplorer(onJobSearchQueryChange)
 
     await waitFor(() => {
       expect(jobsPaths()).toContain(
@@ -165,7 +209,7 @@ describe('GraphExplorer 岗位面板', () => {
     expect(await within(sidebar).findByText(/显示 1/)).toBeInTheDocument()
     expect(within(sidebar).getByText(/共 1/)).toBeInTheDocument()
     expect(within(sidebar).queryByText('AI 数据标注')).not.toBeInTheDocument()
-    expect(readGraphJobQuery(window.location.search)).toBe('应用')
+    expect(onJobSearchQueryChange).toHaveBeenLastCalledWith('应用')
   })
 
   it('搜索框始终可用，无命中时点名关键词而不是说这一页没有', async () => {
@@ -216,5 +260,35 @@ describe('GraphExplorer 图谱计数', () => {
     expect(screen.getByText(/切片共 \d+ 个节点 · \d+ 条关系/)).toBeInTheDocument()
     expect(screen.getByText('切片全量')).toBeInTheDocument()
     expect(screen.getByText(/实时投影 · 非快照/)).toBeInTheDocument()
+  })
+})
+
+describe('GraphExplorer 技能透镜', () => {
+  it('用稳定技能 ID 直读邻域，并在 hops 改变时重取', async () => {
+    const view = render(
+      <GraphExplorer
+        graphSkillId="skill_python"
+        hops={2}
+        onManualQuery={vi.fn()}
+      />,
+    )
+
+    await screen.findByTestId('graph-canvas')
+    expect(requestedPaths).toContain(
+      '/graphs/nodes/skill%3Askill_python/neighbors?hops=2&limit=500',
+    )
+
+    view.rerender(
+      <GraphExplorer
+        graphSkillId="skill_python"
+        hops={3}
+        onManualQuery={vi.fn()}
+      />,
+    )
+    await waitFor(() => {
+      expect(requestedPaths).toContain(
+        '/graphs/nodes/skill%3Askill_python/neighbors?hops=3&limit=500',
+      )
+    })
   })
 })

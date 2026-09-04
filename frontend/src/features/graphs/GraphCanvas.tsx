@@ -21,10 +21,29 @@ export type GraphCanvasProps = {
   hops?: number | undefined
   /** 外壳工作台的 URL 节点搜索词；未提供时保留画布自身的筛选态。 */
   searchQuery?: string | undefined
+  /** URL 中使用稳定业务标识；画布内部仍使用快照 element_id。 */
+  pivotBusinessId?: string | undefined
+  selectedBusinessId?: string | undefined
+  kindFilters?: string[] | undefined
+  relationFilters?: string[] | undefined
+  categoryFilters?: string[] | undefined
+  levelFilters?: string[] | undefined
   onViewModeChange?: ((mode: GraphViewMode) => void) | undefined
   onColorModeChange?: ((mode: GraphExplorerView | 'kind') => void) | undefined
   onHopsChange?: ((hops: number) => void) | undefined
   onSearchQueryChange?: ((query: string) => void) | undefined
+  onPivotBusinessIdChange?: ((identifier: string | undefined) => void) | undefined
+  onSelectedBusinessIdChange?: ((identifier: string | undefined) => void) | undefined
+  onFocusBusinessIdsChange?: ((focus: {
+    pivot?: string | undefined
+    selection?: string | undefined
+  }) => void) | undefined
+  onFiltersChange?: ((filters: {
+    kinds?: string[] | undefined
+    rels?: string[] | undefined
+    cat?: string[] | undefined
+    lvl?: string[] | undefined
+  }) => void) | undefined
   /** 外部下钻列表请求画布定位并高亮的节点；不自动打开详情面板。 */
   focusNodeId?: string | null
   progressiveDisclosure?: boolean

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiRequestError } from '../../api/client'
 import {
+  buildResult,
   emptyJobsPage,
   jobDirectResult,
   mockedCreateGraphSnapshot,
@@ -30,6 +31,50 @@ describe('GraphsPage 快照创建与错误恢复', () => {
     })
     expect(window.localStorage.getItem(recentSnapshotKey('workspace-create')))
       .toBe('snapshot_created')
+  })
+
+  it('aborts an in-flight creation when closed and ignores a late success', async () => {
+    const user = userEvent.setup()
+    let resolveBuild: ((value: typeof buildResult) => void) | undefined
+    let requestSignal: AbortSignal | undefined
+    mockedCreateGraphSnapshot.mockImplementationOnce((_input, signal) => {
+      requestSignal = signal
+      return new Promise((resolve) => { resolveBuild = resolve })
+    })
+    const { onOpenSnapshot } = renderGraphsPage({ workspaceId: 'workspace-abort-create' })
+    await user.click(screen.getByRole('button', { name: '创建快照' }))
+    const dialog = screen.getByRole('dialog', { name: '创建图谱快照' })
+    await user.click(within(dialog).getByRole('button', { name: '创建快照' }))
+    await waitFor(() => expect(requestSignal).toBeDefined())
+
+    await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(requestSignal?.aborted).toBe(true)
+    resolveBuild?.(buildResult)
+    await Promise.resolve()
+    expect(onOpenSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('does not let retry bypass rebuild confirmation after the form changes', async () => {
+    const user = userEvent.setup()
+    mockedCreateGraphSnapshot.mockRejectedValueOnce(new Error('temporary failure'))
+    renderGraphsPage({ workspaceId: 'workspace-retry-rebuild' })
+    await user.click(screen.getByRole('button', { name: '创建快照' }))
+    const dialog = screen.getByRole('dialog', { name: '创建图谱快照' })
+    await user.click(within(dialog).getByRole('button', { name: '创建快照' }))
+    await within(dialog).findByRole('button', { name: /^重试/ })
+
+    await user.click(within(dialog).getByLabelText('创建前重建业务图谱'))
+    await user.click(within(dialog).getByRole('button', { name: /^重试/ }))
+    expect(mockedCreateGraphSnapshot).toHaveBeenCalledTimes(1)
+    expect(within(dialog).getByText('确认先重建再创建？')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '确认重建' }))
+    await waitFor(() => {
+      expect(mockedCreateGraphSnapshot).toHaveBeenLastCalledWith(
+        { rebuild: true, label: null },
+        expect.any(AbortSignal),
+      )
+    })
   })
 
   it('快照读不出来时给出 requestId 和一条回目录的出口，而不是一堵墙', async () => {

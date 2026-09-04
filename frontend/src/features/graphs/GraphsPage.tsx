@@ -16,14 +16,35 @@ export type GraphsPageProps = {
   snapshotId?: string | undefined
   graphField?: string | undefined
   graphJobId?: string | undefined
+  graphSkillId?: string | undefined
   graphView?: GraphViewMode | undefined
   graphColor?: GraphColorMode | undefined
   graphHops?: GraphHops | undefined
   graphSearch?: string | undefined
+  graphJobSearch?: string | undefined
+  graphPivot?: string | undefined
+  graphSelection?: string | undefined
+  graphKinds?: string[] | undefined
+  graphRelations?: string[] | undefined
+  graphCategories?: string[] | undefined
+  graphLevels?: string[] | undefined
   onGraphViewChange?: ((mode: GraphViewMode) => void) | undefined
   onGraphColorChange?: ((mode: GraphColorMode) => void) | undefined
   onGraphHopsChange?: ((hops: GraphHops) => void) | undefined
   onGraphSearchChange?: ((query: string) => void) | undefined
+  onGraphJobSearchChange?: ((query: string) => void) | undefined
+  onGraphPivotChange?: ((pivot: string | undefined) => void) | undefined
+  onGraphSelectionChange?: ((selection: string | undefined) => void) | undefined
+  onGraphFocusChange?: ((focus: {
+    pivot?: string | undefined
+    selection?: string | undefined
+  }) => void) | undefined
+  onGraphFiltersChange?: ((filters: {
+    kinds?: string[] | undefined
+    rels?: string[] | undefined
+    cat?: string[] | undefined
+    lvl?: string[] | undefined
+  }) => void) | undefined
   /** 外壳接管层级路径时关闭页内重复的 navigation。 */
   showBreadcrumb?: boolean | undefined
   /** 外壳接管路由后，本地记忆必须先写入 URL 才能生效。 */
@@ -32,6 +53,7 @@ export type GraphsPageProps = {
   onOpenSnapshot?: ((snapshotId: string) => void) | undefined
   onOpenField?: ((field: string) => void) | undefined
   onOpenJob?: ((jobId: string) => void) | undefined
+  onOpenSkill?: ((skillId: string) => void) | undefined
 }
 
 export function GraphsPage({

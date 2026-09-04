@@ -118,6 +118,26 @@ describe('GraphFreshnessBadge', () => {
     })
   })
 
+  it('详情请求失败时显示明确错误，而不是永久显示加载中', async () => {
+    const user = userEvent.setup()
+    mockedFreshness.mockImplementation(async (params = {}) => {
+      if (params.includeFailures) {
+        throw new ApiRequestError(403, 'FORBIDDEN', '无权读取失败岗位清单')
+      }
+      return buildFreshness({
+        overall: 'degraded',
+        failed_count: 1,
+        pending_count: 1,
+      })
+    })
+
+    render(<GraphFreshnessBadge now={now} />)
+    await user.click(await screen.findByRole('button', { name: /查看 1 个同步失败的岗位/ }))
+
+    expect(await screen.findByText('无权读取失败岗位清单')).toBeVisible()
+    expect(screen.queryByText('正在读取失败岗位清单……')).not.toBeInTheDocument()
+  })
+
   it('取数失败时给出可重试的错误，而不是无声消失', async () => {
     mockedFreshness.mockRejectedValue(
       new ApiRequestError(

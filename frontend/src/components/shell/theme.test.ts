@@ -41,6 +41,27 @@ describe('theme preference', () => {
     assert.equal(readStoredTheme(), 'system')
   })
 
+  it('keeps the current-session preference when storage is not writable', () => {
+    const values = new Map([[themeStorageKey, 'dark']])
+    let writable = false
+    ;(globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          if (!writable) throw new Error('storage blocked')
+          values.set(key, String(value))
+        },
+      },
+    }
+
+    writeStoredTheme('light')
+    assert.equal(readStoredTheme(), 'light')
+
+    // 恢复模块级真值，避免污染后续用例。
+    writable = true
+    writeStoredTheme('dark')
+  })
+
   it('cycles system → light → dark → system', () => {
     assert.equal(nextThemePreference('system'), 'light')
     assert.equal(nextThemePreference('light'), 'dark')

@@ -38,7 +38,10 @@ type GraphsPageControllerProps = Omit<
 }
 
 export function useGraphsPageController(props: GraphsPageControllerProps) {
-  const isSnapshotView = !props.graphField && !props.graphJobId
+  // A snapshot is the data source; field/job/skill are only lenses into it.
+  // Never fall back to a live lens endpoint while a snapshot id is present.
+  const isSnapshotView = Boolean(props.snapshotId)
+    || (!props.graphField && !props.graphJobId && !props.graphSkillId)
   const [isCreateSnapshotOpen, setIsCreateSnapshotOpen] = useState(false)
   const snapshot = useSnapshotExport({
     autoRestoreSnapshot: props.autoRestoreSnapshot,
@@ -70,6 +73,10 @@ export function useGraphsPageController(props: GraphsPageControllerProps) {
     }
     if (node.kind === 'Job' && props.onOpenJob) {
       props.onOpenJob(identifier)
+      return true
+    }
+    if (node.kind === 'Skill' && props.onOpenSkill) {
+      props.onOpenSkill(identifier)
       return true
     }
     return false

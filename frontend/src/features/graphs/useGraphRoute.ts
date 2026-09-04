@@ -46,6 +46,7 @@ export type GraphRouteState = {
   openSkill: (skillId: string) => void
   setPivot: (pivot: string | undefined) => void
   setSelection: (selection: string | undefined) => void
+  setFocus: (focus: { pivot?: string | undefined; selection?: string | undefined }) => void
   patchQuery: (patch: GraphViewQuery) => void
 }
 
@@ -88,12 +89,21 @@ export function useGraphRoute(
         : next
     )
 
-    function openLens(lens: Partial<WorkspaceRoute>) {
-      navigate(withCarried({
+    function openLens(
+      lens: Partial<WorkspaceRoute>,
+      queryPatch: GraphViewQuery = {},
+    ) {
+      const nextQuery = withGraphViewQuery(carriedQuery, queryPatch)
+      const nextRoute: WorkspaceRoute = {
         ...base,
         ...(snapshotId ? { snapshotId } : { graphLive: true }),
         ...lens,
-      }))
+      }
+      navigate(
+        Object.keys(nextQuery).length > 0
+          ? { ...nextRoute, graphQuery: nextQuery }
+          : nextRoute,
+      )
     }
 
     function replaceQuery(patch: GraphViewQuery, replace: boolean) {
@@ -119,12 +129,26 @@ export function useGraphRoute(
       openDirectory: () => navigate(base),
       openSnapshot: (nextSnapshotId: string) =>
         navigate(withCarried({ ...base, snapshotId: nextSnapshotId })),
-      openField: (field: string) => openLens({ graphField: field }),
+      // 领域变了，岗位关键词也属于旧切片；和换领域一起提交，避免旧闭包把它带回。
+      openField: (field: string) => openLens(
+        { graphField: field },
+        { jobq: undefined },
+      ),
       openJob: (jobId: string) => openLens({ graphJobId: jobId }),
       openSkill: (skillId: string) => openLens({ graphSkillId: skillId }),
       // pivot / sel 是「我去看别的东西了」，压历史；后退键要能退回上一个焦点。
-      setPivot: (pivot: string | undefined) => replaceQuery({ pivot }, false),
+      setPivot: (pivot: string | undefined) => replaceQuery(
+        pivot ? { pivot, q: undefined } : { pivot },
+        false,
+      ),
       setSelection: (sel: string | undefined) => replaceQuery({ sel }, false),
+      // 聚焦与清空搜索必须是一笔路由更新；拆成两次会让后一次用旧 query 覆盖焦点。
+      setFocus: ({ pivot, selection }) => replaceQuery(
+        pivot
+          ? { pivot, sel: selection, q: undefined }
+          : { pivot, sel: selection },
+        false,
+      ),
       patchQuery: (patch: GraphViewQuery) => replaceQuery(patch, true),
     }
   }, [navigate, route])

@@ -34,6 +34,8 @@ export type GraphViewQuery = {
   cat?: string[] | undefined
   lvl?: string[] | undefined
   q?: string | undefined
+  /** 领域透镜左栏的岗位关键词；同样由工作台路由统一持有。 */
+  jobq?: string | undefined
 }
 
 /** 序列化顺序固定，保证 route → href → route 往返后字符串完全一致。 */
@@ -70,7 +72,8 @@ function readList(raw: string | null): string[] | undefined {
     const value = part.trim()
     if (value && !values.includes(value)) values.push(value)
   }
-  return values.length > 0 ? values : undefined
+  // `kinds=` / `rels=` 表示用户明确取消了全部勾选；缺少参数才是默认全选。
+  return values
 }
 
 export function parseGraphViewQuery(search: string): GraphViewQuery {
@@ -96,11 +99,14 @@ export function parseGraphViewQuery(search: string): GraphViewQuery {
 
   for (const key of listKeys) {
     const values = readList(params.get(key))
-    if (values) query[key] = values
+    if (values !== undefined) query[key] = values
   }
 
   const keyword = params.get('q')?.trim()
   if (keyword) query.q = keyword
+
+  const jobKeyword = params.get('jobq')?.trim()
+  if (jobKeyword) query.jobq = jobKeyword
 
   return query
 }
@@ -119,22 +125,23 @@ export function serializeGraphViewQuery(query: GraphViewQuery): string {
     params.set('sel', query.sel.trim())
   }
   for (const key of listKeys) {
-    const values = normalizeList(query[key])
-    if (values) params.set(key, values.join(','))
+    if (query[key] !== undefined) {
+      params.set(key, normalizeList(query[key]).join(','))
+    }
   }
   if (query.q?.trim()) params.set('q', query.q.trim())
+  if (query.jobq?.trim()) params.set('jobq', query.jobq.trim())
 
   return params.toString()
 }
 
-function normalizeList(values: string[] | undefined): string[] | undefined {
-  if (!values) return undefined
+function normalizeList(values: string[]): string[] {
   const normalized: string[] = []
   for (const raw of values) {
     const value = raw.trim()
     if (value && !normalized.includes(value)) normalized.push(value)
   }
-  return normalized.length > 0 ? normalized : undefined
+  return normalized
 }
 
 export function isGraphViewQueryEmpty(

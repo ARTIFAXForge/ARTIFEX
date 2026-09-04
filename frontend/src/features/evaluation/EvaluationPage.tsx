@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { CircleCheck, CircleX, FlaskConical, RefreshCw } from 'lucide-react'
 import { ApiRequestError } from '../../api/client.ts'
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
@@ -27,6 +27,7 @@ import {
   type AcceptanceRunPage,
 } from './api.ts'
 import { useUiLanguage } from '../../i18n/uiLanguage'
+import { useReliablePolling } from './useReliablePolling.ts'
 import './EvaluationPage.css'
 
 const runsPageSize = 20
@@ -103,86 +104,64 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
   const [runsPage, setRunsPage] = useState(1)
   const [runsToken, setRunsToken] = useState(0)
-  const [runsData, setRunsData] = useState<AcceptanceRunPage | null>(null)
-  const [runsError, setRunsError] = useState<string | null>(null)
-  /* 第一页（最新）的运行，卡片上的「最近一次 / 进行中」从这里取；翻页不影响卡片。 */
-  const [latestRuns, setLatestRuns] = useState<AcceptanceRun[] | null>(null)
   const [choices, setChoices] = useState<Partial<Record<AcceptancePhase, PhaseChoice>>>({})
   const [startingPhase, setStartingPhase] = useState<AcceptancePhase | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
-  const [detail, setDetail] = useState<AcceptanceRunDetail | null>(null)
-  const [detailError, setDetailError] = useState<string | null>(null)
   const [failuresPage, setFailuresPage] = useState(1)
 
-  /*
-   * 运行列表：有排队/运行中的记录就继续回读。定时器只在异步回调里排，effect 体内
-   * 不同步 setState——那是 react-hooks/set-state-in-effect 拦的写法。
-   */
-  useEffect(() => {
-    const controller = new AbortController()
-    let cancelled = false
-    let timer: number | undefined
-
-    async function load() {
-      try {
-        const page = await listAcceptanceRuns({
-          page: runsPage,
-          pageSize: runsPageSize,
-          signal: controller.signal,
-        })
-        if (cancelled) return
-        setRunsData(page)
-        if (runsPage === 1) setLatestRuns(page.items)
-        setRunsError(null)
-        if (page.items.some((item) => isAcceptanceRunActive(item.status))) {
-          timer = window.setTimeout(() => void load(), pollIntervalMs)
-        }
-      } catch (error: unknown) {
-        if (cancelled || controller.signal.aborted) return
-        setRunsError(describeError(error, english ? 'Failed to load evaluation runs' : '评测运行列表读取失败', english))
-      }
-    }
-
-    void load()
-
-    return () => {
-      cancelled = true
-      controller.abort()
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [english, runsPage, runsToken])
-
-  /* 结果抽屉：非终态就继续回读进度，终态后停止。 */
-  useEffect(() => {
-    if (!runId) return
-
-    const controller = new AbortController()
-    let cancelled = false
-    let timer: number | undefined
-
-    async function poll(id: string) {
-      try {
-        const next = await getAcceptanceRun(id, controller.signal)
-        if (cancelled) return
-        setDetail(next)
-        setDetailError(null)
-        if (isAcceptanceRunActive(next.status)) {
-          timer = window.setTimeout(() => void poll(id), pollIntervalMs)
-        }
-      } catch (error: unknown) {
-        if (cancelled || controller.signal.aborted) return
-        setDetailError(describeError(error, english ? 'Failed to load evaluation results' : '评测结果读取失败', english))
-      }
-    }
-
-    void poll(runId)
-
-    return () => {
-      cancelled = true
-      controller.abort()
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [english, runId])
+  const describeRunsError = useCallback(
+    (error: unknown) => describeError(error, english ? 'Failed to load evaluation runs' : '评测运行列表读取失败', english),
+    [english],
+  )
+  const describeDetailError = useCallback(
+    (error: unknown) => describeError(error, english ? 'Failed to load evaluation results' : '评测结果读取失败', english),
+    [english],
+  )
+  const pageHasActiveRun = useCallback(
+    (page: AcceptanceRunPage) => page.items.some((item) => isAcceptanceRunActive(item.status)),
+    [],
+  )
+  const runIsActive = useCallback(
+    (run: AcceptanceRunDetail) => isAcceptanceRunActive(run.status),
+    [],
+  )
+  const loadLatestRuns = useCallback(
+    (signal: AbortSignal) => listAcceptanceRuns({ page: 1, pageSize: runsPageSize, signal }),
+    [],
+  )
+  const loadVisibleRuns = useCallback(
+    (signal: AbortSignal) => listAcceptanceRuns({ page: runsPage, pageSize: runsPageSize, signal }),
+    [runsPage],
+  )
+  const loadRunDetail = useCallback(
+    (signal: AbortSignal) => getAcceptanceRun(runId as string, signal),
+    [runId],
+  )
+  const latestRunsQuery = useReliablePolling({
+    key: 'latest',
+    intervalMs: pollIntervalMs,
+    refreshToken: runsToken,
+    fetcher: loadLatestRuns,
+    shouldPoll: pageHasActiveRun,
+    describeError: describeRunsError,
+  })
+  const visibleRunsQuery = useReliablePolling({
+    key: runsPage === 1 ? null : `page:${runsPage}`,
+    enabled: runsPage !== 1,
+    intervalMs: pollIntervalMs,
+    refreshToken: runsToken,
+    fetcher: loadVisibleRuns,
+    shouldPoll: pageHasActiveRun,
+    describeError: describeRunsError,
+  })
+  const detailQuery = useReliablePolling({
+    key: runId ?? null,
+    enabled: runId !== undefined,
+    intervalMs: pollIntervalMs,
+    fetcher: loadRunDetail,
+    shouldPoll: runIsActive,
+    describeError: describeDetailError,
+  })
 
   async function startRun(capability: AcceptancePhaseCapability) {
     const choice = choices[capability.phase] ?? defaultChoice(capability)
@@ -211,6 +190,10 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
   }
 
   const capabilityData = capabilities.data
+  const runsQuery = runsPage === 1 ? latestRunsQuery : visibleRunsQuery
+  const runsData = runsQuery.data
+  const runsError = runsQuery.error
+  const latestRuns = latestRunsQuery.data?.items ?? null
   const latestByPhase = new Map<AcceptancePhase, AcceptanceRun>()
   for (const run of latestRuns ?? []) {
     if (!latestByPhase.has(run.phase)) latestByPhase.set(run.phase, run)
@@ -218,7 +201,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
   const runsStatus: 'loading' | 'ready' | 'error' = runsData === null
     ? (runsError === null ? 'loading' : 'error')
     : 'ready'
-  const visibleDetail = detail && detail.run_id === runId ? detail : null
+  const visibleDetail = detailQuery.data?.run_id === runId ? detailQuery.data : null
 
   return (
     <section className="resource-page evaluation-page" aria-labelledby={headingId}>
@@ -296,6 +279,17 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                 />
               ))}
             </div>
+            {latestRunsQuery.error !== null && (
+              <ResourceFeedback
+                tone={latestRunsQuery.data === null ? 'error' : 'notice'}
+                title={latestRunsQuery.paused
+                  ? text('卡片自动刷新已暂停', 'Card auto-refresh paused')
+                  : text('卡片刷新暂时失败', 'Card refresh temporarily failed')}
+                action={<button className="rw-button" type="button" onClick={latestRunsQuery.retry}>{text('重试', 'Retry')}</button>}
+              >
+                {latestRunsQuery.error}
+              </ResourceFeedback>
+            )}
             {startError && (
               <ResourceFeedback tone="error" title={text('发起失败', 'Failed to start')}>{startError}</ResourceFeedback>
             )}
@@ -322,7 +316,18 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
           <ResourceFeedback
             tone="error"
             title={text('评测运行列表不可用', 'Evaluation runs unavailable')}
-            action={<button className="rw-button" type="button" onClick={() => setRunsToken((token) => token + 1)}>{text('重试', 'Retry')}</button>}
+            action={<button className="rw-button" type="button" onClick={runsQuery.retry}>{text('重试', 'Retry')}</button>}
+          >
+            {runsError}
+          </ResourceFeedback>
+        )}
+        {runsStatus === 'ready' && runsError !== null && (
+          <ResourceFeedback
+            tone="notice"
+            title={runsQuery.paused
+              ? text('自动刷新已暂停', 'Automatic refresh paused')
+              : text('自动刷新暂时失败', 'Automatic refresh temporarily failed')}
+            action={<button className="rw-button rw-button--quiet" type="button" onClick={runsQuery.retry}>{text('立即重试', 'Retry now')}</button>}
           >
             {runsError}
           </ResourceFeedback>
@@ -403,7 +408,9 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
           <RunResult
             runId={runId}
             detail={visibleDetail}
-            error={detailError}
+            error={detailQuery.error}
+            pollingPaused={detailQuery.paused}
+            onRetry={detailQuery.retry}
             failuresPage={failuresPage}
             onFailuresPrevious={() => setFailuresPage((value) => Math.max(1, value - 1))}
             onFailuresNext={() => setFailuresPage((value) => value + 1)}
@@ -607,6 +614,8 @@ function RunResult({
   runId,
   detail,
   error,
+  pollingPaused,
+  onRetry,
   failuresPage,
   onFailuresPrevious,
   onFailuresNext,
@@ -618,6 +627,8 @@ function RunResult({
   runId: string
   detail: AcceptanceRunDetail | null
   error: string | null
+  pollingPaused: boolean
+  onRetry: () => void
   failuresPage: number
   onFailuresPrevious: () => void
   onFailuresNext: () => void
@@ -626,8 +637,8 @@ function RunResult({
   english: boolean
   text: TextFn
 }) {
-  if (error !== null) {
-    return <ResourceFeedback tone="error" title={text('评测结果不可用', 'Evaluation result unavailable')}>{error}</ResourceFeedback>
+  if (error !== null && detail === null) {
+    return <ResourceFeedback tone="error" title={text('评测结果不可用', 'Evaluation result unavailable')} action={<button className="rw-button" type="button" onClick={onRetry}>{text('重试', 'Retry')}</button>}>{error}</ResourceFeedback>
   }
   if (detail === null) {
     return <ResourceFeedback tone="loading" title={text(`正在读取评测 ${runId}`, `Loading evaluation ${runId}`)}>{text('请稍候', 'Please wait')}</ResourceFeedback>
@@ -644,6 +655,17 @@ function RunResult({
 
   return (
     <article className="evaluation-run" aria-label={text('评测结果', 'Evaluation result')}>
+      {error !== null && (
+        <ResourceFeedback
+          tone="notice"
+          title={pollingPaused
+            ? text('结果自动刷新已暂停', 'Result auto-refresh paused')
+            : text('结果刷新暂时失败', 'Result refresh temporarily failed')}
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={onRetry}>{text('立即重试', 'Retry now')}</button>}
+        >
+          {error}
+        </ResourceFeedback>
+      )}
       <div className="evaluation-run__meta">
         <span className="evaluation-run__status" data-status={detail.status}>{statusLabels[detail.status]}</span>
         <SampleBadge run={detail} text={text} />

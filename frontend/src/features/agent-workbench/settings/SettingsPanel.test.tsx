@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsPanel, type SettingsPanelProps } from './SettingsPanel'
@@ -41,6 +41,17 @@ beforeEach(() => {
 })
 
 describe('Agent settings interaction contracts', () => {
+  it('enters on the active section and keeps Tab focus inside the modal', () => {
+    setup()
+    const dialog = screen.getByRole('dialog', { name: 'Agent settings' })
+    const buttons = within(dialog).getAllByRole('button')
+
+    expect(screen.getByRole('button', { name: 'Workspace' })).toHaveFocus()
+    buttons.at(-1)?.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(buttons[0]).toHaveFocus()
+  })
+
   it('restores panel widths, updates status preference, and offers a keyboard exit', () => {
     const { props } = setup()
     fireEvent.click(screen.getByRole('switch', { name: 'Keep status pill after a run' }))

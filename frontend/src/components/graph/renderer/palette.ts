@@ -242,6 +242,7 @@ export function createGraphPaletteSource(
   }
 
   const invalidate = (): void => {
+    if (disposed) return
     cached = null
     notify()
   }
@@ -249,16 +250,29 @@ export function createGraphPaletteSource(
   let mediaQuery: MediaQueryList | null = null
   let observer: MutationObserver | null = null
 
-  if (!disposed && typeof matchMedia === 'function') {
-    mediaQuery = matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', invalidate)
+  const connect = (): void => {
+    if (disposed || listeners.size === 0 || mediaQuery !== null || observer !== null) return
+    // A source can exist during a discarded React render. External listeners
+    // therefore start only once a committed consumer subscribes.
+    cached = null
+    if (typeof matchMedia === 'function') {
+      mediaQuery = matchMedia('(prefers-color-scheme: dark)')
+      mediaQuery.addEventListener('change', invalidate)
+    }
+    if (target !== null && typeof MutationObserver === 'function') {
+      observer = new MutationObserver(invalidate)
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: themeAttributes,
+      })
+    }
   }
-  if (target !== null && typeof MutationObserver === 'function') {
-    observer = new MutationObserver(invalidate)
-    observer.observe(target, {
-      attributes: true,
-      attributeFilter: themeAttributes,
-    })
+
+  const disconnect = (): void => {
+    mediaQuery?.removeEventListener('change', invalidate)
+    observer?.disconnect()
+    mediaQuery = null
+    observer = null
   }
 
   return {
@@ -268,19 +282,22 @@ export function createGraphPaletteSource(
     },
     invalidate,
     subscribe(listener: () => void): () => void {
+      if (disposed) return () => {}
       listeners.add(listener)
+      connect()
+      let subscribed = true
       return () => {
+        if (!subscribed) return
+        subscribed = false
         listeners.delete(listener)
+        if (listeners.size === 0) disconnect()
       }
     },
     dispose(): void {
       if (disposed) return
       disposed = true
       listeners.clear()
-      mediaQuery?.removeEventListener('change', invalidate)
-      observer?.disconnect()
-      mediaQuery = null
-      observer = null
+      disconnect()
       cached = null
     },
   }

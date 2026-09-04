@@ -329,4 +329,36 @@ describe('SnapshotDirectory 导出与导航', () => {
       expect(mockedList.mock.calls.length).toBeGreaterThan(1)
     })
   })
+
+  it('deleting the only row on the last page returns to the new last page', async () => {
+    const user = userEvent.setup()
+    let deleted = false
+    mockedDelete.mockImplementation(async () => { deleted = true })
+    mockedList.mockImplementation(async (params = {}) => {
+      if (params.page === 2) {
+        return buildPage(
+          deleted ? [] : [buildSnapshot({ snapshot_id: 'snapshot_tail', label: '尾页快照' })],
+          { page: 2, total: deleted ? 20 : 21, has_more: false },
+        )
+      }
+      return buildPage(
+        [buildSnapshot({ snapshot_id: 'snapshot_first', label: '首页快照' })],
+        { page: 1, total: deleted ? 20 : 21, has_more: !deleted },
+      )
+    })
+
+    render(<SnapshotDirectory canRebuild now={now} />)
+    await screen.findByText('首页快照')
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+    await screen.findByText('尾页快照')
+    await user.click(screen.getByRole('button', { name: /^删除快照/ }))
+    await user.click(screen.getByRole('button', { name: /确认删除快照/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('navigation', { name: '快照目录分页' }))
+        .toHaveTextContent('1')
+    })
+    expect(screen.queryByText('尚无图谱快照')).toBeNull()
+    expect(screen.getByText('首页快照')).toBeInTheDocument()
+  })
 })

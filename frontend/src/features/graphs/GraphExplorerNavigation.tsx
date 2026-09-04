@@ -83,6 +83,14 @@ export function GraphExplorerBreadcrumb({
           </button>
         </>
       )}
+      {!actions.activeSkill && base.selectedSkillId && (
+        <>
+          <span aria-hidden="true">›</span>
+          <button type="button" aria-current="page" onClick={() => props.onOpenSkill?.(base.selectedSkillId)}>
+            {graph.resolvedSkillName}
+          </button>
+        </>
+      )}
     </nav>
   )
 }
@@ -130,6 +138,15 @@ function SkillSource({ controller }: { controller: GraphExplorerController }) {
 function GraphSource({ controller }: { controller: GraphExplorerController }) {
   const { actions, base, jobs } = controller
   if (base.graphSource === 'job') return <SkillSource controller={controller} />
+  if (base.graphSource === 'skill') {
+    return (
+      <ResourceEmpty
+        headingLevel={4}
+        title="当前技能中心"
+        description="可在画布中选择相邻岗位或技能继续下钻。"
+      />
+    )
+  }
 
   return (
     <GraphJobPicker
@@ -185,13 +202,23 @@ export function GraphExplorerSidebar({
       <section className="graph-explorer__panel" aria-labelledby="graph-source-heading">
         <header className="graph-explorer__panel-heading">
           <div>
-            <span>{base.graphSource === 'field' ? text('岗位下钻', 'Job drill-down') : text('技能下钻', 'Skill drill-down')}</span>
+            <span>{base.graphSource === 'field'
+              ? text('岗位下钻', 'Job drill-down')
+              : base.graphSource === 'skill'
+                ? text('技能中心', 'Skill hub')
+                : text('技能下钻', 'Skill drill-down')}</span>
             <h3 id="graph-source-heading">
-              {base.graphSource === 'field' ? text('选择岗位', 'Select a job') : text('选择技能点', 'Select a skill')}
+              {base.graphSource === 'field'
+                ? text('选择岗位', 'Select a job')
+                : base.graphSource === 'skill'
+                  ? graph.resolvedSkillName
+                  : text('选择技能点', 'Select a skill')}
             </h3>
           </div>
           <small>
-            {base.graphSource === 'field' ? graph.resolvedFieldName : graph.resolvedJobName}
+            {base.graphSource === 'field'
+              ? graph.resolvedFieldName
+              : base.graphSource === 'skill' ? '' : graph.resolvedJobName}
           </small>
         </header>
         <GraphSource controller={controller} />

@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import {
-  applyThemePreference,
   getThemeLabel,
   nextThemePreference,
-  readStoredTheme,
-  writeStoredTheme,
+  setThemePreference,
   type ThemePreference,
 } from './theme'
+import { useThemePreference } from './useThemePreference'
 import { useUiLanguage } from '../../i18n/uiLanguage'
 
 const icons: Record<ThemePreference, typeof Sun> = {
@@ -22,21 +21,11 @@ const icons: Record<ThemePreference, typeof Sun> = {
  */
 export function ThemeToggle() {
   const { text } = useUiLanguage()
-  const [preference, setPreference] = useState<ThemePreference>(() =>
-    readStoredTheme(),
-  )
-
-  useEffect(() => {
-    applyThemePreference(preference)
-  }, [preference])
+  const preference = useThemePreference()
 
   const handleClick = useCallback(() => {
-    setPreference((current) => {
-      const next = nextThemePreference(current)
-      writeStoredTheme(next)
-      return next
-    })
-  }, [])
+    setThemePreference(nextThemePreference(preference))
+  }, [preference])
 
   const Icon = icons[preference]
   const label = preference === 'system'

@@ -1,17 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '../../api/client.ts'
 import {
+  archiveResume,
   archiveMatch,
   createRecommendation,
   createMatch,
+  deleteResume,
   getJob,
   getMatchRecommendation,
   getMatch,
   getMatches,
   getResumeVersions,
-  getPublishedJobs,
+  getAllPublishedJobs,
   getResume,
   getResumes,
 } from './api.ts'
@@ -21,6 +23,14 @@ import type {
   Recommendation,
   ResumeDetail,
 } from './types.ts'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve
+  })
+  return { promise, resolve }
+}
 
 vi.mock('./api.ts', () => ({
   archiveMatch: vi.fn(),
@@ -32,7 +42,7 @@ vi.mock('./api.ts', () => ({
   getMatch: vi.fn(),
   getMatchRecommendation: vi.fn(),
   getMatches: vi.fn(),
-  getPublishedJobs: vi.fn(),
+  getAllPublishedJobs: vi.fn(),
   getRecommendation: vi.fn(),
   getResume: vi.fn(),
   getResumeVersions: vi.fn(),
@@ -207,6 +217,83 @@ describe('CandidateWorkflowPage resume parsing status', () => {
     await waitFor(() => {
       expect(getResumes).toHaveBeenCalledTimes(2)
     })
+  })
+})
+
+describe('CandidateWorkflowPage resume identity safety', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getResumeVersions).mockResolvedValue({ items: [] })
+  })
+
+  it('never renders or mutates the previous resume while the next detail is loading', async () => {
+    const resumeA: ResumeDetail = {
+      resume_id: 'resume_a',
+      file_name: '候选人 A.pdf',
+      parse_status: 'succeeded',
+      candidate_profile: null,
+      warnings: [],
+      failure: null,
+    }
+    const resumeB: ResumeDetail = {
+      ...resumeA,
+      resume_id: 'resume_b',
+      file_name: '候选人 B.pdf',
+    }
+    const pendingB = deferred<ResumeDetail>()
+    vi.mocked(getResumes).mockResolvedValue({
+      items: [
+        { resume_id: resumeA.resume_id, file_name: resumeA.file_name, parse_status: 'succeeded', created_at: '', updated_at: '' },
+        { resume_id: resumeB.resume_id, file_name: resumeB.file_name, parse_status: 'succeeded', created_at: '', updated_at: '' },
+      ],
+      page: 1,
+      page_size: 30,
+      total: 2,
+      has_next: false,
+    })
+    vi.mocked(getResume).mockImplementation((resumeId) => (
+      resumeId === resumeA.resume_id ? Promise.resolve(resumeA) : pendingB.promise
+    ))
+    vi.mocked(archiveResume).mockResolvedValue({
+      resource_type: 'resume',
+      resource_id: resumeB.resume_id,
+      status: 'archived',
+    })
+    vi.mocked(deleteResume).mockResolvedValue(undefined)
+    const onResumeClosed = vi.fn()
+    const commonProps = {
+      surface: 'resumes' as const,
+      canManageResumes: true,
+      onResumeSelected: vi.fn(),
+      onResumeClosed,
+      onMatchSelected: vi.fn(),
+      onMatchClosed: vi.fn(),
+    }
+    const { rerender } = render(
+      <CandidateWorkflowPage {...commonProps} initialResumeId={resumeA.resume_id} />,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: resumeA.file_name })
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(screen.getByText(/确认删除“候选人 A\.pdf”/)).toBeVisible()
+
+    rerender(<CandidateWorkflowPage {...commonProps} initialResumeId={resumeB.resume_id} />)
+
+    expect(screen.queryByRole('heading', { level: 1, name: resumeA.file_name })).not.toBeInTheDocument()
+    expect(screen.queryByText(/确认删除“候选人 A\.pdf”/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    expect(deleteResume).not.toHaveBeenCalled()
+
+    await act(async () => pendingB.resolve(resumeB))
+    await screen.findByRole('heading', { level: 1, name: resumeB.file_name })
+    fireEvent.click(screen.getByRole('button', { name: '归档' }))
+    await waitFor(() => expect(archiveResume).toHaveBeenCalledWith(resumeB.resume_id))
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(screen.getByText(/确认删除“候选人 B\.pdf”/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+    await waitFor(() => expect(deleteResume).toHaveBeenCalledWith(resumeB.resume_id))
+    expect(onResumeClosed).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -663,18 +750,12 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
       total: 0,
       has_next: false,
     })
-    vi.mocked(getPublishedJobs).mockResolvedValue({
-      items: [{
+    vi.mocked(getAllPublishedJobs).mockResolvedValue([{
         job_id: 'job_optical',
         job_name: '光电软件工程师',
         job_number: 'JOB-001',
         level: 'senior',
-      }],
-      page: 1,
-      page_size: 100,
-      total: 1,
-      has_next: false,
-    } as Awaited<ReturnType<typeof getPublishedJobs>>)
+      }] as Awaited<ReturnType<typeof getAllPublishedJobs>>)
     vi.mocked(getJob).mockResolvedValue({
       job_id: 'job_optical',
       job_number: 'JOB-001',
@@ -733,6 +814,60 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     await waitFor(() => {
       expect(onMatchSelected).toHaveBeenCalledWith('match_failed')
     })
+  })
+
+  it('ignores a late unfiltered job response after a newer server search', async () => {
+    const initialJobs = deferred<Awaited<ReturnType<typeof getAllPublishedJobs>>>()
+    const searchedJobs = deferred<Awaited<ReturnType<typeof getAllPublishedJobs>>>()
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [],
+      page: 1,
+      page_size: 20,
+      total: 0,
+      has_next: false,
+    })
+    vi.mocked(getAllPublishedJobs).mockImplementation((options) => (
+      options?.keyword ? searchedJobs.promise : initialJobs.promise
+    ))
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialNewAnalysis
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    await waitFor(() => expect(getAllPublishedJobs).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: '' }),
+    ))
+    fireEvent.change(screen.getByPlaceholderText('检索已发布岗位'), {
+      target: { value: '光电' },
+    })
+    await waitFor(() => expect(getAllPublishedJobs).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: '光电' }),
+    ))
+
+    await act(async () => searchedJobs.resolve([{
+      job_id: 'job_searched',
+      job_name: '光电岗位',
+      job_number: 'JOB-SEARCHED',
+      level: 'senior',
+    }] as Awaited<ReturnType<typeof getAllPublishedJobs>>))
+    expect(await screen.findByRole('button', { name: /光电岗位/ })).toBeVisible()
+
+    await act(async () => initialJobs.resolve([{
+      job_id: 'job_stale',
+      job_name: '迟到的默认岗位',
+      job_number: 'JOB-STALE',
+      level: 'junior',
+    }] as Awaited<ReturnType<typeof getAllPublishedJobs>>))
+    expect(screen.getByRole('button', { name: /光电岗位/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /迟到的默认岗位/ })).not.toBeInTheDocument()
   })
 
   it('shows multidimensional development advice with evidence, actions and acceptance criteria', async () => {
