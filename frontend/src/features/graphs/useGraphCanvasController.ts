@@ -211,13 +211,26 @@ export function useGraphCanvasEffects(
   controller: ReturnType<typeof useGraphCanvasController>,
 ) {
   const { controls, display, engine, inspectorRef, interaction, stageNodes } = controller
+  const engineLifecycleRef = useRef(0)
   const prefersReducedMotion = useMemo(() => (
     typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   ), [])
 
-  useEffect(() => () => engine.dispose(), [engine])
+  useEffect(() => {
+    const lifecycle = engineLifecycleRef.current + 1
+    engineLifecycleRef.current = lifecycle
+    return () => {
+      // React StrictMode 会按 setup → cleanup → setup 探测 Effect。engine 来自
+      // useMemo，同一实例会被第二次 setup 复用；若 cleanup 立即 dispose，视口订阅、
+      // 主题观察器和 renderer 会在真正挂载前就被永久拆掉。延后一枚微任务，让紧随
+      // 其后的 StrictMode setup 先递增代次；真实卸载没有后继 setup，仍会正常释放。
+      queueMicrotask(() => {
+        if (engineLifecycleRef.current === lifecycle) engine.dispose()
+      })
+    }
+  }, [engine])
   useEffect(() => engine.warm(0.9), [engine, stageNodes])
   useEffect(() => {
     const syncSimulation = () => engine.setSimulationEnabled(

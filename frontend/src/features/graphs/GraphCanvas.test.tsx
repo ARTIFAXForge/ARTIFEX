@@ -12,9 +12,10 @@
  *   3. 绘制断言一律打在 buildScene 的输出上，而不是 canvas 像素。
  */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { GraphCanvas } from './GraphCanvas'
 import { snapshot } from '../../test/graphCanvasDetailFixture'
@@ -74,6 +75,54 @@ describe('GraphCanvas 无障碍结构', () => {
     })
   })
 })
+
+describe('GraphCanvas StrictMode 生命周期', () => {
+  it('开发环境重放 Effect 后仍保留视口重绘订阅', async () => {
+    let nextFrame = 1
+    const frames = new Map<number, FrameRequestCallback>()
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      const id = nextFrame
+      nextFrame += 1
+      frames.set(id, callback)
+      return id
+    })
+    vi.stubGlobal('requestAnimationFrame', requestFrame)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
+    vi.stubGlobal('matchMedia', (query: string): MediaQueryList => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }))
+
+    const view = render(
+      <StrictMode>
+        <GraphCanvas snapshot={snapshot} />
+      </StrictMode>,
+    )
+    try {
+      await act(async () => {})
+      act(() => {
+        const pending = [...frames.values()]
+        frames.clear()
+        for (const callback of pending) callback(16)
+      })
+      requestFrame.mockClear()
+
+      fireEvent.keyDown(stage(), { key: 'ArrowRight', shiftKey: true })
+      expect(requestFrame).toHaveBeenCalledOnce()
+    } finally {
+      view.unmount()
+      await act(async () => {})
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('GraphCanvas 键盘全流程', () => {
   it('回车打开详情，Esc 逐层关闭，最后一次不消费而是放行给宿主', () => {
     render(<GraphCanvas snapshot={snapshot} focusNodeId="job-1" />)

@@ -72,6 +72,14 @@ test('force step moves connected nodes and separates coincident nodes without ra
   assert.ok(nodes.some((item, index) => item.x !== before[index].x || item.y !== before[index].y))
 })
 
+test('collision lookup keeps pairs that straddle neighboring spatial cells', () => {
+  const left = { ...simulationNode('a', 47, 0), radius: 12 }
+  const right = { ...simulationNode('b', 49, 0), radius: 12 }
+  stepGraphSimulation([left, right], [], 1)
+  assert.ok(left.x < 47)
+  assert.ok(right.x > 49)
+})
+
 test('label collision and segment hit helpers are pure', () => {
   const first = graphLabelBox(10, 10, 40)
   const overlapping = graphLabelBox(45, 10, 30)

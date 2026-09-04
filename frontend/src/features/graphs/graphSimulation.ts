@@ -39,6 +39,8 @@ const nodeRadii: Record<GraphNodeKind, number> = {
   Unknown: 6,
 }
 
+const collisionPadding = 24
+
 const initialRadii: Record<GraphNodeKind, number> = {
   Field: 100,
   Job: 300,
@@ -48,7 +50,11 @@ const initialRadii: Record<GraphNodeKind, number> = {
   Unknown: 1180,
 }
 
-const forceCellSize = 135
+// 碰撞查询只需要覆盖两个最大节点的最小间距：12 + 12 + 24 = 48。
+// 原来的 135 会让每个节点扫描约 8 倍面积；高密图里一个桶塞进上百个节点，
+// 2k/5k 节点拖动时单步会退化成几十到上百毫秒的长任务。48 仍能完整覆盖
+// 所有可能碰撞的相邻格，同时显著缩小候选对数量。
+const forceCellSize = Math.max(...Object.values(nodeRadii)) * 2 + collisionPadding
 
 type SimulationBuckets = ReadonlyMap<string, readonly SimulationNode[]>
 
@@ -188,7 +194,7 @@ function separateSimulationPair(
     dy = Math.sin(angle)
     distance = 1
   }
-  const minimum = node.radius + other.radius + 24
+  const minimum = node.radius + other.radius + collisionPadding
   if (distance >= minimum) return
   const force = ((minimum - distance) / distance) * 0.045 * alpha
   const fx = dx * force

@@ -148,6 +148,7 @@ class DefaultGraphStageEngine implements GraphStageEngine {
   private readonly options: GraphStageEngineOptions
   private readonly paletteSource: GraphPaletteSource
   private readonly renderer: GraphRenderer
+  private readonly unsubscribeViewport: () => void
   private readonly frameListeners = new Set<(scene: Scene) => void>()
   private measureContext: CanvasRenderingContext2D | null = null
   private surface: HTMLElement | null = null
@@ -163,11 +164,7 @@ class DefaultGraphStageEngine implements GraphStageEngine {
   private pinnedNodeId: string | null = null
   private positionVersion = 0
   private nodeIndex: { value: NodeHitIndex; version: number } | null = null
-  private edgeIndex: {
-    value: EdgeHitIndex
-    version: number
-    viewport: Viewport
-  } | null = null
+  private edgeIndex: { value: EdgeHitIndex; version: number; viewport: Viewport } | null = null
 
   constructor(options: GraphStageEngineOptions) {
     this.options = options
@@ -175,6 +172,11 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     this.renderer = createCanvas2DRenderer({
       aggregateFont: () => `600 9px ${this.paletteSource.get().fontSans}`,
     })
+    // 视口不进入 React，但这不等于视口变化可以不重绘。此前 pan 只更新 store，
+    // 布局模拟仍在运行时会“碰巧”被下一次模拟帧带着刷新；模拟收敛或 M/L 档冻结后，
+    // 拖动空白处则完全没有绘制帧，视觉上就像画布卡住后突然跳动。
+    // 在引擎内部订阅 store，让 pan / zoom / fit 都走同一个 rAF 合并器。
+    this.unsubscribeViewport = this.viewport.subscribe(this.requestDraw)
   }
 
   requestDraw = (): void => {
@@ -468,6 +470,7 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     if (this.simulationTimer !== null) clearTimeout(this.simulationTimer)
     this.simulationTimer = null
     this.frameListeners.clear()
+    this.unsubscribeViewport()
     this.surface = null
     this.paletteSource.dispose()
     this.renderer.dispose()

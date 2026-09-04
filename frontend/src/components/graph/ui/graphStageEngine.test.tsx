@@ -252,6 +252,28 @@ describe('viewport and hit-test integration', () => {
     expect(focus).toHaveBeenCalledOnce()
   })
 
+  it('redraws viewport-only changes after the force simulation has stopped', () => {
+    const { engine } = setup(400)
+    expect(frames).toHaveLength(0)
+
+    engine.pan(10, 20)
+    expect(frames).toHaveLength(1)
+    flushFrame(20)
+
+    engine.zoomStep(1)
+    expect(frames).toHaveLength(1)
+    flushFrame(40)
+
+    engine.reset()
+    expect(frames).toHaveLength(1)
+    flushFrame(60)
+
+    engine.dispose()
+    expect(engine.viewport.listenerCount).toBe(0)
+    engine.pan(10, 20)
+    expect(frames).toHaveLength(0)
+  })
+
   it('publishes frames until unsubscribed and uses a safe pixel ratio for invalid input', () => {
     const { engine } = setup(3)
     const listener = vi.fn()
