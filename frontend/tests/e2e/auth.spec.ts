@@ -130,6 +130,10 @@ test('邀请 token 从地址栏移除后仍可一次性接受并进入工作台'
   await expect(
     page.getByRole('heading', { name: '接受工作区邀请' }),
   ).toBeVisible()
+  await expect(page.locator('.login-surface--default')).toBeVisible()
+  await expect(
+    page.getByLabel('ARTIFEX 品牌短片预留区域'),
+  ).toHaveCount(0)
   await expect(page).toHaveURL('/accept-invitation')
   expect(leakedReferers).toEqual([])
 

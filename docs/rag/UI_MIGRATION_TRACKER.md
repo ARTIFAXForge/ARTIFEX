@@ -92,7 +92,7 @@
 
 - 当前生产视觉锚点：`docs/ui-migration/current/TaskWorkbenchPage-current-1440x900.png`。
 - 响应式验收锚点：同一任务工作台的 `1280x720`、`768x1024`、`390x844` 截图；资源页继续以 `JobsPage-current-1440x900.png` 校验统一视觉语言。
-- 2026-09-04 身份入口更新为浅色品牌语言与绿色主按钮：登录页移除右侧媒体区并采用单栏居中布局，`/accept-invitation` 保留米黄浅色双栏和浅色媒体占位；中文文案、Cookie Session 请求、客户端校验和错误反馈完整，无注册、找回密码等死入口；第三方 SSO 只在后端返回可用方式时展示。已认证但无 Workspace 的组织初始化页和账号安全面板继续使用浅暖中性层级。
+- 2026-09-04 身份入口更新为浅色品牌语言与绿色主按钮：登录页和 `/accept-invitation` 均移除右侧媒体区并采用单栏居中布局；中文文案、Cookie Session 请求、客户端校验和错误反馈完整，无注册、找回密码等死入口；第三方 SSO 只在后端返回可用方式时展示。已认证但无 Workspace 的组织初始化页和账号安全面板继续使用浅暖中性层级。
 - 任务工作台和资源页继续采用当前浅暖中性色、克制边框、紧凑导航与大面积中央留白；登录页同样保持浅色主题，不使用深色媒体区、棕色主按钮，也不重新引入传统 Dashboard、深色顶栏或高饱和冷色装饰。
 - 首轮实现必须保留这些令牌与结构；资源页可提高信息密度，但不得重新引入冷色 Dashboard 或宣传型视觉。
 - 后续实现若与本节、后端真实接口或“尚未实现、不能伪造”清单冲突，应先停止并在本文件记录待确认项，不能静默偏离。
@@ -141,7 +141,7 @@
 | UI-012 | 竞赛简历解析缺口；运行时 Resume Router | 让数据管理员从授权文件进入可追溯候选人技能证据，而不是看到假简历库或假匹配分 | `ResumesPage`、`workspaceLocation` | `POST /resumes/parse`、`GET/DELETE /resumes/{resume_id}` | 阶段 A 使用无卡片全宽上传构图、紧凑标题、整区拖放、文本复核切换与顶部按编号打开；阶段 B 保留 288px 紧凑上传栏和真实结果区 | 阶段 A 动作纵向排列且触控目标不低于 44px；阶段 B 单列堆叠，无横向溢出 | 四档视口、状态/焦点/拖放组件测试与 Playwright 闭环；Mock 契约测试 |
 | UI-013 | 竞赛人岗匹配、能力差距与成长方案缺口；运行时 Matching/Recommendation Router | 让分析人员从真实岗位与候选证据得到可恢复、可解释的差距、改进建议和学习路径，而不是一次性假分数 | `MatchingPage`、`DevelopmentPlanPage`、`workspaceLocation` | `GET/POST /matches`、匹配详情、建议与学习路径创建及按派生 ID 精确恢复；当前无按匹配读取最新结果接口 | 匹配页保留诊断摘要；二级成果页用连续弱框线工作区展示建议优先级、岗位证据、时间预算与纵向学习步骤；服务端缺少代次时显示“当前结果”，不伪造版本目录 | 900px 以下单列，关键操作与学习资源 disclosure 44px，无横向溢出；生成新结果时上一份保持可读 | Node/Vitest/Mock 契约；Playwright 桌面、1280px 与 390px 深链闭环 |
 | UI-014 | 竞赛多源交叉验证、噪声/时效/近重复及幻觉控制缺口 | 让分析人员沿岗位技能声明追到来源和证据，而不是把启发式质量分当成事实 | `EvidenceQualityPage`、岗位详情入口、`workspaceLocation` | `GET /jobs/{job_id}/quality-reasons` 返回五维评分与分维原因；“内容独立性”详情返回跨源候选、匹配片段、来源和时间 | V2 中性留白工作区；关系只表达“跨源内容复用证据”，不作法律意义的抄袭结论；同源重复、转载或版本更新仅进入去重/版本治理 | 900px 以下单列，问题、关系与匹配片段可展开，390px 无横向溢出 | 后端单元测试、静态/运行时 OpenAPI 契约、Vitest 组件验证；部署 E2E 单独记录 |
-| UI-011 | 冻结登录基线；仓库身份 Router/Schema | 让受邀成员、无 Workspace 用户和需要管理 SSO 的账号完成前端闭环，同时不改变主工作台视觉 | `LoginPage`、`InvitationAcceptPage`、`CreateOrganizationForm`、`AccountSecurityPanel` | `/auth/invitations/accept`、`/organizations`、`/users/me/sso-identities*`、`/auth/me` | 登录使用无媒体区的单栏居中布局；邀请页保留米黄浅色双栏与绿色主按钮；组织初始化和账号安全使用浅暖面板；错误和恢复动作就地反馈 | 登录页不渲染媒体区；邀请页隐藏非关键媒体占位；表单与面板保持单列、可滚动和完整触控目标 | Vitest/RTL 组件验证；Playwright 本地预览与真实部署 E2E 分开记录 |
+| UI-011 | 冻结登录基线；仓库身份 Router/Schema | 让受邀成员、无 Workspace 用户和需要管理 SSO 的账号完成前端闭环，同时不改变主工作台视觉 | `LoginPage`、`InvitationAcceptPage`、`CreateOrganizationForm`、`AccountSecurityPanel` | `/auth/invitations/accept`、`/organizations`、`/users/me/sso-identities*`、`/auth/me` | 登录页和邀请接受页共用无媒体区的单栏居中布局与绿色主按钮；组织初始化和账号安全使用浅暖面板；错误和恢复动作就地反馈 | 两个入口都不渲染媒体区；表单与面板保持单列、可滚动和完整触控目标 | Vitest/RTL 组件验证；Playwright 本地预览与真实部署 E2E 分开记录 |
 | UI-015 | 领域字典视觉审计；`GET /fields` 四字段契约 | 领域对象字段少且同构，治理目录比两栏分类图卡更适合扫描并避免稀疏空槽 | `OccupationFieldsPage`、共享资源目录原语 | `GET /fields?page&page_size&status` 只返回当前页；不提供聚合数量、更新时间或后端排序 | 目录行呈现名称、稳定代码、定义边界与生命周期；排序仅作用于已加载当前页 | 同一信息顺序堆叠为单列对象，筛选与打开动作保持键盘可达 | 待补领域页四视口截图与状态验收 |
 
 ## 4. 后端流程图驱动的主界面结论
