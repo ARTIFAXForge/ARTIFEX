@@ -1096,7 +1096,7 @@ CREATE INDEX ix_graph_snapshots_created_at
 
 ## 附录：当前 head 的完整表清单
 
-上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-04，迁移链末端 `20260904_0096`，共 138 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
+上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-04，迁移链末端 `20260904_0099`，共 135 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
 
 ```bash
 cd backend && uv run python -c "import artifex.models; from artifex.models.base import Base; print('\n'.join(sorted(Base.metadata.tables)))"
@@ -1159,6 +1159,7 @@ cd backend && uv run python -c "import artifex.models; from artifex.models.base 
 | `emerging_role_discovery_runs` | `EmergingRoleDiscoveryRun` | `emerging_role` | 10 | 一次新兴岗位发现分析的运行记录（版本化，供稳定性复算）。 |
 | `emerging_role_members` | `EmergingRoleMember` | `emerging_role` | 10 | 某个新兴岗位候选聚合到的成员岗位概念。 |
 | `emerging_role_skills` | `EmergingRoleSkill` | `emerging_role` | 8 | 新兴岗位候选聚合出的核心技能画像。 |
+| `evaluation_acceptance_runs` | `EvaluationAcceptanceRun` | `evaluation` | 35 | 真实验收评测运行；记录 1–40 的单次并发，并以部分唯一索引限制每个 Workspace 同时仅一项排队或运行。 |
 | `evaluation_cases` | `EvaluationCase` | `evaluation` | 9 |  |
 | `evaluation_datasets` | `EvaluationDataset` | `evaluation` | 11 |  |
 | `evaluation_failures` | `EvaluationFailure` | `evaluation` | 10 |  |

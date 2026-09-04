@@ -159,7 +159,7 @@ describe('evaluation acceptance API request contract', () => {
     )
   })
 
-  it('sends only the chosen sample and model and forwards signals', async () => {
+  it('sends the chosen sample, model and bounded concurrency and forwards signals', async () => {
     const requests = captureRequests({ run_id: 'eval_acc_1', status: 'pending' })
     const controller = new AbortController()
 
@@ -168,6 +168,7 @@ describe('evaluation acceptance API request contract', () => {
       phase: 'jd',
       sampleLimit: 10,
       model: 'kimi/kimi-k3',
+      concurrency: 40,
     }, controller.signal)
     await createAcceptanceRun({ phase: 'matching', sampleLimit: null, model: null })
     await listAcceptanceRuns({
@@ -186,6 +187,7 @@ describe('evaluation acceptance API request contract', () => {
       phase: 'jd',
       sample_limit: 10,
       model: 'kimi/kimi-k3',
+      concurrency: 40,
     })
     // 全量 + 场景默认模型：两个字段都不发，由后端按场景默认处理并记录 effective_model。
     assert.deepEqual(JSON.parse(String(requests[2]?.init?.body)), { phase: 'matching' })

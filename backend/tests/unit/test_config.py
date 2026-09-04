@@ -1187,6 +1187,18 @@ def test_acceptance_llm_scenes_fall_back_to_production_routes(
     assert routed.llm_profile("acceptance_jd").profile_id == "unit"
 
 
+def test_acceptance_concurrency_is_bounded_at_40() -> None:
+    settings = _settings_for_auth(
+        evaluation_acceptance_jd_concurrency=40,
+        evaluation_acceptance_resume_concurrency=40,
+    )
+
+    assert settings.evaluation_acceptance_jd_concurrency == 40
+    assert settings.evaluation_acceptance_resume_concurrency == 40
+    with pytest.raises(ValidationError):
+        _settings_for_auth(evaluation_acceptance_jd_concurrency=41)
+
+
 def test_settings_support_local_embedding_backend() -> None:
     settings = _settings_for_auth(
         embedding_backend="local",

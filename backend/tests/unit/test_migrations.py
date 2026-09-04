@@ -23,9 +23,45 @@ from artifex.models.job_comprehensive_quality import (
     JobStatusObservation,
     JobStatusRefreshState,
 )
+from artifex.models.evaluation import EvaluationAcceptanceRun
 
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_evaluation_acceptance_concurrency_is_persisted_and_single_active() -> None:
+    table = EvaluationAcceptanceRun.__table__
+    assert table.c.concurrency.nullable is False
+    assert str(table.c.concurrency.server_default.arg) == "4"
+    checks = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if hasattr(constraint, "sqltext")
+    }
+    assert checks["ck_evaluation_acceptance_runs_concurrency"] == (
+        "concurrency BETWEEN 1 AND 40"
+    )
+    active_index = next(
+        index
+        for index in table.indexes
+        if index.name == "uq_evaluation_acceptance_runs_workspace_active"
+    )
+    assert active_index.unique is True
+    assert str(active_index.dialect_options["postgresql"]["where"]) == (
+        "status IN ('pending', 'running')"
+    )
+
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260904_0099_configure_evaluation_acceptance_concurrency.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    assert source.count("uq_evaluation_acceptance_runs_workspace_active") == 2
+    assert "concurrency BETWEEN 1 AND 40" in source
 
 
 def test_candidate_listing_index_matches_query_order_and_builds_concurrently() -> None:
@@ -259,7 +295,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260904_0098"]
+    assert script.get_heads() == ["20260904_0099"]
+    assert script.get_revision("20260904_0099").down_revision == "20260904_0098"
     assert script.get_revision("20260904_0098").down_revision == "20260904_0097"
     assert script.get_revision("20260904_0097").down_revision == "20260904_0096"
     assert script.get_revision("20260904_0096").down_revision == "20260904_0095"

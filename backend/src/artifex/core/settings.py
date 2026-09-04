@@ -403,8 +403,8 @@ class Settings(BaseSettings):
         default=60.0, gt=0
     )
     evaluation_acceptance_max_attempts: int = Field(default=3, ge=1, le=10)
-    evaluation_acceptance_jd_concurrency: int = Field(default=4, ge=1, le=16)
-    evaluation_acceptance_resume_concurrency: int = Field(default=4, ge=1, le=16)
+    evaluation_acceptance_jd_concurrency: int = Field(default=4, ge=1, le=40)
+    evaluation_acceptance_resume_concurrency: int = Field(default=4, ge=1, le=40)
     evaluation_acceptance_jd_max_output_tokens: int = Field(default=10_000, ge=256)
     evaluation_acceptance_resume_max_output_tokens: int = Field(
         default=65_536, ge=256

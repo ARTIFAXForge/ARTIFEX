@@ -204,8 +204,8 @@ class EvaluationAcceptanceWorker:
             resume_limit=claim.sample_limit if phase == "resume" else None,
             matching_limit=claim.sample_limit if phase == "matching" else None,
             derive_resume_cases_from_matching=phase == "matching",
-            jd_concurrency=settings.evaluation_acceptance_jd_concurrency,
-            resume_concurrency=settings.evaluation_acceptance_resume_concurrency,
+            jd_concurrency=claim.concurrency,
+            resume_concurrency=claim.concurrency,
             jd_max_output_tokens=settings.evaluation_acceptance_jd_max_output_tokens,
             resume_max_output_tokens=(
                 settings.evaluation_acceptance_resume_max_output_tokens

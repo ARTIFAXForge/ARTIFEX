@@ -23,6 +23,25 @@
   font-size: var(--text-xs);
 }
 
+.evaluation-phases__stability-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 var(--space-4);
+  padding: 9px 12px;
+  border: 1px solid var(--rw-warning, var(--rw-line));
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink);
+  background: var(--rw-warning-soft, var(--rw-surface-muted));
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.evaluation-phases__stability-warning svg {
+  flex: 0 0 auto;
+  color: var(--rw-warning, var(--rw-danger));
+}
+
 .evaluation-phases__dataset code,
 .evaluation-phase-card code,
 .evaluation-run code {
@@ -187,6 +206,15 @@
 .evaluation-phase-card__controls label > span {
   color: var(--rw-ink-faint);
   font-size: var(--text-2xs);
+}
+
+.evaluation-phase-card__controls small {
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+}
+
+.evaluation-phase-card__controls small.is-error {
+  color: var(--rw-danger);
 }
 
 .evaluation-phase-card__actions {
@@ -546,14 +574,6 @@
 .evaluation-failures__components dd {
   margin: 0;
   color: var(--rw-ink);
-}
-
-.evaluation-run__limitations ul {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--rw-ink-soft);
-  font-size: 13px;
-  line-height: 1.7;
 }
 
 @media (max-width: 960px) {
