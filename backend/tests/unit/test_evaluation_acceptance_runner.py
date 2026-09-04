@@ -30,13 +30,19 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DATASET_DIR = REPOSITORY_ROOT / "data" / "gold" / "competition_acceptance_v1"
 
 
-def _profile(model: str, *, name: str = "") -> LLMProfileSettings:
+def _profile(
+    model: str,
+    *,
+    name: str = "",
+    provider_id: str = "acceptance",
+    base_url: str = "https://acceptance.example.test/v1",
+) -> LLMProfileSettings:
     return LLMProfileSettings(
         profile_id=f"acceptance/{model}",
-        provider_id="acceptance",
+        provider_id=provider_id,
         catalog_model_id=model,
         name=name,
-        base_url="https://acceptance.example.test/v1",
+        base_url=base_url,
         api_key=SecretStr("literal-key"),
         model=model,
         timeout_seconds=30,
@@ -229,3 +235,73 @@ def test_matching_run_extracts_only_the_sampled_resumes_and_scores_them(
     assert by_phase["resume"].finished == 3
     assert (by_phase["matching"].finished, by_phase["matching"].total) == (3, 3)
     assert by_phase["matching"].succeeded == 3
+
+
+def test_resume_run_does_not_apply_resume_model_override_to_unused_jd_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A phase-scoped MiMo override must work when JD uses another provider."""
+    jd_default = _profile(
+        "gemini-3.5-flash",
+        name="QuickRouter Gemini",
+        provider_id="quickrouter",
+        base_url="https://api.quickrouter.example.test/v1",
+    )
+    resume_default = _profile(
+        "mimo-v2.5",
+        name="MiMo v2.5",
+        provider_id="mimo",
+        base_url="https://api.mimo.example.test/v1",
+    )
+    settings = MagicMock(spec=Settings)
+    settings.llm_profile.side_effect = {
+        "acceptance_jd": jd_default,
+        "acceptance_resume": resume_default,
+    }.get
+    settings.llm_available_models.side_effect = {
+        "acceptance_jd": (jd_default,),
+        "acceptance_resume": (resume_default,),
+    }.get
+
+    async def fake_resume_phase(
+        records: Sequence[Mapping[str, Any]],
+        *,
+        writer: PhaseStateWriter,
+        **_kwargs: Any,
+    ) -> None:
+        for record in records:
+            await writer.append(
+                {
+                    "case_id": str(record["case_id"]),
+                    "status": "succeeded",
+                    "prediction": {"skills": []},
+                    "raw_result": {},
+                    "elapsed_seconds": 0.0,
+                }
+            )
+
+    monkeypatch.setattr(runner_module, "_run_resume_phase", fake_resume_phase)
+
+    options = AcceptanceRunOptions(
+        dataset_dir=DATASET_DIR,
+        run_dir=tmp_path / "run",
+        phases=("resume",),
+        resume_limit=1,
+        jd_profile_scenario="acceptance_jd",
+        resume_profile_scenario="acceptance_resume",
+        model="mimo-v2.5",
+    )
+
+    context = asyncio.run(run_acceptance(options, settings=settings))
+
+    assert context["requested_model"] == "mimo-v2.5"
+    assert context["effective_models"] == {
+        "jd": "gemini-3.5-flash",
+        "resume": "mimo-v2.5",
+    }
+    assert context["counts"]["resume"] == {
+        "total": 1,
+        "succeeded": 1,
+        "failed": 0,
+    }

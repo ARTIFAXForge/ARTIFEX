@@ -1522,11 +1522,18 @@ async def run_acceptance(
     as_of_date = date.fromisoformat(str(raw_as_of)) if raw_as_of else None
 
     settings = settings if settings is not None else Settings()
+    # A worker run is phase-scoped.  The single model override belongs only to
+    # the profile that can actually execute in this run: resume extraction is
+    # also needed by matching, while the JD profile is unused there.  Resolving
+    # the override against both profiles makes valid cross-provider routes (for
+    # example JD=QuickRouter and resume=MiMo) fail before any work starts.
+    jd_model = options.model if "jd" in phases else None
+    resume_model = options.model if "resume" in phases else None
     jd_base_profile = resolve_acceptance_profile(
-        settings, options.jd_profile_scenario, options.model
+        settings, options.jd_profile_scenario, jd_model
     )
     resume_base_profile = resolve_acceptance_profile(
-        settings, options.resume_profile_scenario, options.model
+        settings, options.resume_profile_scenario, resume_model
     )
     jd_profile = jd_base_profile.model_copy(
         update={
