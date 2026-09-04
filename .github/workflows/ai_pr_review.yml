@@ -142,7 +142,10 @@ jobs:
     name: Frontend quality
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 测试+覆盖率约 230s，lint/build 约 70s，npm ci 在缓存未命中时实测到过 214s。
+    # 原本 10 分钟的预算只要 npm 慢一点就会把测试拦腰砍断（2026-09-04 实测 10m16s
+    # 超时，日志里没有任何断言失败）。对齐 frontend-e2e 的 20 分钟。
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -174,8 +177,30 @@ jobs:
           retention-days: 30
 
       # 先归档生产依赖清单，再审计生产包和构建工具链；失败时仍保留调查证据。
+      #
+      # npm audit 对真实漏洞和「端点不可用」返回同一个非零退出码，二者必须分开对待：
+      # 2026-09-04 端点返 "audit endpoint returned an error"，把一个只改后端测试的 PR
+      # 也拦了下来。这里只对端点故障退避重试，达到 high 级别的漏洞立即失败、不重试，
+      # 门禁强度不变。
+      #
+      # 输出重定向到文件再判定，不走管道——管道里 $? 是 tee 的退出码而不是 npm 的。
       - name: Audit all dependencies
-        run: npm run audit:all
+        run: |
+          for attempt in 1 2 3; do
+            if npm run audit:all > audit.log 2>&1; then
+              cat audit.log
+              exit 0
+            fi
+            cat audit.log
+            if ! grep -q 'audit endpoint returned an error' audit.log; then
+              echo '::error::npm audit 报告了 high 及以上级别的漏洞'
+              exit 1
+            fi
+            echo "::warning::npm audit 端点第 ${attempt} 次返错，退避后重试"
+            sleep $((attempt * 15))
+          done
+          echo '::error::npm audit 端点连续三次不可用，本次未能完成依赖审计'
+          exit 1
 
       - name: Run tests with coverage gate
         run: npm run test:coverage

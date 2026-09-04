@@ -2335,7 +2335,6 @@ OPENAPI_EXAMPLE_CASES = [
     ("JobDetailResponse", "job-detail.json"),
     ("ExtractionCurrentResponse", "extraction-current.json"),
     ("ExtractionMutationRequest", "extraction-update-request.json"),
-    ("EmergingRoleDetailResponse", "emerging-role-candidate-detail.json"),
     ("SkillListResponse", "skill-list.json"),
     ("CreateSkillRequest", "skill-create-request.json"),
     ("SkillMutationResponse", "skill-create-response.json"),
@@ -2414,54 +2413,31 @@ def test_job_detail_example_matches_runtime_response_model() -> None:
     JobDetailResponse.model_validate(load_json(API_EXAMPLES / "job-detail.json"))
 
 
-def test_emerging_role_candidate_example_matches_runtime_response_model() -> None:
-    from artifex.api.schemas.emerging_job import EmergingRoleDetailResponse
+def test_emerging_contract_has_no_orphan_schemas() -> None:
+    """Emerging* 里不允许再出现没有任何路径引用的孤儿 schema。
 
-    response = EmergingRoleDetailResponse.model_validate(
-        load_json(API_EXAMPLES / "emerging-role-candidate-detail.json")
-    )
-    # 岗位五要素齐全：名称、摘要、核心职责、技能画像、典型行业应用场景。
-    assert response.data.core_responsibilities
-    assert response.data.application_scenarios
-    assert response.data.skills
+    这条守卫来自审计：当时 EmergingJobCandidate* 是一组无人引用的 schema，
+    唯一的用途是让一个示例文件"验绿"，而它与真实响应无关。
 
-
-def test_emerging_candidate_contract_has_exactly_one_live_schema_family() -> None:
-    """候选契约只能有一份：此前 EmergingJobCandidate* 是一组无任何路径引用的
-    孤儿 schema，唯一的用途是让一个示例文件"验绿"，把它们删掉后，真正被
-    /emerging-jobs/candidates 引用的 EmergingRoleCandidateDetail 必须与运行时
-    响应模型同形，且携带赛题要求的核心职责 / 应用场景。"""
-
-    from artifex.main import create_app
+    47b70e66「下线新兴岗位分析发现链路」把候选详情整条链路连同
+    EmergingRoleCandidateDetail / EmergingRoleDetailResponse 与
+    /emerging-jobs/candidates/{candidate_id} 一并移除，只留下按方向定向生成的
+    /emerging-jobs/generate。原用例还在断言那些已被删掉的 schema，因此改写为
+    只保留仍然成立的那一半——孤儿检查——并顺带钉住现存这一族确实被路径引用。
+    """
 
     static = load_openapi_document()
     schemas = static["components"]["schemas"]
-    orphans = sorted(name for name in schemas if name.startswith("EmergingJobCandidate"))
-    assert orphans == []
+    emerging = sorted(name for name in schemas if name.startswith("Emerging"))
+    # 定向生成是这条链路目前唯一的对外契约。
+    assert emerging == [
+        "EmergingRoleGenerateData",
+        "EmergingRoleGenerateRequest",
+        "EmergingRoleGenerateResponse",
+    ]
 
-    runtime = create_app().openapi()
-    static_shape = openapi_component_shape(static, "EmergingRoleCandidateDetail")
-    assert static_shape == openapi_component_shape(runtime, "EmergingRoleCandidateDetail")
-    properties, required = static_shape
-    assert {"core_responsibilities", "application_scenarios"} <= properties
-    assert {"core_responsibilities", "application_scenarios"} <= required
-    detail_ref = static["paths"]["/emerging-jobs/candidates/{candidate_id}"]["get"][
-        "responses"
-    ]["200"]["content"]["application/json"]["schema"]["$ref"]
-    assert detail_ref == "#/components/schemas/EmergingRoleDetailResponse"
-
-    # 候选详情只剩这一份 schema，且它确实被路径引用到（孤儿 schema 会让示例
-    # 校验"验绿"却与真实响应无关，正是这次审计发现的问题）。
     reachable = _schemas_reachable_from_paths(static)
-    candidate_details = sorted(
-        name
-        for name in schemas
-        if name.startswith("Emerging") and name.endswith("CandidateDetail")
-    )
-    assert candidate_details == ["EmergingRoleCandidateDetail"]
-    unreachable = sorted(
-        name for name in schemas if name.startswith("Emerging") and name not in reachable
-    )
+    unreachable = sorted(name for name in emerging if name not in reachable)
     assert unreachable == []
 
 
