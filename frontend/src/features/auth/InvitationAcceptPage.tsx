@@ -1,5 +1,4 @@
 import {
-  CirclePlay,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -124,22 +123,6 @@ function InvitationBrand({ english }: { english: boolean }) {
   )
 }
 
-function InvitationMedia({ english }: { english: boolean }) {
-  return (
-    <aside className="login-media" aria-label={english ? 'ARTIFEX brand video area' : 'ARTIFEX 品牌短片预留区域'}>
-      <div className="login-media__frame" data-video-slot>
-        <div className="login-media__placeholder" role="note">
-          <span className="login-media__play" aria-hidden="true">
-            <CirclePlay size={34} strokeWidth={1.45} />
-          </span>
-          <strong>{english ? 'Brand video space reserved' : '品牌短片位置已预留'}</strong>
-          <p>{english ? 'Recommended: 4:5 portrait video, muted loop, 8–12 seconds.' : '建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。'}</p>
-        </div>
-      </div>
-    </aside>
-  )
-}
-
 export function InvitationAcceptPage({
   onAccepted,
 }: InvitationAcceptPageProps = {}) {
@@ -225,9 +208,9 @@ export function InvitationAcceptPage({
   }
 
   return (
-    <main className="login-page login-page--invitation">
+    <main className="login-page login-page--default">
       <section
-        className="login-surface login-surface--invitation"
+        className="login-surface login-surface--default"
         aria-labelledby="invitation-heading"
       >
         <div className="login-panel">
@@ -439,7 +422,6 @@ export function InvitationAcceptPage({
             )}
           </div>
         </div>
-        <InvitationMedia english={english} />
       </section>
     </main>
   )

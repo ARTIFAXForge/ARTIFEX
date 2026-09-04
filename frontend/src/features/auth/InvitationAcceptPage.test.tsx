@@ -68,6 +68,27 @@ afterEach(() => {
 })
 
 describe('InvitationAcceptPage', () => {
+  it('复用登录页单栏布局且不渲染右侧媒体区', () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/accept-invitation?token=${VALID_TOKEN}`,
+    )
+
+    const { container } = renderInvitationPage(
+      vi.fn<AuthContextValue['acceptInvitation']>(),
+    )
+
+    expect(container.querySelector('main')).toHaveClass('login-page--default')
+    expect(container.querySelector('.login-surface')).toHaveClass(
+      'login-surface--default',
+    )
+    expect(
+      screen.queryByLabelText('ARTIFEX 品牌短片预留区域'),
+    ).not.toBeInTheDocument()
+    expect(container.querySelector('[data-video-slot]')).not.toBeInTheDocument()
+  })
+
   it('renders the public acceptance flow in English when selected', () => {
     window.localStorage.setItem('artifex:language', 'en-US')
     window.history.replaceState(null, '', '/accept-invitation?token=too-short')

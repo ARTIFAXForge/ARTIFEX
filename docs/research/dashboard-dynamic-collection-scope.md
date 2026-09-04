@@ -1,5 +1,9 @@
 # Dashboard 正式开发：接口与文件白名单
 
+> **2026-09-04 更新：Dashboard 已移除独立的「交叉验证」面板。**
+> `/dashboard/cleaning-validation` 接口与后端字段保留；Dashboard 的「数据处理质量」只展示清洗覆盖、
+> 抽取成功、重复记录和重复片段，不再渲染三项交叉验证指标。
+>
 > **2026-08-30 更新：「岗位动态」整块已下线。** `/app/insights/job-dynamics`、
 > `features/job-dynamics/` 与 `getDashboardPostingTrend` / `getDashboardRoleGrowthBySource`
 > 都已删除；下文凡是要求新建或维护这一页的段落（尤其第 6 至第 9 节与
@@ -103,7 +107,7 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 | P0 | 岗位能力图谱 | 力导向/分群关系图 | graphs/dashboard 的 nodes、edges、stats、truncated | 只画真实投影；截断或投影为空必须提示 |
 | P0 | 评测可信度 | 三项指标卡 | evaluation-summary.items | 必须同时展示样本量、分子/分母、模型版本和时间；unavailable 不补数 |
 | P1 | 岗位增长 | 排名横条/变化点图 | role-growth.items | 以招聘份额变化为准；样本不足和零基期必须保留语义 |
-| P1 | 清洗与交叉验证 | 比率卡/横条 | cleaning-validation 各指标 | 每项独立处理 unavailable；不能统称“清洗准确率” |
+| P1 | 数据处理质量 | 比率卡 | cleaning-validation 的清洗、抽取和去重指标 | 不展示交叉验证指标；每项独立处理 unavailable；不能统称“清洗准确率” |
 
 建议默认查询 90 天、bucket=week、timezone=Asia/Shanghai。时间范围、时间桶和来源筛选只作用于 dynamics；quality-summary 和 attention-items 是当前快照，界面必须明确标记“截至当前”，不要伪装成同一时间序列。
 
