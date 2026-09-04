@@ -1,76 +1,288 @@
 /*
- * 评测页：评测集选择表（rw-picker，共享）在上，发起表单与评测报告在下，都占满整宽。
- * 报告才是这一页的主角，之前把它压在 55% 宽的右栏里，指标表和 expected/actual 对照
- * 都没有地方放。
+ * 评测页：三张阶段卡片（发起）在上，运行列表在中，结果页在下，都占满整宽。
+ * 结果页是主角：指标表、失败样例和未映射表述都要有地方放。
  */
 .evaluation-page__lead {
-  max-width: 62ch;
+  max-width: 72ch;
   margin: var(--space-4) 0 0;
   color: var(--rw-ink-soft);
   font-size: var(--text-sm);
   line-height: 1.7;
 }
 
-.evaluation-page__lead code {
+.evaluation-phases {
+  margin-top: var(--space-5);
+}
+
+.evaluation-phases__dataset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 var(--space-4);
+  color: var(--rw-ink-faint);
+  font-size: var(--text-xs);
+}
+
+.evaluation-phases__dataset code,
+.evaluation-phase-card code,
+.evaluation-run code {
   padding: 1px 5px;
   border-radius: var(--rw-radius-sm);
   background: var(--rw-surface-muted);
   font-size: var(--text-xs);
 }
 
-.evaluation-page__hint {
-  margin: var(--space-6) 0 0;
+.evaluation-phases__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.evaluation-phase-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   padding: var(--space-4);
-  border: 1px dashed var(--rw-line);
+  border: 1px solid var(--rw-line);
   border-radius: var(--rw-radius-md);
+  background: var(--rw-surface);
+}
+
+.evaluation-phase-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.evaluation-phase-card__head h3 {
+  margin: 0;
+  color: var(--rw-ink);
+  font-size: var(--text-base);
+}
+
+.evaluation-phase-card__count {
   color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+/* 本阶段的进度 / 最近一次结果就地显示：一眼看到状态，点开才进抽屉。 */
+.evaluation-phase-card__latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+  font-size: 12px;
+}
+
+.evaluation-phase-card__latest[data-state='active'] {
+  border-color: var(--rw-accent, var(--rw-line));
+  background: var(--rw-accent-soft, var(--rw-surface-muted));
+}
+
+.evaluation-phase-card__latest[data-state='done'] {
+  background: var(--rw-surface);
+}
+
+.evaluation-phase-card__latest-kicker {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.evaluation-phase-card__latest strong {
+  color: var(--rw-ink);
+  font-size: 13px;
+}
+
+.evaluation-phase-card__latest .evaluation-progress {
+  flex: 1 1 120px;
+  min-width: 120px;
+}
+
+.evaluation-phase-card__latest .is-muted {
+  color: var(--rw-ink-faint);
+}
+
+.evaluation-phase-card__open {
+  margin-left: auto;
+}
+
+.evaluation-phase-card__desc {
+  margin: 0;
+  color: var(--rw-ink-soft);
   font-size: var(--text-sm);
-  text-align: center;
+  line-height: 1.6;
 }
 
-.evaluation-filter {
-  margin-top: var(--space-5);
+.evaluation-phase-card__facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-xs);
 }
 
-.evaluation-filter label {
-  display: inline-grid;
+.evaluation-phase-card__facts div {
+  display: flex;
+  gap: 8px;
+}
+
+.evaluation-phase-card__facts dt {
+  min-width: 64px;
+  color: var(--rw-ink-faint);
+}
+
+.evaluation-phase-card__facts dd {
+  margin: 0;
+  color: var(--rw-ink);
+}
+
+.evaluation-phase-card__controls {
+  display: grid;
+  gap: 10px;
+}
+
+.evaluation-phase-card__controls label {
+  display: grid;
   gap: 4px;
 }
 
-.evaluation-filter span {
+.evaluation-phase-card__controls label > span {
   color: var(--rw-ink-faint);
   font-size: var(--text-2xs);
 }
 
-.evaluation-filter select {
-  min-width: 180px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--rw-btn-line-soft);
-  border-radius: var(--rw-radius-sm);
-  color: var(--rw-ink);
-  background: var(--rw-surface);
+.evaluation-phase-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: auto;
+}
+
+.evaluation-phase-card__warning {
+  flex: 1 1 160px;
+  margin: 0;
+  color: var(--rw-danger);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.evaluation-phases__denied {
+  margin: var(--space-4) 0 0;
+  color: var(--rw-ink-faint);
   font-size: var(--text-sm);
 }
 
-.evaluation-launch__summary {
-  max-width: 72ch;
-  margin: var(--space-3) 0 0;
-  color: var(--rw-ink-soft);
-  font-size: var(--text-base);
-  line-height: 1.75;
-}
-
-.evaluation-run {
+.evaluation-runs {
   margin-top: var(--space-6);
   padding-top: var(--space-6);
   border-top: 1px solid var(--rw-line);
 }
 
-.evaluation-run__head-side {
+.evaluation-runs__head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  margin-bottom: 12px;
+}
+
+.evaluation-runs__head h2 {
+  margin: 0;
+  color: var(--rw-ink);
+  font-size: var(--text-base);
+}
+
+.evaluation-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* 进度条：颜色只是辅助，数字才是主编码。 */
+.evaluation-progress {
+  display: grid;
+  gap: 4px;
+  min-width: 140px;
+}
+
+.evaluation-progress__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rw-surface-muted);
+}
+
+.evaluation-progress__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rw-accent, var(--rw-success));
+  transition: width 0.4s ease;
+}
+
+.evaluation-progress__bar[data-status='succeeded'] span {
+  background: var(--rw-success);
+}
+
+.evaluation-progress__bar[data-status='failed'] span {
+  background: var(--rw-danger);
+}
+
+.evaluation-progress__text {
+  color: var(--rw-ink-soft);
+  font-size: var(--text-xs);
+}
+
+.evaluation-progress__text em {
+  margin-left: 6px;
+  color: var(--rw-danger);
+  font-style: normal;
+}
+
+.evaluation-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--rw-line);
+  border-radius: 999px;
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* 抽样成绩不能当正式成绩，标签要比「全量」更显眼。 */
+.evaluation-badge--sample {
+  border-color: var(--rw-warning, var(--rw-danger));
+  color: var(--rw-ink);
+  background: var(--rw-warning-soft, var(--rw-danger-soft));
+  font-weight: 650;
+}
+
+/* 结果住在右侧抽屉里：列表留在身后，长内容有地方铺开，关掉就回到原位。 */
+.evaluation-drawer .rw-drawer__panel {
+  width: min(780px, 100%);
+}
+
+.evaluation-run__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.evaluation-run__meta .is-muted {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
 }
 
 .evaluation-run__status {
@@ -80,6 +292,11 @@
   color: var(--rw-ink-soft);
   background: var(--rw-surface-muted);
   font-size: 11px;
+  white-space: nowrap;
+}
+
+.evaluation-run__status[data-status='running'] {
+  border-color: var(--rw-accent, var(--rw-line));
 }
 
 .evaluation-run__status[data-status='succeeded'] {
@@ -87,10 +304,18 @@
   background: var(--rw-success-soft);
 }
 
-.evaluation-run__status[data-status='failed'],
-.evaluation-run__status[data-status='cancelled'] {
+.evaluation-run__status[data-status='failed'] {
   border-color: var(--rw-danger);
   background: var(--rw-danger-soft);
+}
+
+.evaluation-run__sample-note {
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--rw-warning, var(--rw-danger));
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink);
+  font-size: 13px;
 }
 
 /* 达标与否用图标 + 文案双重编码，不只靠颜色。 */
@@ -122,42 +347,84 @@
   font-size: 14px;
 }
 
+.evaluation-run__note {
+  margin: 0 0 8px;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+}
+
+.evaluation-run__phases {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.evaluation-run__phases li {
+  display: flex;
+  gap: 12px;
+}
+
+.evaluation-run__phases em,
+.evaluation-run__failed-count {
+  margin-left: 8px;
+  color: var(--rw-danger);
+  font-style: normal;
+}
+
 .evaluation-run__table-wrap {
   overflow-x: auto;
   border: 1px solid var(--rw-line);
   border-radius: var(--rw-radius-sm);
 }
 
-.evaluation-run table {
+.evaluation-run__components {
+  max-width: 420px;
+  margin-top: 12px;
+}
+
+.evaluation-run table,
+.evaluation-runs table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
 
 .evaluation-run th,
-.evaluation-run td {
+.evaluation-run td,
+.evaluation-runs th,
+.evaluation-runs td {
   padding: 8px 12px;
   border-bottom: 1px solid var(--rw-line);
   text-align: left;
   white-space: nowrap;
 }
 
-.evaluation-run th {
+.evaluation-run th,
+.evaluation-runs th {
   color: var(--rw-ink-soft);
   background: var(--rw-surface-muted);
   font-size: 12px;
   font-weight: 650;
 }
 
-.evaluation-run tbody tr:last-child td {
+.evaluation-run tbody tr:last-child td,
+.evaluation-runs tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.evaluation-runs tr[aria-current='true'] td {
+  background: var(--rw-surface-muted);
 }
 
 .evaluation-run tr.is-primary td {
   font-weight: 650;
 }
 
-.evaluation-run td em {
+.evaluation-run td em,
+.evaluation-runs td em {
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: var(--rw-radius-sm);
@@ -168,11 +435,13 @@
   font-weight: 400;
 }
 
-.evaluation-run td [data-pass='true'] {
+.evaluation-run td [data-pass='true'],
+.evaluation-runs td [data-pass='true'] {
   color: var(--rw-success);
 }
 
-.evaluation-run td [data-pass='false'] {
+.evaluation-run td [data-pass='false'],
+.evaluation-runs td [data-pass='false'] {
   color: var(--rw-danger);
 }
 
@@ -197,6 +466,7 @@
 
 .evaluation-failures__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
 }
@@ -206,55 +476,62 @@
   font-size: 13px;
 }
 
+.evaluation-failures__head span {
+  color: var(--rw-ink-soft);
+  font-size: 12px;
+}
+
 .evaluation-failures__head em {
   color: var(--rw-danger);
   font-size: 12px;
   font-style: normal;
 }
 
-.evaluation-failures p {
+.evaluation-failures__error {
   margin: 6px 0 0;
+  color: var(--rw-danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.evaluation-failures__components {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.evaluation-failures__components div {
+  display: flex;
+  gap: 6px;
+}
+
+.evaluation-failures__components dt {
+  color: var(--rw-ink-faint);
+}
+
+.evaluation-failures__components dd {
+  margin: 0;
+  color: var(--rw-ink);
+}
+
+.evaluation-run__limitations ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--rw-ink-soft);
   font-size: 13px;
+  line-height: 1.7;
 }
 
-.evaluation-failures__compare {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.evaluation-failures__compare span {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-}
-
-.evaluation-failures pre {
-  overflow-x: auto;
-  max-height: 180px;
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--rw-line);
-  border-radius: var(--rw-radius-sm);
-  background: var(--rw-surface);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.evaluation-failures small {
-  display: block;
-  margin-top: 8px;
-  color: var(--rw-ink-faint);
-  font-size: 12px;
+@media (max-width: 960px) {
+  .evaluation-phases__grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 620px) {
-  /* expected / actual 并排在窄屏读不了，折成上下两块。 */
-  .evaluation-failures__compare {
-    grid-template-columns: 1fr;
-  }
-
-  .evaluation-run > header {
-    display: grid;
+  .evaluation-phase-card__open {
+    margin-left: 0;
   }
 }

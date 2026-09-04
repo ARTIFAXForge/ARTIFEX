@@ -10,8 +10,21 @@ from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.evaluation import (
+    CreateEvaluationAcceptanceRunRequest,
     CreateEvaluationDatasetRequest,
     CreateEvaluationRunRequest,
+    EvaluationAcceptanceCapabilities,
+    EvaluationAcceptanceCapabilitiesResponse,
+    EvaluationAcceptanceFailureCase,
+    EvaluationAcceptanceModelOption,
+    EvaluationAcceptancePhaseCapability,
+    EvaluationAcceptancePhaseProgress,
+    EvaluationAcceptanceRun,
+    EvaluationAcceptanceRunDetail,
+    EvaluationAcceptanceRunDetailResponse,
+    EvaluationAcceptanceRunListResponse,
+    EvaluationAcceptanceRunPage,
+    EvaluationAcceptanceRunResponse,
     EvaluationDataset,
     EvaluationDatasetListResponse,
     EvaluationDatasetPage,
@@ -23,6 +36,17 @@ from artifex.api.schemas.evaluation import (
     EvaluationRunResponse,
 )
 from artifex.api.schemas.evolution import TaskAcceptedResponse
+from artifex.evaluation.acceptance.service import (
+    AcceptanceDatasetUnavailableError,
+    AcceptanceModelNotAllowedError,
+    AcceptanceRunActiveError,
+    AcceptanceRunNotFoundError,
+    AcceptanceSampleLimitError,
+    CreateAcceptanceRunCommand,
+    EvaluationAcceptanceService,
+    GetAcceptanceRunQuery,
+    ListAcceptanceRunsQuery,
+)
 from artifex.evaluation.service import (
     CreateEvaluationDatasetCommand,
     CreateEvaluationRunCommand,
@@ -42,7 +66,7 @@ from artifex.evaluation.service import (
     UnknownEvaluationMetricError,
 )
 from artifex.identity.permissions import Permission
-from artifex.models.evaluation import EvaluationType
+from artifex.models.evaluation import EvaluationAcceptancePhase, EvaluationType
 
 
 router = APIRouter(
@@ -328,10 +352,312 @@ async def list_evaluation_failures(
     return api_success(data.model_dump(mode="json"))
 
 
+# ---------------------------------------------------------------------------
+# 真实验收管线（XH-202621）。三个按钮：jd / resume / matching，每次运行可抽样、可选模型，
+# 由 EvaluationAcceptanceWorker 在请求之外执行，这里只创建与读取运行记录。
+# ---------------------------------------------------------------------------
+
+
+def _acceptance_progress(run: Any) -> list[EvaluationAcceptancePhaseProgress]:
+    raw = run.progress if isinstance(run.progress, dict) else {}
+    entries: list[EvaluationAcceptancePhaseProgress] = []
+    for phase in EvaluationAcceptancePhase:
+        item = raw.get(phase.value)
+        if not isinstance(item, dict):
+            continue
+        entries.append(
+            EvaluationAcceptancePhaseProgress(
+                phase=phase,
+                finished=int(item.get("finished") or 0),
+                total=int(item.get("total") or 0),
+                succeeded=int(item.get("succeeded") or 0),
+                failed=int(item.get("failed") or 0),
+            )
+        )
+    return entries
+
+
+def _acceptance_run_fields(run: Any) -> dict[str, Any]:
+    return {
+        "run_id": run.run_id,
+        "phase": run.phase,
+        "status": run.status,
+        "sample_limit": run.sample_limit,
+        "is_sampled": bool(run.is_sampled),
+        "total_cases": int(run.total_cases or 0),
+        "completed_cases": int(run.completed_cases or 0),
+        "failed_cases": int(run.failed_cases or 0),
+        "progress": _acceptance_progress(run),
+        "profile_scenario": run.profile_scenario,
+        "requested_model": run.requested_model,
+        "effective_model": run.effective_model,
+        "dataset_id": run.dataset_id,
+        "dataset_version": run.dataset_version,
+        "taxonomy_sha256": run.taxonomy_sha256,
+        "primary_metric": run.primary_metric,
+        "metric_policy_version": run.metric_policy_version,
+        "metrics": {
+            str(key): float(value)
+            for key, value in dict(run.metrics or {}).items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        },
+        "thresholds": {
+            str(key): float(value) for key, value in dict(run.thresholds or {}).items()
+        },
+        "passed": run.passed,
+        "error_message": run.error_message,
+        "attempt_count": int(run.attempt_count or 0),
+        "requested_by": run.requested_by,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "created_at": run.created_at,
+        "updated_at": run.updated_at,
+    }
+
+
+def _acceptance_run_model(run: Any) -> EvaluationAcceptanceRun:
+    return EvaluationAcceptanceRun(**_acceptance_run_fields(run))
+
+
+def _acceptance_failure_cases(report: dict[str, Any]) -> list[EvaluationAcceptanceFailureCase]:
+    cases: list[EvaluationAcceptanceFailureCase] = []
+    for item in report.get("failures") or []:
+        if not isinstance(item, dict):
+            continue
+        score = item.get("score")
+        components = item.get("components")
+        cases.append(
+            EvaluationAcceptanceFailureCase(
+                case_id=str(item.get("case_id") or ""),
+                score=(
+                    float(score)
+                    if isinstance(score, (int, float)) and not isinstance(score, bool)
+                    else None
+                ),
+                components={
+                    str(key): float(value)
+                    for key, value in (components or {}).items()
+                    if isinstance(value, (int, float)) and not isinstance(value, bool)
+                }
+                if isinstance(components, dict)
+                else {},
+                missing_prediction=bool(item.get("missing_prediction")),
+                error_type=(
+                    str(item["error_type"]) if item.get("error_type") else None
+                ),
+                error=str(item["error"]) if item.get("error") else None,
+            )
+        )
+    return cases
+
+
+def _acceptance_run_detail_model(
+    run: Any,
+    *,
+    limitations: tuple[str, ...],
+) -> EvaluationAcceptanceRunDetail:
+    report = dict(run.report) if isinstance(run.report, dict) else None
+    diagnostics: list[dict[str, str]] = []
+    if report is not None:
+        for item in report.get("unmapped_diagnostics") or []:
+            if isinstance(item, dict):
+                diagnostics.append({str(key): str(value) for key, value in item.items()})
+    return EvaluationAcceptanceRunDetail(
+        **_acceptance_run_fields(run),
+        report=report,
+        failures=_acceptance_failure_cases(report) if report is not None else [],
+        unmapped_diagnostics=diagnostics,
+        prediction_sha256={
+            str(key): str(value) for key, value in dict(run.prediction_sha256 or {}).items()
+        },
+        llm_profile=dict(run.llm_profile or {}),
+        limitations=list(limitations),
+    )
+
+
+@router.get(
+    "/acceptance/capabilities",
+    operation_id="getEvaluationAcceptanceCapabilities",
+    response_model=EvaluationAcceptanceCapabilitiesResponse,
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_evaluation_acceptance_capabilities(
+    request: Request,
+    service: FromDishka[EvaluationAcceptanceService],
+) -> Any:
+    capabilities = await service.capabilities(request.state.workspace_context)
+    data = EvaluationAcceptanceCapabilities(
+        dataset_available=capabilities.dataset_available,
+        dataset_id=capabilities.dataset_id,
+        dataset_version=capabilities.dataset_version,
+        data_nature=capabilities.data_nature,
+        policy_version=capabilities.policy_version,
+        sample_limits=list(capabilities.sample_limits),
+        limitations=list(capabilities.limitations),
+        unavailable_reason=capabilities.unavailable_reason,
+        phases=[
+            EvaluationAcceptancePhaseCapability(
+                phase=item.phase,
+                label=item.label,
+                description=item.description,
+                total_cases=item.total_cases,
+                metric_name=item.metric_name,
+                threshold=item.threshold,
+                profile_scenario=item.profile_scenario,
+                default_model=item.default_model,
+                available_models=[
+                    EvaluationAcceptanceModelOption(id=option.id, label=option.label)
+                    for option in item.available_models
+                ],
+                active_run_id=item.active_run_id,
+            )
+            for item in capabilities.phases
+        ],
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/acceptance/runs",
+    operation_id="createEvaluationAcceptanceRun",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=EvaluationAcceptanceRunResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "冻结验收数据集不可用",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "同阶段已有运行在排队或进行中，或模型不在允许列表内",
+        },
+    },
+)
+@require_workspace(Permission.ANALYSIS_RUN)
+async def create_evaluation_acceptance_run(
+    request: Request,
+    payload: CreateEvaluationAcceptanceRunRequest,
+    service: FromDishka[EvaluationAcceptanceService],
+) -> Any:
+    principal = getattr(request.state, "principal", None)
+    try:
+        run = await service.create_run(
+            CreateAcceptanceRunCommand(
+                workspace=request.state.workspace_context,
+                phase=payload.phase.value,
+                sample_limit=payload.sample_limit,
+                model=payload.model,
+                requested_by=getattr(principal, "user_id", None),
+            )
+        )
+    except AcceptanceSampleLimitError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_EVALUATION_ACCEPTANCE_REQUEST", str(exc)),
+        )
+    except AcceptanceDatasetUnavailableError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVALUATION_ACCEPTANCE_DATASET_UNAVAILABLE", str(exc)),
+        )
+    except AcceptanceModelNotAllowedError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(
+                "EVALUATION_ACCEPTANCE_MODEL_NOT_ALLOWED",
+                str(exc),
+                details=[{"model": exc.model, "scenario": exc.scenario}],
+            ),
+        )
+    except AcceptanceRunActiveError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(
+                "EVALUATION_ACCEPTANCE_RUN_ACTIVE",
+                str(exc),
+                details=[{"run_id": exc.run_id, "phase": exc.phase}],
+            ),
+        )
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content=api_success(_acceptance_run_model(run).model_dump(mode="json")),
+    )
+
+
+@router.get(
+    "/acceptance/runs",
+    operation_id="listEvaluationAcceptanceRuns",
+    response_model=EvaluationAcceptanceRunListResponse,
+    responses=validation_error_response,
+)
+@require_workspace(Permission.CATALOG_READ)
+async def list_evaluation_acceptance_runs(
+    request: Request,
+    service: FromDishka[EvaluationAcceptanceService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    phase: EvaluationAcceptancePhase | None = Query(default=None),
+) -> Any:
+    result = await service.list_runs(
+        ListAcceptanceRunsQuery(
+            workspace=request.state.workspace_context,
+            page=page,
+            page_size=page_size,
+            phase=phase.value if phase is not None else None,
+        )
+    )
+    data = EvaluationAcceptanceRunPage(
+        items=[_acceptance_run_model(item) for item in result.items],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.page * result.page_size < result.total,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/acceptance/runs/{run_id}",
+    operation_id="getEvaluationAcceptanceRun",
+    response_model=EvaluationAcceptanceRunDetailResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "验收评测运行不存在",
+        }
+    },
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_evaluation_acceptance_run(
+    request: Request,
+    run_id: str,
+    service: FromDishka[EvaluationAcceptanceService],
+) -> Any:
+    try:
+        run = await service.get_run(
+            GetAcceptanceRunQuery(
+                workspace=request.state.workspace_context,
+                run_id=run_id,
+            )
+        )
+    except AcceptanceRunNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("EVALUATION_ACCEPTANCE_RUN_NOT_FOUND", "验收评测运行不存在"),
+        )
+    detail = _acceptance_run_detail_model(run, limitations=service.limitations())
+    return api_success(detail.model_dump(mode="json"))
+
+
 __all__ = [
+    "create_evaluation_acceptance_run",
     "create_evaluation_dataset",
     "create_evaluation_run",
+    "get_evaluation_acceptance_capabilities",
+    "get_evaluation_acceptance_run",
     "get_evaluation_run",
+    "list_evaluation_acceptance_runs",
     "list_evaluation_datasets",
     "list_evaluation_failures",
     "router",

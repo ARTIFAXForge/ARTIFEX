@@ -53,6 +53,9 @@ from artifex.models.extraction import (
     ExtractionStatus,
 )
 from artifex.models.evaluation import (
+    EvaluationAcceptancePhase,
+    EvaluationAcceptanceRun,
+    EvaluationAcceptanceRunStatus,
     EvaluationCase,
     EvaluationDataset,
     EvaluationDatasetStatus,
@@ -279,6 +282,9 @@ __all__ = [
     "ExtractionRevisionSource",
     "ExtractionRun",
     "ExtractionStatus",
+    "EvaluationAcceptancePhase",
+    "EvaluationAcceptanceRun",
+    "EvaluationAcceptanceRunStatus",
     "EvaluationCase",
     "EvaluationDataset",
     "EvaluationDatasetStatus",

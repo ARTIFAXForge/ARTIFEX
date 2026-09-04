@@ -1164,6 +1164,29 @@ def _settings_for_auth(**overrides: object) -> Settings:
     return Settings(**values)
 
 
+def test_acceptance_llm_scenes_fall_back_to_production_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 评测页真实验收的两个场景不单独配置时沿用生产抽取路由；空串等同于没配置。
+    monkeypatch.delenv("ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE", raising=False)
+    monkeypatch.setenv("ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE", "   ")
+    settings = _settings_for_auth()
+
+    assert settings.llm_acceptance_jd_profile is None
+    assert settings.llm_acceptance_resume_profile is None
+    assert settings.llm_profile("acceptance_jd") == settings.llm_profile("job_extraction")
+    assert settings.llm_profile("acceptance_resume") == settings.llm_profile(
+        "resume_extraction"
+    )
+    assert [item.model for item in settings.llm_available_models("acceptance_resume")] == [
+        item.model for item in settings.llm_available_models("resume_extraction")
+    ]
+
+    routed = _settings_for_auth(llm_acceptance_resume_profile="test/unit-test")
+    assert routed.llm_profile("acceptance_resume").profile_id == "test/unit-test"
+    assert routed.llm_profile("acceptance_jd").profile_id == "unit"
+
+
 def test_settings_support_local_embedding_backend() -> None:
     settings = _settings_for_auth(
         embedding_backend="local",

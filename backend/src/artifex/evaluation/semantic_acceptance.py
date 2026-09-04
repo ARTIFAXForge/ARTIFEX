@@ -1097,10 +1097,14 @@ def score_role_graph_cases(
     }
 
 
-def evaluate_acceptance_package(
-    dataset_dir: Path,
-    predictions_dir: Path,
-) -> dict[str, Any]:
+def load_frozen_manifest(dataset_dir: Path) -> tuple[dict[str, Any], dict[str, float]]:
+    """Load ``manifest.json`` and refuse to score unless the package is frozen.
+
+    Returns the manifest together with the effective thresholds.  Every gate
+    that :func:`evaluate_acceptance_package` applies before scoring lives here so
+    single-phase scoring (the evaluation page) cannot skip any of them.
+    """
+
     manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
     readiness = manifest.get("metric_readiness")
     if readiness is None:
@@ -1121,7 +1125,26 @@ def evaluate_acceptance_package(
             + ", ".join(sorted(not_ready))
         )
     verify_manifest_hashes(dataset_dir, manifest)
-    thresholds = effective_thresholds(manifest)
+    return manifest, effective_thresholds(manifest)
+
+
+def load_expected_records(path: Path) -> list[dict[str, Any]]:
+    """Frozen expectation records of one phase (``expected/{phase}_expected.jsonl``)."""
+
+    return _load_jsonl(path)
+
+
+def load_prediction_map(path: Path) -> dict[str, dict[str, Any]]:
+    """Predictions of one phase keyed by ``case_id``."""
+
+    return _prediction_map(path)
+
+
+def evaluate_acceptance_package(
+    dataset_dir: Path,
+    predictions_dir: Path,
+) -> dict[str, Any]:
+    manifest, thresholds = load_frozen_manifest(dataset_dir)
     role_graph_gate = str(manifest.get("role_graph_gate", "required"))
     if role_graph_gate not in _ROLE_GRAPH_GATE_MODES:
         raise ValueError(
@@ -1209,6 +1232,9 @@ __all__ = [
     "SetScore",
     "collect_unmapped_diagnostics",
     "evaluate_acceptance_package",
+    "load_expected_records",
+    "load_frozen_manifest",
+    "load_prediction_map",
     "normalize_text",
     "score_jd_predictions",
     "score_matching_predictions",

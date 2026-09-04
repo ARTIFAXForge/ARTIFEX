@@ -306,7 +306,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'evaluation',
         label: '评测',
-        description: '在不可变数据集上运行确定性评测，查看指标、阈值判定与失败样例',
+        description: '对 JD 解析、简历解析、人岗匹配发起真实验收评测，查看进度、指标判定与失败样例',
         icon: 'evaluation',
         status: 'available',
         section: 'evaluation',

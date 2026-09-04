@@ -34,6 +34,9 @@ _SETTINGS_CONFIG = SettingsConfigDict(
     extra="ignore",
     populate_by_name=True,
 )
+# backend/src/artifex/core/settings.py -> 仓库根。冻结验收数据集与领域字典随仓库分发，
+# 默认路径按包位置推导，不依赖进程工作目录。
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 AuthMode = Literal["required", "dev_auto_login"]
@@ -61,6 +64,8 @@ LLMScenarioName = Literal[
     "agent_eval_judge",
     "offline_skill_evaluation",
     "offline_training_relabel",
+    "acceptance_jd",
+    "acceptance_resume",
 ]
 LLM_SCENARIOS: tuple[LLMScenarioName, ...] = (
     "job_extraction",
@@ -75,7 +80,15 @@ LLM_SCENARIOS: tuple[LLMScenarioName, ...] = (
     "agent_eval_judge",
     "offline_skill_evaluation",
     "offline_training_relabel",
+    "acceptance_jd",
+    "acceptance_resume",
 )
+# 评测页真实验收管线的两个场景可以不单独配置：留空时沿用对应生产抽取场景的路由，
+# 已有部署不必新增变量；要让评测用另一家模型（例如小米 MiMo v2.5）再显式指定。
+_ACCEPTANCE_SCENARIO_FALLBACKS: dict[str, LLMScenarioName] = {
+    "acceptance_jd": "job_extraction",
+    "acceptance_resume": "resume_extraction",
+}
 
 
 class LLMProfileSettings(BaseModel):
@@ -151,6 +164,10 @@ class Settings(BaseSettings):
     llm_agent_eval_judge_profile: str = Field(min_length=1)
     llm_offline_skill_evaluation_profile: str = Field(min_length=1)
     llm_offline_training_relabel_profile: str = Field(min_length=1)
+    # 评测页真实验收：JD 解析 / 简历解析（人岗匹配复用后者）各自的 LLM 路由。
+    # None 或空串表示沿用 job_extraction / resume_extraction 的 profile。
+    llm_acceptance_jd_profile: str | None = None
+    llm_acceptance_resume_profile: str | None = None
     llm_trust_env_proxy: bool = True
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
@@ -370,6 +387,28 @@ class Settings(BaseSettings):
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_worker_concurrency: int = Field(default=4, ge=1, le=32)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
+    # 评测页真实验收管线（XH-202621）：三个按钮各自派 worker 真调生产抽取器跑冻结金标。
+    evaluation_acceptance_dataset_dir: Path = (
+        _REPOSITORY_ROOT / "data" / "gold" / "competition_acceptance_v1"
+    )
+    evaluation_acceptance_field_catalog: Path = (
+        _REPOSITORY_ROOT / "configs" / "occupation_fields.yaml"
+    )
+    evaluation_acceptance_runs_path: Path = Path("runtime/evaluation-acceptance")
+    evaluation_acceptance_jd_profile_scenario: LLMScenarioName = "acceptance_jd"
+    evaluation_acceptance_resume_profile_scenario: LLMScenarioName = "acceptance_resume"
+    evaluation_acceptance_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    evaluation_acceptance_lease_seconds: float = Field(default=900.0, gt=0)
+    evaluation_acceptance_lease_renew_interval_seconds: float = Field(
+        default=60.0, gt=0
+    )
+    evaluation_acceptance_max_attempts: int = Field(default=3, ge=1, le=10)
+    evaluation_acceptance_jd_concurrency: int = Field(default=4, ge=1, le=16)
+    evaluation_acceptance_resume_concurrency: int = Field(default=4, ge=1, le=16)
+    evaluation_acceptance_jd_max_output_tokens: int = Field(default=10_000, ge=256)
+    evaluation_acceptance_resume_max_output_tokens: int = Field(
+        default=65_536, ge=256
+    )
     agent_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     agent_run_lease_seconds: float = Field(default=120.0, gt=0)
     agent_run_lease_renew_interval_seconds: float = Field(default=30.0, gt=0)
@@ -635,6 +674,19 @@ class Settings(BaseSettings):
             )
         )
 
+    @field_validator(
+        "llm_acceptance_jd_profile",
+        "llm_acceptance_resume_profile",
+        mode="before",
+    )
+    @classmethod
+    def blank_acceptance_profile_means_fallback(cls, value: object) -> object:
+        # ``ARTIFEX_LLM_ACCEPTANCE_*_PROFILE=`` in a .env file is the documented way
+        # to say "same as production"; an empty string must not fail validation.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_runtime_limits(self) -> "Settings":
         try:
@@ -825,9 +877,19 @@ class Settings(BaseSettings):
         """The validated single source of truth for LLM providers and models."""
         return self._llm_catalog
 
+    def _scenario_profile_name(self, scenario: LLMScenarioName) -> str:
+        """Profile (or ``provider/model``) routed to one scene, honouring fallbacks."""
+        configured = getattr(self, f"llm_{scenario}_profile")
+        if isinstance(configured, str) and configured.strip():
+            return configured.strip()
+        fallback = _ACCEPTANCE_SCENARIO_FALLBACKS.get(scenario)
+        if fallback is None:
+            raise ValueError(f"LLM 场景 {scenario!r} 没有配置 profile")
+        return str(getattr(self, f"llm_{fallback}_profile"))
+
     def llm_profile(self, scenario: LLMScenarioName) -> LLMProfileSettings:
         """Return the explicitly routed LLM configuration for one scene."""
-        profile_name = getattr(self, f"llm_{scenario}_profile")
+        profile_name = self._scenario_profile_name(scenario)
         try:
             resolved = self._llm_catalog.resolve(profile_name)
         except LLMConfigurationError as error:
@@ -842,7 +904,7 @@ class Settings(BaseSettings):
     ) -> tuple[LLMProfileSettings, ...]:
         """Return enabled models usable by the scenario's existing provider client."""
 
-        profile_name = getattr(self, f"llm_{scenario}_profile")
+        profile_name = self._scenario_profile_name(scenario)
         try:
             resolved = self._llm_catalog.available_models_for_profile(profile_name)
         except LLMConfigurationError as error:

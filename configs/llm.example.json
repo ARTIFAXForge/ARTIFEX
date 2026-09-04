@@ -52,6 +52,44 @@
           }
         }
       }
+    },
+    "mimo": {
+      "name": "Xiaomi MiMo",
+      "api": "openai-completions",
+      "options": {
+        "baseURL": "https://api.xiaomimimo.com/v1"
+      },
+      "apiKey": "replace-with-a-literal-local-api-key",
+      "models": {
+        "mimo-v2.5": {
+          "modelID": "mimo-v2.5",
+          "name": "MiMo v2.5",
+          "variants": [
+            {
+              "id": "off",
+              "settings": {
+                "reasoningEffort": "off"
+              },
+              "body": {
+                "thinking": {
+                  "type": "disabled"
+                }
+              }
+            },
+            {
+              "id": "high",
+              "settings": {
+                "reasoningEffort": "high"
+              },
+              "body": {
+                "thinking": {
+                  "type": "enabled"
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "profiles": {
@@ -115,6 +153,24 @@
     },
     "offline-training-relabel": {
       "model": "kimi/kimi-k2.7-code#thinking"
+    },
+    "acceptance-jd": {
+      "model": "kimi/kimi-k2.7-code#thinking",
+      "settings": {
+        "timeoutSeconds": 600,
+        "maxRetries": 2,
+        "temperature": 0,
+        "requestMaxOutputTokens": 32768
+      }
+    },
+    "acceptance-resume": {
+      "model": "mimo/mimo-v2.5#off",
+      "settings": {
+        "timeoutSeconds": 600,
+        "maxRetries": 2,
+        "temperature": 0,
+        "requestMaxOutputTokens": 32768
+      }
     }
   }
 }
