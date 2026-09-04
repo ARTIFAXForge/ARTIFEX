@@ -23,19 +23,29 @@ import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
   claimTypeLabels,
   claimTypeLabelsEn,
+  evidenceStatusLabels,
+  evidenceStatusLabelsEn,
+  evidenceStatusTones,
+  findingSeverityLabels,
+  findingSeverityLabelsEn,
   formatEvidenceDateTime,
   formatEvidenceField,
   formatEvidenceLevel,
   formatEvidenceRatio,
+  formatEvidenceScore,
   formatEvidenceSourceType,
   formatRequirementType,
   formatJdScore,
+  getFindingDimensionLabel,
+  getFindingGuidance,
+  getReportAssessmentCoverage,
   getSafeSourceUrl,
   jdQualityMissingDimensionLabels,
   jdQualityMissingDimensionLabelsEn,
   jdQualityStatusLabels,
   jdQualityStatusLabelsEn,
   jdQualityStatusTones,
+  presentEvidenceDimensions,
   presentJdQualityDimensions,
   presentEvidenceQualityError,
   type EvidenceQualityErrorPresentation,
@@ -770,6 +780,129 @@ function GeneratedJobScorePanel({ job }: { job: JobDetail }) {
   )
 }
 
+/**
+ * 证据对照结论 + 五个交叉验证维度。
+ *
+ * 后端 `/jobs/{id}/evidence-quality` 把 status / overall_score / summary /
+ * dimensions 都算了出来，页面此前一个都不渲染——「多源互证到什么程度、引用有没有
+ * 落到有效片段」这类最能说明幻觉防控的结论因此没有出口。
+ *
+ * 这里刻意只呈现结论与聚合数字：来源台账（sources）与内部编号仍然不外露，
+ * 那是 07733634「不暴露来源台账和内部编号」定下的口径，本次不动。
+ */
+function EvidenceVerdict({ report }: { report: EvidenceQualityReport }) {
+  const { english, text } = useUiLanguage()
+  const statusLabel = (english ? evidenceStatusLabelsEn : evidenceStatusLabels)[report.status]
+  const tone = evidenceStatusTones[report.status]
+  const dimensions = presentEvidenceDimensions(report, english)
+
+  return (
+    <section
+      className="evidence-quality-verdict"
+      aria-labelledby="evidence-verdict-heading"
+    >
+      <div className="evidence-quality-section-heading">
+        <div>
+          <h2 id="evidence-verdict-heading">{text('证据对照结论', 'Evidence verdict')}</h2>
+          <p>{report.summary.headline}</p>
+        </div>
+        <span className={`evidence-quality-status evidence-quality-status--${tone}`}>{statusLabel}</span>
+      </div>
+
+      <dl className="evidence-quality-verdict__facts">
+        <div>
+          <dt>{text('证据结构总分', 'Evidence structure score')}</dt>
+          <dd>{formatEvidenceScore(report.overall_score, english)}</dd>
+        </div>
+        <div>
+          <dt>{text('评估覆盖', 'Assessment coverage')}</dt>
+          <dd>{getReportAssessmentCoverage(report, english)}</dd>
+        </div>
+        <div>
+          <dt>{text('生成时间', 'Generated at')}</dt>
+          <dd>
+            <time dateTime={report.generated_at}>{formatEvidenceDateTime(report.generated_at, english)}</time>
+          </dd>
+        </div>
+      </dl>
+
+      <p className="evidence-quality-verdict__statement">{report.summary.source_statement}</p>
+      <p className="evidence-quality-verdict__statement">{report.summary.grounding_statement}</p>
+
+      <div className="evidence-quality-verdict__dimensions" role="list">
+        {dimensions.map((dimension) => (
+          <article className="evidence-quality-verdict__dimension" key={dimension.key} role="listitem">
+            <div className="evidence-quality-verdict__dimension-head">
+              <strong>{dimension.label}</strong>
+              <span className={`evidence-quality-status evidence-quality-status--${evidenceStatusTones[dimension.status]}`}>
+                {dimension.keyValue}
+              </span>
+            </div>
+            <p>{dimension.summary}</p>
+            {dimension.metrics.length > 0 && (
+              <ul>
+                {dimension.metrics.map((metric) => (
+                  <li key={metric.label}>
+                    <span>{metric.label}</span>
+                    <strong>{metric.value}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * 问题与行动建议。findings 是评分器给出的可执行结论，此前同样被整段丢弃。
+ * claim_ids / raw_posting_ids 是内部编号，按既有口径不渲染。
+ */
+function EvidenceFindings({ report }: { report: EvidenceQualityReport }) {
+  const { english, text } = useUiLanguage()
+  const severityLabels = english ? findingSeverityLabelsEn : findingSeverityLabels
+  const severityOrder = { critical: 0, warning: 1, info: 2 } as const
+  const findings = [...report.findings].sort(
+    (left, right) => severityOrder[left.severity] - severityOrder[right.severity],
+  )
+
+  return (
+    <section
+      className="evidence-quality-actions"
+      aria-labelledby="evidence-actions-heading"
+    >
+      <div className="evidence-quality-section-heading">
+        <div>
+          <h2 id="evidence-actions-heading">{text('问题与行动建议', 'Issues and next actions')}</h2>
+          <p>{text('评分器给出的可执行结论，按优先级排列。', 'Actionable conclusions from the scorer, ordered by priority.')}</p>
+        </div>
+        <span>{text(`${findings.length} 项`, `${findings.length} items`)}</span>
+      </div>
+      {findings.length === 0 ? (
+        <p className="evidence-quality-actions__empty">
+          {text('本次评估没有需要处理的问题。', 'This assessment raised no issues.')}
+        </p>
+      ) : (
+        <ul className="evidence-quality-actions__list">
+          {findings.map((finding) => (
+            <li className={`evidence-quality-actions__item is-${finding.severity}`} key={finding.code}>
+              <div className="evidence-quality-actions__head">
+                <strong>{finding.title}</strong>
+                <span>{severityLabels[finding.severity]}</span>
+                <small>{getFindingDimensionLabel(finding, english)}</small>
+              </div>
+              <p>{finding.detail}</p>
+              <p className="evidence-quality-actions__guidance">{getFindingGuidance(finding, english)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 function EvidenceComparison({
   report,
 }: {
@@ -979,7 +1112,9 @@ export function EvidenceQualityPage({
             scores={report.jd_quality}
             compact={isFallbackReport}
           />
+          <EvidenceVerdict report={report} />
           <EvidenceComparison report={report} />
+          <EvidenceFindings report={report} />
         </>
       )}
       {generatedJob && <GeneratedJobScorePanel job={generatedJob} />}

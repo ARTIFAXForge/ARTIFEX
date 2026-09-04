@@ -170,6 +170,31 @@ const CLEANING_METRICS_EN: typeof CLEANING_METRICS = [
   { key: 'duplicate_segment_rate', label: 'Duplicate segments', lowerIsBetter: true },
 ]
 
+/**
+ * 交叉验证的三个指标。后端在 build_cleaning_validation 里已经把它们算了出来，
+ * 而面板此前只渲染前四个清洗指标——最能体现「多源互证 / 幻觉防控」的数字
+ * 因此在界面上没有出口。三个都是越高越好。
+ */
+type CrossValidationMetricKey =
+  | 'cross_source_coverage'
+  | 'cross_source_field_agreement'
+  | 'repeat_extraction_consistency'
+
+const CROSS_VALIDATION_METRICS: {
+  key: CrossValidationMetricKey
+  label: string
+  hint: string
+}[] = [
+  { key: 'cross_source_coverage', label: '多源覆盖', hint: '至少被两个数据源同时收录的岗位占比。' },
+  { key: 'cross_source_field_agreement', label: '多源领域一致', hint: '多源岗位中各源抽取出同一领域的占比。' },
+  { key: 'repeat_extraction_consistency', label: '重复抽取一致', hint: '同一份文档重复抽取得到一致结果的占比。' },
+]
+const CROSS_VALIDATION_METRICS_EN: typeof CROSS_VALIDATION_METRICS = [
+  { key: 'cross_source_coverage', label: 'Multi-source coverage', hint: 'Share of jobs collected by at least two sources.' },
+  { key: 'cross_source_field_agreement', label: 'Multi-source field agreement', hint: 'Share of multi-source jobs whose sources extract the same field.' },
+  { key: 'repeat_extraction_consistency', label: 'Repeat extraction consistency', hint: 'Share of documents whose repeated extractions agree.' },
+]
+
 function formatInteger(value: number | null | undefined, locale = 'zh-CN'): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
   return value.toLocaleString(locale)
@@ -1170,6 +1195,49 @@ function RadialMetric({
   )
 }
 
+/**
+ * 交叉验证指标行。这三个指标经常没有可用样本（单源库、没跑过重复抽取），
+ * 那时必须说「暂无可用样本」而不是渲染 0%——后者会被读成「一条都没互证上」，
+ * 是一个后端从未给过的结论。
+ */
+function ValidationMetricRow({
+  label,
+  hint,
+  metric,
+}: {
+  label: string
+  hint: string
+  metric: DashboardCleaningMetric
+}) {
+  const { text } = useUiLanguage()
+  const available =
+    metric.status !== 'unavailable' &&
+    hasComputableRatio(metric.value, metric.denominator)
+
+  return (
+    <li className="insight-board__validation-item">
+      <div className="insight-board__validation-head">
+        <span>{label}</span>
+        <strong>{available ? formatPercent(metric.value, 1) : EM_DASH}</strong>
+      </div>
+      <div
+        className="insight-board__validation-bar"
+        role="img"
+        aria-label={label + '：' + (available ? formatPercent(metric.value, 1) : text('暂无数据', 'No data'))}
+      >
+        {available && (
+          <span style={{ inlineSize: Math.min(100, Math.max(0, (metric.value ?? 0) * 100)) + '%' }} />
+        )}
+      </div>
+      <small>
+        {available
+          ? formatInteger(metric.numerator) + ' / ' + formatInteger(metric.denominator) + text(' 条 · ', ' samples · ') + hint
+          : text('暂无可用样本 · ', 'No usable samples · ') + hint}
+      </small>
+    </li>
+  )
+}
+
 type FieldGrowthSummary = {
   name: string
   current: number
@@ -1420,6 +1488,9 @@ export function DashboardPanoramaPage({
   const visibleRecordStatusLabels = english ? RECORD_STATUS_LABELS_EN : RECORD_STATUS_LABELS
   const visibleQualityDimensionLabels = english ? QUALITY_DIMENSION_LABELS_EN : QUALITY_DIMENSION_LABELS
   const visibleCleaningMetrics = english ? CLEANING_METRICS_EN : CLEANING_METRICS
+  const visibleCrossValidationMetrics = english
+    ? CROSS_VALIDATION_METRICS_EN
+    : CROSS_VALIDATION_METRICS
   const idPrefix = useId()
   const [scope, setScope] = useState<PanoramaScopeFilters>({})
   const [windowDays, setWindowDays] = useState<number>(30)
@@ -2172,6 +2243,45 @@ export function DashboardPanoramaPage({
                     key={item.key}
                     label={item.label}
                     lowerIsBetter={item.lowerIsBetter}
+                    metric={cleaningData[item.key]}
+                  />
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          <Panel
+            title={text('交叉验证', 'Cross validation')}
+            headingId={idPrefix + '-cross-validation'}
+            status={cleaning.status}
+            onRetry={cleaning.reload}
+            meta={
+              cleaningData && (
+                <span>
+                  {cleaningData.source_id
+                    ? text('已按单一数据源筛选', 'Filtered to a single source')
+                    : text('全部数据源', 'All sources')}
+                </span>
+              )
+            }
+            fallback={
+              <ul className="insight-board__validation">
+                {visibleCrossValidationMetrics.map((item) => (
+                  <li key={item.key} className="insight-board__validation-item is-empty">
+                    <span>{item.label}</span>
+                    <strong>{EM_DASH}</strong>
+                  </li>
+                ))}
+              </ul>
+            }
+          >
+            {cleaningData && (
+              <ul className="insight-board__validation">
+                {visibleCrossValidationMetrics.map((item) => (
+                  <ValidationMetricRow
+                    key={item.key}
+                    label={item.label}
+                    hint={item.hint}
                     metric={cleaningData[item.key]}
                   />
                 ))}

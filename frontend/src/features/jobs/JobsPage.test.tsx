@@ -9,6 +9,7 @@ import {
   archiveJob,
   createJob,
   generateEmergingJob,
+  getEcosystemTrendEvidence,
   getJob,
   getJobs,
   getLatestEcosystemTrends,
@@ -45,6 +46,7 @@ vi.mock('./api', async (importOriginal) => {
     archiveJob: vi.fn(),
     createJob: vi.fn(),
     generateEmergingJob: vi.fn(),
+    getEcosystemTrendEvidence: vi.fn(),
     getJob: vi.fn(),
     getJobs: vi.fn(),
     getLatestEcosystemTrends: vi.fn(),
@@ -254,6 +256,8 @@ const optimizationResult: JobOptimizationResult = {
     confidence: 0.94,
     action: 'add',
     reason: '补充可审计的智能体流程编排能力。',
+    ecosystem_evidence_ids: ['ev_juejin_agent_01', 'ev_cnblogs_agent_02'],
+    ecosystem_skill_candidate_ids: ['cand_agent_orchestration'],
   }],
   removed_skills: [{
     skill_id: 'skill_legacy_script',
@@ -374,6 +378,7 @@ const mockedGetJobs = vi.mocked(getJobs)
 const mockedGetLatestEcosystemTrends = vi.mocked(getLatestEcosystemTrends)
 const mockedGetLatestGenerationTrends = vi.mocked(getLatestGenerationTrends)
 const mockedOptimizeJob = vi.mocked(optimizeJob)
+const mockedGetEcosystemTrendEvidence = vi.mocked(getEcosystemTrendEvidence)
 const mockedGetSkills = vi.mocked(getSkills)
 const mockedUpdateJob = vi.mocked(updateJob)
 const mockedGetCurrentExtraction = vi.mocked(getCurrentExtraction)
@@ -491,6 +496,27 @@ beforeEach(() => {
   mockedGetLatestGenerationTrends.mockResolvedValue(ecosystemSnapshot)
   mockedGenerateEmergingJob.mockResolvedValue(generationResult)
   mockedOptimizeJob.mockResolvedValue(optimizationResult)
+  mockedGetEcosystemTrendEvidence.mockResolvedValue({
+    evidence_id: 'ev_cnblogs_agent_02',
+    source_type: 'technical_community',
+    source_role: 'trend',
+    source_item_id: 'item_02',
+    url: 'https://example.test/agent-orchestration',
+    canonical_url: 'https://example.test/agent-orchestration',
+    title: '智能体编排的工程实践',
+    raw_text: '越来越多团队把工作流编排交给可审计的智能体框架。',
+    published_at: '2026-08-20T10:00:00+08:00',
+    collected_at: '2026-08-21T02:00:00+08:00',
+    time_window: 'weekly',
+    rank: 3,
+    metrics: {},
+    canonical_entity: null,
+    entity_type: null,
+    tags: [],
+    language: 'zh',
+    source_weight: 0.8,
+    content_digest: 'digest_02',
+  })
   mockedArchiveJob.mockResolvedValue({
     resource_type: 'job',
     resource_id: jobDetail.job_id,
@@ -748,6 +774,52 @@ describe('JobsPage detail actions', () => {
     expect(within(resultPanel).getByText('设计智能体工作流')).toBeVisible()
     expect(within(resultPanel).getByText('自动化业务审批')).toBeVisible()
     expect(within(detailDialog).getAllByText('LangGraph')).toHaveLength(2)
+
+    // 「更新说明及数据源」必须两边都兑现：说明之外还要能点回证据原文。
+    expect(within(resultPanel).getByText('更新说明及数据源')).toBeVisible()
+    expect(within(resultPanel).getByText('证据 2 条 · 生态技能候选 1 项')).toBeVisible()
+    expect(within(resultPanel).getAllByRole('button', { name: 'ev_juejin_agent_01' })).toHaveLength(2)
+    expect(within(resultPanel).getByText('cand_agent_orchestration')).toBeVisible()
+
+    await user.click(within(resultPanel).getAllByRole('button', { name: 'ev_cnblogs_agent_02' })[0])
+
+    await waitFor(() => expect(mockedGetEcosystemTrendEvidence).toHaveBeenCalledWith(
+      'ev_cnblogs_agent_02',
+      expect.any(AbortSignal),
+    ))
+  })
+
+  it('says so plainly when a capability update cites no ecosystem evidence', async () => {
+    const user = userEvent.setup()
+    mockedGetLatestEcosystemTrends.mockResolvedValue(ecosystemSnapshot)
+    mockedOptimizeJob.mockResolvedValue({
+      ...optimizationResult,
+      skills: optimizationResult.skills.map((skill) => ({
+        ...skill,
+        ecosystem_evidence_ids: [],
+        ecosystem_skill_candidate_ids: [],
+      })),
+    })
+    mockedGetJob.mockResolvedValue(jobDetail)
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+    expect(await within(detailDialog).findByRole('heading', { name: '能力更新' })).toBeVisible()
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
+
+    const resultPanel = (await within(detailDialog).findByRole('heading', {
+      name: '能力更新结果',
+    })).closest('section') as HTMLElement
+    expect(within(resultPanel).getByText('证据 0 条 · 生态技能候选 0 项')).toBeVisible()
+    expect(within(resultPanel).getByText('本次更新没有引用生态证据，技能变化仅来自模型审核。')).toBeVisible()
   })
 
   it('shows ecosystem hotspots and their sources as compact Chinese-only labels', async () => {

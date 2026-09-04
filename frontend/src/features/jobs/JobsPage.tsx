@@ -583,9 +583,61 @@ function formatJobTrendSubmitLabel(snapshot: EcosystemTrendSnapshot, english = f
     : (english ? 'No updates available' : '暂无可更新项')
 }
 
-function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult }) {
+/**
+ * 一次能力更新引用到的全部生态证据 id，去重后保持首次出现的顺序。
+ *
+ * 赛题原文是「提供更新说明**及数据源**」。change_summary 只兑现了前半句：
+ * 数据源必须能落到具体证据条目上，否则「哪条来源支撑了这次变化」无从核对。
+ */
+function collectOptimizationEvidenceIds(result: JobOptimizationResult): string[] {
+  return [...new Set(result.skills.flatMap((skill) => skill.ecosystem_evidence_ids ?? []))]
+}
+
+/** 一次能力更新引用到的全部生态技能候选 id，去重后保持首次出现的顺序。 */
+function collectOptimizationCandidateIds(result: JobOptimizationResult): string[] {
+  return [...new Set(result.skills.flatMap((skill) => skill.ecosystem_skill_candidate_ids ?? []))]
+}
+
+function EvidenceIdList({
+  ids,
+  label,
+  onOpenEvidence,
+}: {
+  ids: string[]
+  label: string
+  onOpenEvidence: (evidenceId: string) => void
+}) {
+  const { text } = useUiLanguage()
+  if (ids.length === 0) return null
+  return (
+    <p className="jobs-page__optimization-evidence">
+      <span>{label}</span>
+      {ids.map((evidenceId) => (
+        <button
+          key={evidenceId}
+          type="button"
+          className="jobs-page__optimization-evidence-chip"
+          title={text('点击查看证据原文', 'Open source evidence')}
+          onClick={() => onOpenEvidence(evidenceId)}
+        >
+          {evidenceId}
+        </button>
+      ))}
+    </p>
+  )
+}
+
+function JobOptimizationResultPanel({
+  result,
+  onOpenEvidence,
+}: {
+  result: JobOptimizationResult
+  onOpenEvidence: (evidenceId: string, topicName: string) => void
+}) {
   const { text } = useUiLanguage()
   const addedSkillCount = result.skills.filter((skill) => skill.action === 'add').length
+  const evidenceIds = collectOptimizationEvidenceIds(result)
+  const candidateIds = collectOptimizationCandidateIds(result)
 
   return (
     <section
@@ -627,7 +679,33 @@ function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult 
           <dt>{text('模型调用', 'Model calls')}</dt>
           <dd>{result.llm_requests} {text('次', 'calls')} · {result.input_tokens + result.output_tokens} tokens</dd>
         </div>
+        <div>
+          <dt>{text('引用数据源', 'Cited sources')}</dt>
+          <dd>{text(`证据 ${evidenceIds.length} 条 · 生态技能候选 ${candidateIds.length} 项`, `${evidenceIds.length} evidence · ${candidateIds.length} skill candidates`)}</dd>
+        </div>
       </dl>
+
+      <div className="jobs-page__optimization-block">
+        <strong>{text('更新说明及数据源', 'Update notes and data sources')}</strong>
+        <p>{result.change_summary}</p>
+        {evidenceIds.length > 0 ? (
+          <EvidenceIdList
+            ids={evidenceIds}
+            label={text('本次更新引用的生态证据：', 'Ecosystem evidence cited by this update:')}
+            onOpenEvidence={(evidenceId) => onOpenEvidence(evidenceId, result.job_name)}
+          />
+        ) : (
+          <p className="jobs-page__evidence-note">{text('本次更新没有引用生态证据，技能变化仅来自模型审核。', 'This update cites no ecosystem evidence; the skill changes come from model review only.')}</p>
+        )}
+        {candidateIds.length > 0 && (
+          <p className="jobs-page__optimization-evidence">
+            <span>{text('关联生态技能候选：', 'Related ecosystem skill candidates:')}</span>
+            {candidateIds.map((candidateId) => (
+              <span key={candidateId} className="jobs-page__optimization-evidence-chip is-static">{candidateId}</span>
+            ))}
+          </p>
+        )}
+      </div>
 
       <div className="jobs-page__optimization-block">
         <strong>{text('优化后岗位定义', 'Optimized job definition')}</strong>
@@ -647,6 +725,11 @@ function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult 
                   <span>{text('权重', 'Weight')} {percent(skill.weight)} · {text('置信度', 'Confidence')} {percent(skill.confidence)}</span>
                 </div>
                 <p>{skill.reason}</p>
+                <EvidenceIdList
+                  ids={skill.ecosystem_evidence_ids ?? []}
+                  label={text('数据源：', 'Sources:')}
+                  onOpenEvidence={(evidenceId) => onOpenEvidence(evidenceId, skill.name)}
+                />
               </li>
             ))}
           </ul>
@@ -2071,7 +2154,10 @@ export function JobsPage({
                   )}
 
                   {optimizationResult?.job_id === displayedDetailState.data.job_id && (
-                    <JobOptimizationResultPanel result={optimizationResult} />
+                    <JobOptimizationResultPanel
+                      result={optimizationResult}
+                      onOpenEvidence={(evidenceId, topicName) => setTrendEvidence({ evidenceId, topicName })}
+                    />
                   )}
 
                   <dl>
