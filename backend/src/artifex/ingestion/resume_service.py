@@ -65,6 +65,30 @@ _MAX_MANUAL_RETRIES = 3
 # 会把整个工作区的活跃简历读进内存；超出上限的部分不再静默丢弃，而是通过
 # snapshot_truncated 明确告诉前端「这只是最近的一段快照」。
 WORKBENCH_SNAPSHOT_LIMIT = 500
+# 人工编辑器暴露的结构化字段，按集合分组。字段名与抽取结果、adapters.ts 的读取
+# 别名首选键一致，编辑一次之后前端读到的仍是同一批键。
+EDUCATION_EDIT_FIELDS = (
+    "school",
+    "major",
+    "degree",
+    "start_date",
+    "end_date",
+    "description",
+)
+WORK_EXPERIENCE_EDIT_FIELDS = (
+    "company",
+    "title",
+    "start_date",
+    "end_date",
+    "description",
+)
+PROJECT_EXPERIENCE_EDIT_FIELDS = (
+    "project_name",
+    "role",
+    "start_date",
+    "end_date",
+    "description",
+)
 _STAGE_LABELS = {
     ResumeParseStage.QUEUED.value: "等待解析",
     ResumeParseStage.SOURCE_LOADING.value: "读取源文件",
@@ -1179,9 +1203,9 @@ class ResumeService:
         resume_id: str,
         candidate_name: str,
         work_experience_years: float,
-        education: list[str],
-        work_experiences: list[str],
-        project_experiences: list[str],
+        education: list[dict[str, Any]],
+        work_experiences: list[dict[str, Any]],
+        project_experiences: list[dict[str, Any]],
         skills: list[dict[str, str | None]],
         change_reason: str,
         expected_parse_run_id: str,
@@ -1302,20 +1326,25 @@ class ResumeService:
         profile.update(
             {
                 "candidate_fields": candidate_fields,
-                "education": [
-                    {"degree": value.strip()} for value in education if value.strip()
-                ],
+                "education": _merge_edited_entries(
+                    education,
+                    latest.parsed_result,
+                    "education",
+                    EDUCATION_EDIT_FIELDS,
+                ),
                 "work_experience_years": work_experience_years,
-                "work_experiences": [
-                    {"name": value.strip()}
-                    for value in work_experiences
-                    if value.strip()
-                ],
-                "project_experiences": [
-                    {"project_name": value.strip()}
-                    for value in project_experiences
-                    if value.strip()
-                ],
+                "work_experiences": _merge_edited_entries(
+                    work_experiences,
+                    latest.parsed_result,
+                    "work_experiences",
+                    WORK_EXPERIENCE_EDIT_FIELDS,
+                ),
+                "project_experiences": _merge_edited_entries(
+                    project_experiences,
+                    latest.parsed_result,
+                    "project_experiences",
+                    PROJECT_EXPERIENCE_EDIT_FIELDS,
+                ),
                 "skills": profile_skills,
                 # The evidence graph is rebuilt on demand from the edited
                 # structure. Reusing the extraction snapshot would attribute
@@ -2942,6 +2971,49 @@ class ResumeService:
         if job_id is None:
             raise InvalidResumeFileError("目标岗位不存在或不属于当前工作区")
         return normalized
+
+
+def _merge_edited_entries(
+    entries: list[dict[str, Any]],
+    parsed_result: Any,
+    collection: str,
+    fields: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    """Apply a manual edit on top of the record it came from.
+
+    人工编辑此前把每段经历压成一行字符串再写回（教育写成 ``{"degree": <整行>}``、
+    工作写成 ``{"name": <整行>}``），学校、专业、公司、职位、起止时间在新版本里
+    再也拿不回来。现在编辑器按字段提交，并带上 ``source_index`` 指回当前版本里
+    的那条记录：以原记录为底改写，编辑器没有暴露的键（证据锚点、block_id、
+    条目级置信度）原样保留；``source_index`` 为空的是手工新增的条目。
+
+    某一行的可编辑字段被全部清空，等于用户删掉了这一行，不再写入。
+    """
+
+    source_records: list[Any] = []
+    if isinstance(parsed_result, dict):
+        raw = parsed_result.get(collection)
+        if isinstance(raw, list):
+            source_records = raw
+
+    merged: list[dict[str, Any]] = []
+    for entry in entries:
+        index = entry.get("source_index")
+        record: dict[str, Any] = {}
+        if isinstance(index, int) and 0 <= index < len(source_records):
+            candidate = source_records[index]
+            if isinstance(candidate, dict):
+                record = json.loads(json.dumps(candidate))
+        for key in fields:
+            value = entry.get(key)
+            text = str(value).strip() if isinstance(value, str) else ""
+            if text:
+                record[key] = text
+            else:
+                record.pop(key, None)
+        if any(str(record.get(key) or "").strip() for key in fields):
+            merged.append(record)
+    return merged
 
 
 def _apply_profile_collection_overrides(

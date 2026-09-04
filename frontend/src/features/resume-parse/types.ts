@@ -380,12 +380,54 @@ export type TalentVersion = {
 
 export type ResumeEditSkill = { name: string; level: string | null }
 
+/**
+ * 编辑器里一条结构化经历的公共字段。
+ *
+ * `source_index` 指回当前版本 parsed_result 里那条记录的下标，后端据此以原记录
+ * 为底改写，编辑器没有暴露的键（证据锚点、block_id、条目级置信度）因此不会在
+ * 一次人工编辑后消失；手工新增的行为 null。
+ */
+export type ResumeEditEntryDraft = {
+  source_index: number | null
+  start_date: string
+  end_date: string
+  description: string
+}
+
+export type ResumeEditEducationInput = {
+  source_index: number | null
+  school: string | null
+  major: string | null
+  degree: string | null
+  start_date: string | null
+  end_date: string | null
+  description: string | null
+}
+
+export type ResumeEditExperienceInput = {
+  source_index: number | null
+  company: string | null
+  title: string | null
+  start_date: string | null
+  end_date: string | null
+  description: string | null
+}
+
+export type ResumeEditProjectInput = {
+  source_index: number | null
+  project_name: string | null
+  role: string | null
+  start_date: string | null
+  end_date: string | null
+  description: string | null
+}
+
 export type ResumeEditInput = {
   candidate_name: string
   work_experience_years: number
-  education: string[]
-  work_experiences: string[]
-  project_experiences: string[]
+  education: ResumeEditEducationInput[]
+  work_experiences: ResumeEditExperienceInput[]
+  project_experiences: ResumeEditProjectInput[]
   skills: ResumeEditSkill[]
   change_reason: string
   expected_parse_run_id: string

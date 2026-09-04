@@ -18680,6 +18680,47 @@ components:
         name: {type: string, minLength: 1, maxLength: 200}
         level: {type: [string, "null"], maxLength: 30}
 
+    ResumeEditEducation:
+      type: object
+      additionalProperties: false
+      description: >-
+        One education row from the manual editor. source_index points at the row's
+        position in the current version's parsed_result.education; the server merges
+        these fields onto that record so keys the editor does not expose survive the
+        edit. Omit it for a hand-added row.
+      properties:
+        source_index: {type: integer, minimum: 0, nullable: true}
+        school: {type: string, maxLength: 200, nullable: true}
+        major: {type: string, maxLength: 200, nullable: true}
+        degree: {type: string, maxLength: 100, nullable: true}
+        start_date: {type: string, maxLength: 100, nullable: true}
+        end_date: {type: string, maxLength: 100, nullable: true}
+        description: {type: string, maxLength: 2000, nullable: true}
+
+    ResumeEditExperience:
+      type: object
+      additionalProperties: false
+      description: One work or internship row from the manual editor.
+      properties:
+        source_index: {type: integer, minimum: 0, nullable: true}
+        company: {type: string, maxLength: 200, nullable: true}
+        title: {type: string, maxLength: 200, nullable: true}
+        start_date: {type: string, maxLength: 100, nullable: true}
+        end_date: {type: string, maxLength: 100, nullable: true}
+        description: {type: string, maxLength: 2000, nullable: true}
+
+    ResumeEditProject:
+      type: object
+      additionalProperties: false
+      description: One project row from the manual editor.
+      properties:
+        source_index: {type: integer, minimum: 0, nullable: true}
+        project_name: {type: string, maxLength: 200, nullable: true}
+        role: {type: string, maxLength: 200, nullable: true}
+        start_date: {type: string, maxLength: 100, nullable: true}
+        end_date: {type: string, maxLength: 100, nullable: true}
+        description: {type: string, maxLength: 2000, nullable: true}
+
     ResumeEditRequest:
       type: object
       additionalProperties: false
@@ -18690,15 +18731,18 @@ components:
         education:
           type: array
           maxItems: 100
-          items: {type: string}
+          items:
+            $ref: "#/components/schemas/ResumeEditEducation"
         work_experiences:
           type: array
           maxItems: 100
-          items: {type: string}
+          items:
+            $ref: "#/components/schemas/ResumeEditExperience"
         project_experiences:
           type: array
           maxItems: 100
-          items: {type: string}
+          items:
+            $ref: "#/components/schemas/ResumeEditProject"
         skills:
           type: array
           maxItems: 300

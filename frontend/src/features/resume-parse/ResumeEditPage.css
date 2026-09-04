@@ -32,6 +32,15 @@
 .resume-edit__row + .resume-edit__row { margin-top: 10px; }
 .resume-edit__row textarea { flex: 1; }
 .resume-edit__remove { border: 0; background: transparent; color: var(--rpx-red); cursor: pointer; }
+
+/* 结构化经历卡片：每段经历按字段分格，保存时逐字段回传，不再压成一行文本。 */
+.resume-edit__entries { display: grid; gap: 12px; }
+.resume-edit__entry { padding: 14px; border: 1px solid var(--rpx-border); border-radius: 10px; background: var(--rpx-canvas); }
+.resume-edit__entry-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.resume-edit__entry-index { font: 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; color: var(--rpx-muted); }
+.resume-edit__entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.resume-edit__field { min-width: 0; }
+.resume-edit__field--wide { grid-column: 1 / -1; }
 .resume-edit__skills { display: grid; gap: 9px; }
 .resume-edit__skill { justify-content: flex-start; }
 .resume-edit__skill input:first-child { flex: 2; }
@@ -45,5 +54,6 @@
   .resume-edit__section--basics { grid-template-columns: 1fr; }
   .resume-edit__row,
   .resume-edit__skill { align-items: stretch; flex-direction: column; }
+  .resume-edit__entry-grid { grid-template-columns: 1fr; }
   .resume-edit__remove { align-self: flex-end; }
 }

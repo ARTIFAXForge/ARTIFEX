@@ -1746,10 +1746,34 @@ def test_service_edit_publishes_an_immutable_confirmed_version() -> None:
         parsed_result={
             "schema_version": "1.0.0",
             "candidate_fields": {},
-            "education": [],
+            "education": [
+                {
+                    "school": "示例大学",
+                    "major": "计算机科学与技术",
+                    "degree": "本科",
+                    "start_date": "2018-09",
+                    "end_date": "2022-06",
+                    "evidence_segment_ids": ["seg_edu_1"],
+                    "block_id": "b_edu",
+                }
+            ],
             "work_experience_years": 1.0,
-            "work_experiences": [],
-            "project_experiences": [],
+            "work_experiences": [
+                {
+                    "company": "示例科技",
+                    "title": "后端工程师",
+                    "start_date": "2022-07",
+                    "end_date": "至今",
+                    "evidence_segment_ids": ["seg_exp_1"],
+                }
+            ],
+            "project_experiences": [
+                {
+                    "project_name": "检索平台",
+                    "role": "核心开发",
+                    "evidence_segment_ids": ["seg_proj_1"],
+                }
+            ],
             "skills": [],
             "overall_confidence": 0.9,
             "warnings": [],
@@ -1781,9 +1805,45 @@ def test_service_edit_publishes_an_immutable_confirmed_version() -> None:
             resume_id=resume.resume_id,
             candidate_name="张明",
             work_experience_years=3.5,
-            education=["示例大学 · 本科"],
-            work_experiences=["示例科技 · 工程师"],
-            project_experiences=["检索平台"],
+            education=[
+                {
+                    "source_index": 0,
+                    "school": "示例大学",
+                    "major": "人工智能",
+                    "degree": "本科",
+                    "start_date": "2018-09",
+                    "end_date": "2022-06",
+                    "description": None,
+                }
+            ],
+            work_experiences=[
+                {
+                    "source_index": 0,
+                    "company": "示例科技",
+                    "title": "高级后端工程师",
+                    "start_date": "2022-07",
+                    "end_date": "至今",
+                    "description": "负责检索链路。",
+                },
+                {
+                    "source_index": None,
+                    "company": "新加公司",
+                    "title": "架构师",
+                    "start_date": None,
+                    "end_date": None,
+                    "description": None,
+                },
+            ],
+            project_experiences=[
+                {
+                    "source_index": 0,
+                    "project_name": "检索平台",
+                    "role": "核心开发",
+                    "start_date": None,
+                    "end_date": None,
+                    "description": None,
+                }
+            ],
             skills=[{"name": "Python", "level": "熟练"}],
             change_reason="补充近期经历",
             expected_parse_run_id=latest.parse_run_id,
@@ -1801,6 +1861,25 @@ def test_service_edit_publishes_an_immutable_confirmed_version() -> None:
     assert published.target_job_id is None
     assert published.parsed_result["candidate_fields"]["name"]["value"] == "张明"
     assert published.parsed_result["work_experience_years"] == 3.5
+    # 结构化字段逐个回写，不再被压成一行字符串。
+    education = published.parsed_result["education"]
+    assert [entry["school"] for entry in education] == ["示例大学"]
+    assert education[0]["major"] == "人工智能"
+    assert education[0]["degree"] == "本科"
+    assert education[0]["start_date"] == "2018-09"
+    # 编辑器没有暴露的键以原记录为底保留下来。
+    assert education[0]["evidence_segment_ids"] == ["seg_edu_1"]
+    assert education[0]["block_id"] == "b_edu"
+    experiences = published.parsed_result["work_experiences"]
+    assert [entry["company"] for entry in experiences] == ["示例科技", "新加公司"]
+    assert experiences[0]["title"] == "高级后端工程师"
+    assert experiences[0]["description"] == "负责检索链路。"
+    assert experiences[0]["evidence_segment_ids"] == ["seg_exp_1"]
+    # 手工新增的条目没有祖先，不会借用别人的证据锚点。
+    assert "evidence_segment_ids" not in experiences[1]
+    projects = published.parsed_result["project_experiences"]
+    assert projects[0]["project_name"] == "检索平台"
+    assert projects[0]["evidence_segment_ids"] == ["seg_proj_1"]
     assert review.status == "confirmed"
     assert review.confirmation_source == "manual"
     assert len(skills) == 1
