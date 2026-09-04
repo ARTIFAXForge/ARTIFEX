@@ -2230,6 +2230,269 @@ function settlePreviewEvaluationRun(run) {
 }
 
 /*
+ * 真实验收评测（XH-202621）。评测页三个按钮各派一次运行：真调生产抽取器跑冻结金标，
+ * 再用冻结语义评分器判分。mock 里按时间推进「排队 → 逐条进度 → 终态」，样本数与
+ * 模型都照请求记录；其中「人岗匹配」的成绩刻意低于阈值，好让未达标分支在预览里也能验到。
+ */
+const acceptanceDataset = {
+  dataset_id: 'xh-202621-acceptance-v1',
+  dataset_version: '1.0.2',
+  data_nature: 'deterministic_synthetic_anonymized',
+  policy_version: 'xh-202621-semantic-acceptance/1.3.0',
+  sample_limits: [10, 20, 50],
+  limitations: [
+    '合成数据不能单独证明真实市场业务准确率达到90%',
+    '正式自动成绩必须在预测锁定后使用冻结机器oracle复算并声明其代理边界',
+    'semantic_equivalent_predictions 仅验证评分器容忍同义表述，不是模型成绩',
+    'role_graph_existing_001 的图边尚无 evidence_source_ids，图谱门禁在本包只报告不阻断（待重标注）',
+  ],
+}
+const acceptanceModels = [
+  { id: 'kimi/kimi-k2.7-code', label: 'Kimi K2.7 Code' },
+  { id: 'kimi/kimi-k3', label: 'Kimi K3' },
+]
+const acceptancePhaseSeeds = [
+  {
+    phase: 'jd',
+    label: 'JD 解析',
+    description: '调用生产 JD 抽取器逐条解析冻结的岗位描述，再用冻结语义评分器判分。',
+    total_cases: 120,
+    metric_name: 'jd_semantic_accuracy',
+    threshold: 0.9,
+    profile_scenario: 'job_extraction',
+    finalValue: 0.934,
+    secondary: { required_skill_micro_f1: 0.958 },
+    components: { normalized_title: 0.98, required_skills: 0.93, responsibilities: 0.91 },
+  },
+  {
+    phase: 'resume',
+    label: '简历解析',
+    description: '调用生产简历抽取器逐条解析冻结的简历文本，再用冻结语义评分器判分。',
+    total_cases: 100,
+    metric_name: 'resume_semantic_accuracy',
+    threshold: 0.9,
+    profile_scenario: 'resume_extraction',
+    finalValue: 0.912,
+    secondary: { skill_micro_f1: 0.902 },
+    components: { skills: 0.9, education: 0.97, work_experience_years: 0.88 },
+  },
+  {
+    phase: 'matching',
+    label: '人岗匹配',
+    description: '先用生产简历抽取器解析样本关联的简历，再按显式技能锚点命中数确定性分档；匹配判定本身不调用模型。',
+    total_cases: 100,
+    metric_name: 'matching_accuracy',
+    threshold: 0.9,
+    profile_scenario: 'resume_extraction',
+    finalValue: 0.881,
+    secondary: { macro_f1: 0.86 },
+    components: { match_level: 0.88, matched_skills: 0.93, missing_skills: 0.9 },
+  },
+]
+const acceptanceRuns = new Map()
+let acceptanceRunSerial = 0
+/** 排队 1 秒后开始，之后每条样本 150 毫秒，让进度条真能看到在走。 */
+const acceptanceQueueMs = 1000
+const acceptanceCaseMs = 150
+
+function acceptancePhaseSeed(phase) {
+  return acceptancePhaseSeeds.find((item) => item.phase === phase) ?? null
+}
+
+function createPreviewAcceptanceRun(seed, sampleLimit, model, options = {}) {
+  acceptanceRunSerial += 1
+  const runId = `eval_acc_preview_${acceptanceRunSerial}`
+  const caseCount = sampleLimit === null ? seed.total_cases : Math.min(sampleLimit, seed.total_cases)
+  const progress = seed.phase === 'matching'
+    ? [
+      { phase: 'resume', finished: 0, total: caseCount, succeeded: 0, failed: 0 },
+      { phase: 'matching', finished: 0, total: caseCount, succeeded: 0, failed: 0 },
+    ]
+    : [{ phase: seed.phase, finished: 0, total: caseCount, succeeded: 0, failed: 0 }]
+  const createdAtMs = options.createdAtMs ?? Date.now()
+  const effectiveModel = model ?? acceptanceModels[0].id
+  const run = {
+    run_id: runId,
+    phase: seed.phase,
+    status: 'pending',
+    sample_limit: sampleLimit,
+    is_sampled: sampleLimit !== null && sampleLimit < seed.total_cases,
+    total_cases: progress.reduce((sum, item) => sum + item.total, 0),
+    completed_cases: 0,
+    failed_cases: 0,
+    progress,
+    profile_scenario: seed.profile_scenario,
+    requested_model: model,
+    effective_model: effectiveModel,
+    dataset_id: acceptanceDataset.dataset_id,
+    dataset_version: acceptanceDataset.dataset_version,
+    taxonomy_sha256: createHash('sha256').update('taxonomy').digest('hex'),
+    primary_metric: seed.metric_name,
+    metric_policy_version: acceptanceDataset.policy_version,
+    metrics: {},
+    thresholds: { [seed.metric_name]: seed.threshold },
+    passed: null,
+    error_message: null,
+    attempt_count: 0,
+    requested_by: 'user_preview_owner',
+    started_at: null,
+    finished_at: null,
+    created_at: new Date(createdAtMs).toISOString(),
+    updated_at: new Date(createdAtMs).toISOString(),
+    createdAtMs,
+    seed,
+    caseCount,
+    effectiveModel,
+  }
+  acceptanceRuns.set(runId, run)
+  return run
+}
+
+function settlePreviewAcceptanceRun(run, nowMs = Date.now()) {
+  if (run.status === 'succeeded' || run.status === 'failed') return run
+  const elapsed = nowMs - run.createdAtMs
+  if (elapsed < acceptanceQueueMs) return run
+  const startedAtMs = run.createdAtMs + acceptanceQueueMs
+  run.status = 'running'
+  run.attempt_count = 1
+  run.started_at = run.started_at ?? new Date(startedAtMs).toISOString()
+  const finishedCases = Math.min(
+    run.total_cases,
+    Math.floor((nowMs - startedAtMs) / acceptanceCaseMs),
+  )
+  let remaining = finishedCases
+  for (const item of run.progress) {
+    item.finished = Math.min(item.total, remaining)
+    // 每 25 条挂一条，让「失败样例」和推理错误在预览里也有东西看。
+    item.failed = Math.floor(item.finished / 25)
+    item.succeeded = item.finished - item.failed
+    remaining -= item.finished
+  }
+  run.completed_cases = run.progress.reduce((sum, item) => sum + item.finished, 0)
+  run.failed_cases = run.progress.reduce((sum, item) => sum + item.failed, 0)
+  run.updated_at = new Date(nowMs).toISOString()
+  if (run.completed_cases >= run.total_cases) {
+    const seed = run.seed
+    run.status = 'succeeded'
+    run.metrics = { [seed.metric_name]: seed.finalValue, ...seed.secondary }
+    run.passed = seed.finalValue >= seed.threshold
+    run.finished_at = new Date(startedAtMs + run.total_cases * acceptanceCaseMs).toISOString()
+  }
+  return run
+}
+
+function previewAcceptanceRunView(run) {
+  const { createdAtMs: _createdAtMs, seed: _seed, caseCount: _caseCount, effectiveModel: _effectiveModel, ...visible } = run
+  return { ...visible, progress: run.progress.map((item) => ({ ...item })) }
+}
+
+function previewAcceptanceRunDetail(run) {
+  const view = previewAcceptanceRunView(run)
+  if (run.status !== 'succeeded') {
+    return {
+      ...view,
+      report: null,
+      failures: [],
+      unmapped_diagnostics: [],
+      prediction_sha256: {},
+      llm_profile: { model: run.effectiveModel, provider_id: 'kimi' },
+      limitations: [...acceptanceDataset.limitations],
+    }
+  }
+  const seed = run.seed
+  const failed = Math.max(1, Math.floor(run.caseCount * (1 - seed.finalValue)))
+  const failures = Array.from({ length: failed }, (_unused, index) => {
+    const caseId = `${seed.phase === 'jd' ? 'jd' : seed.phase === 'resume' ? 'resume' : 'match'}_${String(index + 3).padStart(3, '0')}`
+    const inferenceFailed = index % 4 === 3
+    return {
+      case_id: caseId,
+      score: inferenceFailed ? 0 : Number((0.55 + (index % 3) * 0.1).toFixed(2)),
+      components: inferenceFailed ? {} : Object.fromEntries(
+        Object.entries(seed.components).map(([name, value]) => [name, Number((value - 0.3).toFixed(2))]),
+      ),
+      missing_prediction: inferenceFailed,
+      error_type: inferenceFailed ? 'APITimeoutError' : null,
+      error: inferenceFailed ? '上游模型调用超时（预览假数据）' : null,
+    }
+  })
+  return {
+    ...view,
+    report: {
+      [seed.phase === 'matching' ? 'accuracy' : 'semantic_accuracy']: seed.finalValue,
+      sample_count: run.caseCount,
+      failure_count: failures.length,
+      component_scores: { ...seed.components },
+      failures,
+      unmapped_count: 1,
+      policy_version: acceptanceDataset.policy_version,
+    },
+    failures,
+    unmapped_diagnostics: [
+      {
+        case_id: failures[0].case_id,
+        metric: seed.phase,
+        field: seed.phase === 'jd' ? 'required_skills' : 'skills',
+        kind: 'skill',
+        surface_form: '容器调度平台',
+        normalized_form: '容器调度平台',
+        status: 'automatic_unmapped_miss',
+      },
+    ],
+    prediction_sha256: {
+      [seed.phase]: createHash('sha256').update(run.run_id).digest('hex'),
+    },
+    llm_profile: {
+      profile_id: `xh-202621-qwen-${seed.phase === 'jd' ? 'jd' : 'resume'}`,
+      provider_id: 'kimi',
+      model: run.effectiveModel,
+      temperature: 0,
+    },
+    limitations: [...acceptanceDataset.limitations],
+  }
+}
+
+function previewAcceptanceCapabilities() {
+  const active = new Map()
+  for (const run of acceptanceRuns.values()) {
+    settlePreviewAcceptanceRun(run)
+    if ((run.status === 'pending' || run.status === 'running') && !active.has(run.phase)) {
+      active.set(run.phase, run.run_id)
+    }
+  }
+  return {
+    dataset_available: true,
+    dataset_id: acceptanceDataset.dataset_id,
+    dataset_version: acceptanceDataset.dataset_version,
+    data_nature: acceptanceDataset.data_nature,
+    policy_version: acceptanceDataset.policy_version,
+    sample_limits: [...acceptanceDataset.sample_limits],
+    limitations: [...acceptanceDataset.limitations],
+    unavailable_reason: null,
+    phases: acceptancePhaseSeeds.map((seed) => ({
+      phase: seed.phase,
+      label: seed.label,
+      description: seed.description,
+      total_cases: seed.total_cases,
+      metric_name: seed.metric_name,
+      threshold: seed.threshold,
+      profile_scenario: seed.profile_scenario,
+      default_model: acceptanceModels[0].id,
+      available_models: acceptanceModels.map((model) => ({ ...model })),
+      active_run_id: active.get(seed.phase) ?? null,
+    })),
+  }
+}
+
+// 预置两条已结束的运行：一条全量 JD（达标），一条抽样人岗匹配（未达标），列表一进来就有东西。
+createPreviewAcceptanceRun(acceptancePhaseSeed('jd'), null, null, {
+  createdAtMs: Date.now() - 60 * 60 * 1000,
+})
+createPreviewAcceptanceRun(acceptancePhaseSeed('matching'), 20, 'kimi/kimi-k3', {
+  createdAtMs: Date.now() - 30 * 60 * 1000,
+})
+for (const run of acceptanceRuns.values()) settlePreviewAcceptanceRun(run)
+
+/*
  * 新兴岗位候选池。种子按「一个主题 = 若干成员岗位」组织，与后端聚类产出同形；
  * analyze 会就地重建它，好让预览能验到「跑一轮 → 候选变化 → 复核改状态」整条链路。
  */
@@ -6002,6 +6265,56 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (!run) return fail(404, 'EVALUATION_RUN_NOT_FOUND', '评测记录不存在')
     settlePreviewEvaluationRun(run)
     return { status: 200, body: ok(pageData(run.failures, requestUrl), 'req_preview_evaluation_failures') }
+  }
+
+  /*
+   * 真实验收评测。四条路由与后端 /evaluation/acceptance 契约同形；运行按时间推进，
+   * 同阶段已有运行在跑时返回 409，模型不在允许列表也返回 409。
+   */
+  if (
+    parts[0] === 'evaluation' && parts[1] === 'acceptance' && parts[2] === 'capabilities'
+    && parts.length === 3 && method === 'GET'
+  ) {
+    return { status: 200, body: ok(previewAcceptanceCapabilities(), 'req_preview_evaluation_acceptance_capabilities') }
+  }
+  if (parts[0] === 'evaluation' && parts[1] === 'acceptance' && parts[2] === 'runs' && parts.length === 3 && method === 'POST') {
+    const seed = acceptancePhaseSeed(body?.phase)
+    if (!seed) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+    const rawLimit = body?.sample_limit
+    const sampleLimit = rawLimit === undefined || rawLimit === null ? null : rawLimit
+    if (sampleLimit !== null && (!Number.isInteger(sampleLimit) || sampleLimit < 1 || sampleLimit > seed.total_cases)) {
+      return fail(400, 'INVALID_EVALUATION_ACCEPTANCE_REQUEST', `样本数必须在 1 到 ${seed.total_cases} 之间，或留空表示全量`)
+    }
+    const model = typeof body?.model === 'string' && body.model.trim() ? body.model.trim() : null
+    if (model !== null && !acceptanceModels.some((item) => item.id === model)) {
+      return fail(409, 'EVALUATION_ACCEPTANCE_MODEL_NOT_ALLOWED', `LLM 场景 '${seed.profile_scenario}' 的可用模型目录里没有 '${model}'；只能在同一 provider 的已启用模型中选择`)
+    }
+    for (const run of acceptanceRuns.values()) {
+      settlePreviewAcceptanceRun(run)
+      if (run.phase === seed.phase && (run.status === 'pending' || run.status === 'running')) {
+        return fail(409, 'EVALUATION_ACCEPTANCE_RUN_ACTIVE', `${seed.label} 已有一次评测在排队或运行中`)
+      }
+    }
+    const run = createPreviewAcceptanceRun(seed, sampleLimit, model)
+    return { status: 202, body: ok(previewAcceptanceRunView(run), 'req_preview_evaluation_acceptance_run_created') }
+  }
+  if (parts[0] === 'evaluation' && parts[1] === 'acceptance' && parts[2] === 'runs' && parts.length === 3 && method === 'GET') {
+    const phase = requestUrl.searchParams.get('phase')
+    const items = [...acceptanceRuns.values()]
+      .map((run) => settlePreviewAcceptanceRun(run))
+      .filter((run) => !phase || run.phase === phase)
+      .sort((left, right) => right.createdAtMs - left.createdAtMs)
+      .map((run) => previewAcceptanceRunView(run))
+    return { status: 200, body: ok(pageData(items, requestUrl), 'req_preview_evaluation_acceptance_runs') }
+  }
+  if (
+    parts[0] === 'evaluation' && parts[1] === 'acceptance' && parts[2] === 'runs' && parts[3]
+    && parts.length === 4 && method === 'GET'
+  ) {
+    const run = acceptanceRuns.get(parts[3])
+    if (!run) return fail(404, 'EVALUATION_ACCEPTANCE_RUN_NOT_FOUND', '验收评测运行不存在')
+    settlePreviewAcceptanceRun(run)
+    return { status: 200, body: ok(previewAcceptanceRunDetail(run), 'req_preview_evaluation_acceptance_run') }
   }
 
   /*

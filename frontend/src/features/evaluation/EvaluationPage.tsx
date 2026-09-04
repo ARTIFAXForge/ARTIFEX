@@ -1,7 +1,7 @@
-import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { CircleCheck, CircleX, FlaskConical, RefreshCw } from 'lucide-react'
 import { ApiRequestError } from '../../api/client.ts'
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { usePanel } from '../../components/data-display/index.ts'
 import {
   ResourceEmpty,
@@ -10,100 +10,145 @@ import {
   ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace.tsx'
 import {
-  createEvaluationRun,
-  evaluationRunStatusLabels,
-  evaluationTypeLabels,
-  getEvaluationRun,
-  isEvaluationRunActive,
-  listEvaluationDatasets,
-  listEvaluationFailures,
-  type EvaluationDataset,
-  type EvaluationRun,
-  type EvaluationType,
+  acceptancePhaseLabels,
+  acceptancePhaseLabelsEn,
+  acceptanceRunStatusLabels,
+  acceptanceRunStatusLabelsEn,
+  createAcceptanceRun,
+  getAcceptanceCapabilities,
+  getAcceptanceRun,
+  isAcceptanceRunActive,
+  listAcceptanceRuns,
+  type AcceptancePhase,
+  type AcceptancePhaseCapability,
+  type AcceptanceRun,
+  type AcceptanceRunDetail,
+  type AcceptanceRunPage,
 } from './api.ts'
 import { useUiLanguage } from '../../i18n/uiLanguage'
 import './EvaluationPage.css'
 
-const pageSize = 20
+const runsPageSize = 20
 const failuresPageSize = 10
-/** 非终态时的回读间隔。评测是后端同步计算，几秒内就该出结果，不需要退避阶梯。 */
-const pollIntervalMs = 2000
-
-const evaluationTypeChoices: EvaluationType[] = [
-  'jd_parsing',
-  'resume_extraction',
-  'matching',
-  'graph_schema',
-  'evolution',
-]
+const diagnosticsPreviewCount = 50
+/** 一次运行是分钟级的真实模型调用，进度按条回写；3 秒一轮既看得到变化又不打爆接口。 */
+const pollIntervalMs = 3000
 
 export type EvaluationPageProps = {
-  /** 路由里的 run id。评测没有列表接口，只有它能让刷新后还找得回刚跑的那次。 */
+  /** 路由里的 run id：结果页深链，刷新后还找得回刚打开的那次运行。 */
   runId?: string | undefined
-  /** 镜像后端 POST /evaluation/runs 的 analysis.run 守卫。 */
+  /** 镜像后端 POST /evaluation/acceptance/runs 的 analysis.run 守卫。 */
   canRun?: boolean
   onOpenRun: (runId: string | null) => void
 }
 
-function describeError(error: unknown, fallback: string, english = false): string {
+type PhaseChoice = {
+  /** 空串表示全量；否则是 sample_limits 里的一个数。 */
+  sampleLimit: string
+  /** 空串表示沿用该阶段场景的默认模型。 */
+  model: string
+}
+
+type TextFn = (chinese: string, english: string) => string
+
+function describeError(error: unknown, fallback: string, english: boolean): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 403) return english ? 'Your role cannot start evaluation runs.' : '当前角色没有发起评测的权限。'
     if (error.status === 404) return english ? 'This evaluation run does not exist or has been removed.' : '这次评测记录不存在，可能已被清理。'
+    // 409 有两种：同阶段已有运行在跑、模型不在允许列表。后端消息已经说清楚，原样给出。
     return error.message
   }
   if (error instanceof Error) return error.message
   return fallback
 }
 
-function formatMetric(value: number): string {
-  // 指标是 0–1 的比率；用百分比展示，但保留两位小数以免把 89.6% 说成 90%。
+/** metrics 里全是 0–1 的比率；计数类字段后端不会放进来，所以这里可以放心乘 100。 */
+function formatRate(value: number): string {
   return `${(value * 100).toFixed(2)}%`
+}
+
+function formatTime(value: string | null, english: boolean): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString(english ? 'en-US' : 'zh-CN', { hour12: false })
+}
+
+function defaultChoice(capability: AcceptancePhaseCapability): PhaseChoice {
+  // 默认抽最小的样本：全量一次是上百次真实模型调用，必须由用户明确选择。
+  return {
+    sampleLimit: String(capability.total_cases > 0 ? Math.min(10, capability.total_cases) : ''),
+    model: capability.default_model ?? '',
+  }
+}
+
+function modelLabel(run: AcceptanceRun): string {
+  return run.effective_model ?? run.requested_model ?? '—'
 }
 
 export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationPageProps) {
   const { english, text } = useUiLanguage()
-  const visibleTypeLabels: Record<EvaluationType, string> = english ? {
-    jd_parsing: 'Job description parsing',
-    resume_extraction: 'Resume extraction',
-    matching: 'Job matching',
-    graph_schema: 'Graph schema',
-    evolution: 'Evolution',
-  } : evaluationTypeLabels
-  const [page, setPage] = useState(1)
-  const [datasetType, setDatasetType] = useState<EvaluationType | ''>('')
-  const [listToken, setListToken] = useState(0)
-  const [selected, setSelected] = useState<EvaluationDataset | null>(null)
-  const [modelVersion, setModelVersion] = useState('')
-  const [isStarting, setIsStarting] = useState(false)
-  const [startError, setStartError] = useState<string | null>(null)
-  const [run, setRun] = useState<EvaluationRun | null>(null)
-  const [runError, setRunError] = useState<string | null>(null)
-  const [failuresPage, setFailuresPage] = useState(1)
   const headingId = useId()
+  const runsHeadingId = useId()
+  const phaseLabels = english ? acceptancePhaseLabelsEn : acceptancePhaseLabels
+  const statusLabels = english ? acceptanceRunStatusLabelsEn : acceptanceRunStatusLabels
 
-  const loadDatasets = useCallback(
-    (signal: AbortSignal) => listEvaluationDatasets({
-      page,
-      pageSize,
-      ...(datasetType ? { datasetType } : {}),
-      signal,
-    }),
-    [page, datasetType],
+  const [capabilitiesToken, setCapabilitiesToken] = useState(0)
+  const loadCapabilities = useCallback(
+    (signal: AbortSignal) => getAcceptanceCapabilities(signal),
+    [],
   )
-  const datasets = usePanel(loadDatasets, listToken)
+  const capabilities = usePanel(loadCapabilities, capabilitiesToken)
 
-  const loadFailures = useCallback(
-    (signal: AbortSignal) => (runId
-      ? listEvaluationFailures(runId, { page: failuresPage, pageSize: failuresPageSize, signal })
-      : Promise.resolve(null)),
-    [runId, failuresPage],
-  )
-  const failures = usePanel(loadFailures, run?.status === 'succeeded' || run?.status === 'failed' ? 1 : 0)
+  const [runsPage, setRunsPage] = useState(1)
+  const [runsToken, setRunsToken] = useState(0)
+  const [runsData, setRunsData] = useState<AcceptanceRunPage | null>(null)
+  const [runsError, setRunsError] = useState<string | null>(null)
+  const [choices, setChoices] = useState<Partial<Record<AcceptancePhase, PhaseChoice>>>({})
+  const [startingPhase, setStartingPhase] = useState<AcceptancePhase | null>(null)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [detail, setDetail] = useState<AcceptanceRunDetail | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [failuresPage, setFailuresPage] = useState(1)
 
   /*
-   * 非终态就继续回读。定时器只在异步回调里排，effect 体内不同步 setState——
-   * 那会触发级联渲染，也是 react-hooks/set-state-in-effect 拦的写法。
+   * 运行列表：有排队/运行中的记录就继续回读。定时器只在异步回调里排，effect 体内
+   * 不同步 setState——那是 react-hooks/set-state-in-effect 拦的写法。
    */
+  useEffect(() => {
+    const controller = new AbortController()
+    let cancelled = false
+    let timer: number | undefined
+
+    async function load() {
+      try {
+        const page = await listAcceptanceRuns({
+          page: runsPage,
+          pageSize: runsPageSize,
+          signal: controller.signal,
+        })
+        if (cancelled) return
+        setRunsData(page)
+        setRunsError(null)
+        if (page.items.some((item) => isAcceptanceRunActive(item.status))) {
+          timer = window.setTimeout(() => void load(), pollIntervalMs)
+        }
+      } catch (error: unknown) {
+        if (cancelled || controller.signal.aborted) return
+        setRunsError(describeError(error, english ? 'Failed to load evaluation runs' : '评测运行列表读取失败', english))
+      }
+    }
+
+    void load()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [english, runsPage, runsToken])
+
+  /* 结果页：非终态就继续回读进度，终态后停止。 */
   useEffect(() => {
     if (!runId) return
 
@@ -113,16 +158,16 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
     async function poll(id: string) {
       try {
-        const next = await getEvaluationRun(id, controller.signal)
+        const next = await getAcceptanceRun(id, controller.signal)
         if (cancelled) return
-        setRun(next)
-        setRunError(null)
-        if (isEvaluationRunActive(next.status)) {
+        setDetail(next)
+        setDetailError(null)
+        if (isAcceptanceRunActive(next.status)) {
           timer = window.setTimeout(() => void poll(id), pollIntervalMs)
         }
       } catch (error: unknown) {
         if (cancelled || controller.signal.aborted) return
-        setRunError(describeError(error, text('评测结果读取失败', 'Failed to load evaluation results'), english))
+        setDetailError(describeError(error, english ? 'Failed to load evaluation results' : '评测结果读取失败', english))
       }
     }
 
@@ -133,29 +178,41 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
       controller.abort()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [english, runId, text])
+  }, [english, runId])
 
-  async function startRun(dataset: EvaluationDataset) {
-    const version = modelVersion.trim() || dataset.prediction_model_version
-    setIsStarting(true)
+  async function startRun(capability: AcceptancePhaseCapability) {
+    const choice = choices[capability.phase] ?? defaultChoice(capability)
+    setStartingPhase(capability.phase)
     setStartError(null)
     try {
-      const created = await createEvaluationRun({
-        datasetId: dataset.dataset_id,
-        evaluationType: dataset.evaluation_type,
-        modelVersion: version,
+      const run = await createAcceptanceRun({
+        phase: capability.phase,
+        sampleLimit: choice.sampleLimit ? Number(choice.sampleLimit) : null,
+        model: choice.model || null,
       })
-      setRun(null)
+      setRunsPage(1)
+      setRunsToken((token) => token + 1)
       setFailuresPage(1)
-      onOpenRun(created.runId)
+      onOpenRun(run.run_id)
     } catch (error: unknown) {
-      setStartError(describeError(error, text('评测没有发起成功', 'Failed to start evaluation'), english))
+      setStartError(describeError(error, english ? 'Failed to start evaluation' : '评测没有发起成功', english))
     } finally {
-      setIsStarting(false)
+      setStartingPhase(null)
     }
   }
 
-  const items = datasets.data?.items ?? []
+  const capabilityData = capabilities.data
+  const activeRuns = (runsData?.items ?? []).filter((item) => isAcceptanceRunActive(item.status))
+  const activeRunIdFor = (capability: AcceptancePhaseCapability): string | null => {
+    const fromList = activeRuns.find((item) => item.phase === capability.phase)
+    if (fromList) return fromList.run_id
+    // 列表还没回来之前，用能力接口里的快照兜底，避免刚进页面时误把按钮放开。
+    return runsData === null ? capability.active_run_id : null
+  }
+  const runsStatus: 'loading' | 'ready' | 'error' = runsData === null
+    ? (runsError === null ? 'loading' : 'error')
+    : 'ready'
+  const visibleDetail = detail && detail.run_id === runId ? detail : null
 
   return (
     <section className="resource-page evaluation-page" aria-labelledby={headingId}>
@@ -168,7 +225,10 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
           <button
             className="rw-button rw-button--quiet"
             type="button"
-            onClick={() => setListToken((token) => token + 1)}
+            onClick={() => {
+              setCapabilitiesToken((token) => token + 1)
+              setRunsToken((token) => token + 1)
+            }}
           >
             <RefreshCw size={15} aria-hidden="true" />{text('刷新', 'Refresh')}
           </button>
@@ -177,269 +237,419 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
 
       <p className="evaluation-page__lead">
         {text(
-          '在已注册的不可变数据集上运行确定性评测，读回指标、阈值判定与失败样例。指标全部由后端按 metric_policy_version 计算，这一页只做展示，不在前端推导任何准确率。',
-          'Run deterministic evaluations on registered immutable datasets and review metrics, threshold verdicts, and failure cases. All metrics are calculated by the backend under metric_policy_version; this page never derives accuracy in the browser.',
+          '三个按钮各自真调生产抽取器跑冻结金标（XH-202621），再用冻结语义评分器判分；每次运行可以抽样，也可以单独选这次用哪个模型。',
+          'Each button runs the production extractors over the frozen XH-202621 gold set and grades the result with the frozen semantic scorer. Every run can be sampled and can pick its own model.',
         )}
       </p>
 
-      {datasets.status === 'loading' && (
-        <ResourceFeedback tone="loading" title={text('正在读取评测集', 'Loading evaluation datasets')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
-      )}
-      {datasets.status === 'error' && (
-        <ResourceFeedback
-          tone="error"
-          title={text('评测集不可用', 'Evaluation datasets unavailable')}
-          action={<button className="rw-button" type="button" onClick={datasets.reload}>{text('重试', 'Retry')}</button>}
-        >
-          {datasets.error}
-        </ResourceFeedback>
-      )}
-
-      {datasets.status === 'ready' && items.length === 0 && (
-        <ResourceEmpty
-          title={text('没有已注册的评测集', 'No evaluation datasets registered')}
-          description={text('评测集由后端注册流程写入，内容不可变；这一页不提供创建入口。', 'Datasets are registered by the backend and are immutable. This page does not create them.')}
-        />
-      )}
-
-      {datasets.status === 'ready' && items.length > 0 && (
-        <>
-          <div className="evaluation-filter">
-            <label>
-              <span>{text('评测类型', 'Evaluation type')}</span>
-              <ThemedSelect
-                value={datasetType}
-                onChange={(event) => {
-                  setDatasetType(event.target.value as EvaluationType | '')
-                  setPage(1)
-                }}
-              >
-                <option value="">{text('全部类型', 'All types')}</option>
-                {evaluationTypeChoices.map((type) => (
-                  <option key={type} value={type}>{visibleTypeLabels[type]}</option>
-                ))}
-              </ThemedSelect>
-            </label>
-          </div>
-
-          <div className="rw-picker">
-            <table aria-label={text('评测集', 'Evaluation datasets')}>
-              <thead>
-                <tr>
-                  <th scope="col"><span>{text('评测集', 'Dataset')}</span></th>
-                  <th scope="col"><span>{text('类型', 'Type')}</span></th>
-                  <th scope="col" className="is-numeric"><span>{text('样本数', 'Samples')}</span></th>
-                  <th scope="col"><span>{text('数据集版本', 'Dataset version')}</span></th>
-                  <th scope="col"><span>{text('默认模型版本', 'Default model')}</span></th>
-                  <th scope="col"><span>{text('内容摘要', 'Content digest')}</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((dataset) => (
-                  <tr
-                    key={dataset.dataset_id}
-                    {...(dataset.dataset_id === selected?.dataset_id
-                      ? ({ 'aria-current': 'true' } as const)
-                      : {})}
-                  >
-                    <td>
-                      <button
-                        type="button"
-                        className="rw-picker__name"
-                        onClick={() => setSelected(dataset)}
-                      >
-                        {dataset.dataset_name}
-                      </button>
-                    </td>
-                    <td>
-                      <span className="rw-picker__pill">
-                        {visibleTypeLabels[dataset.evaluation_type]}
-                      </span>
-                    </td>
-                    <td className="is-numeric">{dataset.sample_count}</td>
-                    <td className="is-muted">{dataset.dataset_version}</td>
-                    <td className="is-muted">{dataset.prediction_model_version}</td>
-                    {/* 数据集不可变，sha256 是「同一份语料」的唯一凭据，必须能核对。 */}
-                    <td className="is-muted"><code>{dataset.content_sha256.slice(0, 12)}…</code></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <ResourcePagination
-            page={datasets.data?.page ?? 1}
-            total={datasets.data?.total ?? 0}
-            hasNext={datasets.data?.has_next ?? false}
-            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
-            onNext={() => setPage((value) => value + 1)}
-            label={text('评测集分页', 'Evaluation dataset pagination')}
-          />
-
-        </>
-      )}
-
-      {/* 评测结果深链不依赖数据集列表：空库、加载中或列表出错时也要能打开一次评测结果。 */}
-      <div aria-live="polite">
-            {datasets.status === 'ready' && items.length > 0 && selected === null && runId === undefined && (
-              <p className="evaluation-page__hint">
-                {text('从上表选择一个评测集即可发起评测，或直接打开一次已有评测的结果链接。', 'Select a dataset above to start an evaluation, or open a saved evaluation result link directly.')}
+      <section className="evaluation-phases" aria-label={text('发起评测', 'Start an evaluation')}>
+        {capabilities.status === 'loading' && (
+          <ResourceFeedback tone="loading" title={text('正在读取评测能力', 'Loading evaluation capabilities')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
+        )}
+        {capabilities.status === 'error' && (
+          <ResourceFeedback
+            tone="error"
+            title={text('评测能力不可用', 'Evaluation capabilities unavailable')}
+            action={<button className="rw-button" type="button" onClick={capabilities.reload}>{text('重试', 'Retry')}</button>}
+          >
+            {capabilities.error}
+          </ResourceFeedback>
+        )}
+        {capabilities.status === 'ready' && capabilityData && !capabilityData.dataset_available && (
+          <ResourceFeedback tone="error" title={text('冻结验收数据集不可用', 'Frozen acceptance dataset unavailable')}>
+            {capabilityData.unavailable_reason ?? text('后端读不到冻结验收数据集。', 'The backend cannot read the frozen acceptance dataset.')}
+          </ResourceFeedback>
+        )}
+        {capabilities.status === 'ready' && capabilityData?.dataset_available && (
+          <>
+            <p className="evaluation-phases__dataset">
+              <span>{text('冻结数据集', 'Frozen dataset')}</span>
+              <code>{capabilityData.dataset_id ?? '—'}</code>
+              <span>{text('版本', 'Version')} {capabilityData.dataset_version ?? '—'}</span>
+              <span>{text('评分策略', 'Scoring policy')} {capabilityData.policy_version}</span>
+            </p>
+            <div className="evaluation-phases__grid">
+              {capabilityData.phases.map((capability) => (
+                <PhaseCard
+                  key={capability.phase}
+                  capability={capability}
+                  choice={choices[capability.phase] ?? defaultChoice(capability)}
+                  sampleLimits={capabilityData.sample_limits}
+                  canRun={canRun}
+                  starting={startingPhase === capability.phase}
+                  activeRunId={activeRunIdFor(capability)}
+                  phaseLabel={phaseLabels[capability.phase]}
+                  onChoiceChange={(next) => setChoices((current) => ({ ...current, [capability.phase]: next }))}
+                  onStart={() => void startRun(capability)}
+                  onOpenRun={onOpenRun}
+                  text={text}
+                />
+              ))}
+            </div>
+            {startError && (
+              <ResourceFeedback tone="error" title={text('发起失败', 'Failed to start')}>{startError}</ResourceFeedback>
+            )}
+            {!canRun && (
+              <p className="evaluation-phases__denied">
+                {text('发起评测需要分析运行权限，当前角色只能查看运行与结果。', 'Starting an evaluation requires analysis permission. Your current role can only view runs and results.')}
               </p>
             )}
+          </>
+        )}
+      </section>
 
-            {selected !== null && (
-              <section className="rw-detail evaluation-launch" aria-label={text('发起评测', 'Start evaluation')}>
-                <header className="rw-detail__head">
-                  <div>
-                    <span className="rw-detail__kicker">{text('发起评测', 'Start evaluation')}</span>
-                    <h2>{selected.dataset_name}</h2>
-                  </div>
-                </header>
-                {selected.description && (
-                  <p className="evaluation-launch__summary">{selected.description}</p>
-                )}
-                {canRun ? (
-                  <form
-                    className="evaluation-run-form"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void startRun(selected)
-                    }}
-                  >
-                    <label>
-                      <span>{text('模型版本', 'Model version')}</span>
-                      <input
-                        value={modelVersion}
-                        placeholder={selected.prediction_model_version}
-                        onChange={(event) => setModelVersion(event.target.value)}
-                      />
-                    </label>
-                    <button className="rw-button rw-button--primary" type="submit" disabled={isStarting}>
-                      {isStarting ? text('正在发起…', 'Starting…') : text('运行评测', 'Run evaluation')}
-                    </button>
-                    <small>{text('留空则沿用数据集登记的默认模型版本', 'Leave blank to use the dataset default model')} {selected.prediction_model_version}.</small>
-                  </form>
-                ) : (
-                  <p className="evaluation-run-form__denied">
-                    {text('发起评测需要分析运行权限，当前角色只能查看结果。', 'Starting an evaluation requires analysis permission. Your current role can only view results.')}
-                  </p>
-                )}
-                {startError && (
-                  <ResourceFeedback tone="error" title={text('发起失败', 'Failed to start')}>{startError}</ResourceFeedback>
-                )}
-              </section>
-            )}
+      <section className="evaluation-runs" aria-labelledby={runsHeadingId}>
+        <header className="evaluation-runs__head">
+          <h2 id={runsHeadingId}>{text('评测运行', 'Evaluation runs')}</h2>
+          <button className="rw-button rw-button--quiet" type="button" onClick={() => setRunsToken((token) => token + 1)}>
+            {text('刷新列表', 'Refresh list')}
+          </button>
+        </header>
+        {runsStatus === 'loading' && (
+          <ResourceFeedback tone="loading" title={text('正在读取评测运行', 'Loading evaluation runs')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
+        )}
+        {runsStatus === 'error' && (
+          <ResourceFeedback
+            tone="error"
+            title={text('评测运行列表不可用', 'Evaluation runs unavailable')}
+            action={<button className="rw-button" type="button" onClick={() => setRunsToken((token) => token + 1)}>{text('重试', 'Retry')}</button>}
+          >
+            {runsError}
+          </ResourceFeedback>
+        )}
+        {runsStatus === 'ready' && runsData && runsData.items.length === 0 && (
+          <ResourceEmpty
+            title={text('还没有评测运行', 'No evaluation runs yet')}
+            description={text('从上面三张卡片选样本数和模型后发起，运行会在这里排队、显示进度并给出判定。', 'Pick a sample size and model on one of the cards above to start. Runs queue here with live progress and a verdict.')}
+            headingLevel={3}
+          />
+        )}
+        {runsStatus === 'ready' && runsData && runsData.items.length > 0 && (
+          <>
+            <div className="evaluation-run__table-wrap">
+              <table aria-label={text('评测运行列表', 'Evaluation run list')}>
+                <thead>
+                  <tr>
+                    <th scope="col">{text('阶段', 'Phase')}</th>
+                    <th scope="col">{text('状态', 'Status')}</th>
+                    <th scope="col">{text('进度', 'Progress')}</th>
+                    <th scope="col">{text('样本', 'Sample')}</th>
+                    <th scope="col">{text('模型', 'Model')}</th>
+                    <th scope="col">{text('主指标', 'Primary metric')}</th>
+                    <th scope="col">{text('判定', 'Verdict')}</th>
+                    <th scope="col">{text('发起时间', 'Started')}</th>
+                    <th scope="col"><span className="evaluation-visually-hidden">{text('操作', 'Actions')}</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runsData.items.map((run) => {
+                    const value = run.metrics[run.primary_metric]
+                    const threshold = run.thresholds[run.primary_metric]
+                    return (
+                      <tr key={run.run_id} {...(run.run_id === runId ? ({ 'aria-current': 'true' } as const) : {})}>
+                        <td>{phaseLabels[run.phase]}</td>
+                        <td><span className="evaluation-run__status" data-status={run.status}>{statusLabels[run.status]}</span></td>
+                        <td><ProgressCell run={run} text={text} /></td>
+                        <td><SampleBadge run={run} text={text} /></td>
+                        <td className="is-muted"><code>{modelLabel(run)}</code></td>
+                        <td>
+                          {value === undefined
+                            ? <span className="evaluation-run__na">—</span>
+                            : <>{formatRate(value)}{threshold !== undefined && <em>{text('阈值', 'Threshold')} {formatRate(threshold)}</em>}</>}
+                        </td>
+                        <td><Verdict passed={run.passed} text={text} /></td>
+                        <td className="is-muted">{formatTime(run.created_at, english)}</td>
+                        <td>
+                          <button className="rw-button rw-button--quiet" type="button" onClick={() => { setFailuresPage(1); onOpenRun(run.run_id) }}>
+                            {text('查看', 'Open')}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <ResourcePagination
+              page={runsData.page}
+              total={runsData.total}
+              hasNext={runsData.has_next}
+              onPrevious={() => setRunsPage((value) => Math.max(1, value - 1))}
+              onNext={() => setRunsPage((value) => value + 1)}
+              label={text('评测运行分页', 'Evaluation run pagination')}
+            />
+          </>
+        )}
+      </section>
 
-            {runId !== undefined && (
-              <RunResult
-                runId={runId}
-                run={run}
-                error={runError}
-                failures={failures.data}
-                failuresStatus={failures.status}
-                failuresError={failures.error}
-                onFailuresPrevious={() => setFailuresPage((value) => Math.max(1, value - 1))}
-                onFailuresNext={() => setFailuresPage((value) => value + 1)}
-                onClose={() => onOpenRun(null)}
-                english={english}
-              />
-            )}
+      <div aria-live="polite">
+        {runId !== undefined && (
+          <RunResult
+            runId={runId}
+            detail={visibleDetail}
+            error={detailError}
+            failuresPage={failuresPage}
+            onFailuresPrevious={() => setFailuresPage((value) => Math.max(1, value - 1))}
+            onFailuresNext={() => setFailuresPage((value) => value + 1)}
+            onClose={() => onOpenRun(null)}
+            phaseLabels={phaseLabels}
+            statusLabels={statusLabels}
+            english={english}
+            text={text}
+          />
+        )}
       </div>
     </section>
   )
 }
 
+function PhaseCard({
+  capability,
+  choice,
+  sampleLimits,
+  canRun,
+  starting,
+  activeRunId,
+  phaseLabel,
+  onChoiceChange,
+  onStart,
+  onOpenRun,
+  text,
+}: {
+  capability: AcceptancePhaseCapability
+  choice: PhaseChoice
+  sampleLimits: number[]
+  canRun: boolean
+  starting: boolean
+  activeRunId: string | null
+  phaseLabel: string
+  onChoiceChange: (next: PhaseChoice) => void
+  onStart: () => void
+  onOpenRun: (runId: string | null) => void
+  text: TextFn
+}) {
+  const titleId = useId()
+  const sampleId = useId()
+  const modelId = useId()
+  const limits = sampleLimits.filter((value) => value > 0 && value < capability.total_cases)
+  const busy = activeRunId !== null
+  const noModels = capability.available_models.length === 0
+
+  return (
+    <article className="evaluation-phase-card" aria-labelledby={titleId} data-phase={capability.phase}>
+      <header className="evaluation-phase-card__head">
+        <h3 id={titleId}>{phaseLabel}</h3>
+        <span className="evaluation-phase-card__count">{text(`${capability.total_cases} 条冻结样本`, `${capability.total_cases} frozen cases`)}</span>
+      </header>
+      <p className="evaluation-phase-card__desc">{capability.description}</p>
+      <dl className="evaluation-phase-card__facts">
+        <div>
+          <dt>{text('门槛', 'Gate')}</dt>
+          <dd><code>{capability.metric_name}</code> ≥ {formatRate(capability.threshold)}</dd>
+        </div>
+        <div>
+          <dt>{text('LLM 场景', 'LLM scenario')}</dt>
+          <dd><code>{capability.profile_scenario}</code></dd>
+        </div>
+      </dl>
+      <div className="evaluation-phase-card__controls">
+        <label htmlFor={sampleId}>
+          <span>{text('样本数', 'Sample size')}</span>
+          <ThemedSelect
+            id={sampleId}
+            value={choice.sampleLimit}
+            onValueChange={(value) => onChoiceChange({ ...choice, sampleLimit: value })}
+            disabled={!canRun || busy}
+          >
+            {limits.map((limit) => (
+              <option key={limit} value={String(limit)}>{text(`前 ${limit} 条（抽样）`, `First ${limit} (sample)`)}</option>
+            ))}
+            <option value="">{text(`全量 ${capability.total_cases} 条`, `All ${capability.total_cases} cases`)}</option>
+          </ThemedSelect>
+        </label>
+        <label htmlFor={modelId}>
+          <span>{text('评测模型', 'Evaluation model')}</span>
+          <ThemedSelect
+            id={modelId}
+            value={choice.model}
+            onValueChange={(value) => onChoiceChange({ ...choice, model: value })}
+            disabled={!canRun || busy || noModels}
+          >
+            {noModels && <option value="">{text('没有可用模型', 'No model available')}</option>}
+            {capability.available_models.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.id === capability.default_model ? text(`${option.label}（默认）`, `${option.label} (default)`) : option.label}
+              </option>
+            ))}
+          </ThemedSelect>
+        </label>
+      </div>
+      <div className="evaluation-phase-card__actions">
+        {canRun && (
+          <button
+            className="rw-button rw-button--primary"
+            type="button"
+            disabled={starting || busy || noModels}
+            onClick={onStart}
+          >
+            {starting ? text('正在发起…', 'Starting…') : busy ? text('运行中…', 'Running…') : text('开始评测', 'Start evaluation')}
+          </button>
+        )}
+        {busy && (
+          <button className="rw-button rw-button--quiet" type="button" onClick={() => onOpenRun(activeRunId)}>
+            {text('查看进行中的运行', 'Open the active run')}
+          </button>
+        )}
+      </div>
+      {choice.sampleLimit === '' && canRun && (
+        <p className="evaluation-phase-card__warning">
+          {text('全量运行是上百次真实模型调用，分钟级耗时并产生费用。', 'A full run makes hundreds of real model calls, takes minutes and costs tokens.')}
+        </p>
+      )}
+    </article>
+  )
+}
+
+function ProgressCell({ run, text }: { run: AcceptanceRun; text: TextFn }) {
+  const total = Math.max(run.total_cases, 0)
+  const completed = Math.min(run.completed_cases, total)
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0
+  return (
+    <div className="evaluation-progress">
+      <div
+        className="evaluation-progress__bar"
+        role="progressbar"
+        aria-label={text('评测进度', 'Evaluation progress')}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={completed}
+        data-status={run.status}
+      >
+        <span style={{ width: `${percent}%` }} />
+      </div>
+      <span className="evaluation-progress__text">
+        {completed}/{total}
+        {run.failed_cases > 0 && <em>{text(`${run.failed_cases} 失败`, `${run.failed_cases} failed`)}</em>}
+      </span>
+    </div>
+  )
+}
+
+function SampleBadge({ run, text }: { run: AcceptanceRun; text: TextFn }) {
+  if (run.is_sampled) {
+    return <span className="evaluation-badge evaluation-badge--sample">{text(`抽样 · 前 ${run.sample_limit ?? 0} 条`, `Sample · first ${run.sample_limit ?? 0}`)}</span>
+  }
+  return <span className="evaluation-badge">{text('全量', 'Full set')}</span>
+}
+
+function Verdict({ passed, text }: { passed: boolean | null; text: TextFn }) {
+  if (passed === null) return <span className="evaluation-run__na">{text('未判定', 'Pending')}</span>
+  return <span data-pass={passed}>{passed ? text('达标', 'Passed') : text('未达标', 'Failed')}</span>
+}
+
 function RunResult({
   runId,
-  run,
+  detail,
   error,
-  failures,
-  failuresStatus,
-  failuresError,
+  failuresPage,
   onFailuresPrevious,
   onFailuresNext,
   onClose,
+  phaseLabels,
+  statusLabels,
   english,
+  text,
 }: {
   runId: string
-  run: EvaluationRun | null
+  detail: AcceptanceRunDetail | null
   error: string | null
-  failures: import('./api.ts').EvaluationFailurePage | null
-  failuresStatus: 'loading' | 'ready' | 'error'
-  failuresError: string | null
+  failuresPage: number
   onFailuresPrevious: () => void
   onFailuresNext: () => void
   onClose: () => void
+  phaseLabels: Record<AcceptancePhase, string>
+  statusLabels: Record<AcceptanceRun['status'], string>
   english: boolean
+  text: TextFn
 }) {
-  const text = (chinese: string, englishText: string) => english ? englishText : chinese
-  const visibleTypeLabels: Record<EvaluationType, string> = english ? {
-    jd_parsing: 'Job description parsing',
-    resume_extraction: 'Resume extraction',
-    matching: 'Job matching',
-    graph_schema: 'Graph schema',
-    evolution: 'Evolution',
-  } : evaluationTypeLabels
-  const visibleRunStatusLabels = english ? {
-    pending: 'Pending',
-    running: 'Running',
-    succeeded: 'Succeeded',
-    failed: 'Failed',
-    cancelled: 'Cancelled',
-  } : evaluationRunStatusLabels
   if (error !== null) {
     return <ResourceFeedback tone="error" title={text('评测结果不可用', 'Evaluation result unavailable')}>{error}</ResourceFeedback>
   }
-  if (run === null) {
+  if (detail === null) {
     return <ResourceFeedback tone="loading" title={text(`正在读取评测 ${runId}`, `Loading evaluation ${runId}`)}>{text('请稍候', 'Please wait')}</ResourceFeedback>
   }
 
-  const metricNames = [...new Set([
-    run.primary_metric,
-    ...Object.keys(run.metrics),
-    ...Object.keys(run.thresholds),
-  ])]
+  const primaryValue = detail.metrics[detail.primary_metric]
+  const primaryThreshold = detail.thresholds[detail.primary_metric]
+  const secondaryMetrics = Object.entries(detail.metrics).filter(([name]) => name !== detail.primary_metric)
+  const componentScores = extractComponentScores(detail.report)
+  const failuresTotal = detail.failures.length
+  const failuresStart = (failuresPage - 1) * failuresPageSize
+  const visibleFailures = detail.failures.slice(failuresStart, failuresStart + failuresPageSize)
+  const active = isAcceptanceRunActive(detail.status)
 
   return (
-    <article className="evaluation-run">
+    <article className="evaluation-run" aria-label={text('评测结果', 'Evaluation result')}>
       <header>
         <div>
           <span className="evaluation-run__kicker">{text('评测结果', 'Evaluation result')}</span>
-          <h2>{visibleTypeLabels[run.evaluation_type]}</h2>
+          <h2>{phaseLabels[detail.phase]} <code>{detail.run_id}</code></h2>
         </div>
         <div className="evaluation-run__head-side">
-          <span className="evaluation-run__status" data-status={run.status}>
-            {visibleRunStatusLabels[run.status]}
-          </span>
-          <button className="rw-button rw-button--quiet" type="button" onClick={onClose}>
-            {text('关闭', 'Close')}
-          </button>
+          <span className="evaluation-run__status" data-status={detail.status}>{statusLabels[detail.status]}</span>
+          <button className="rw-button rw-button--quiet" type="button" onClick={onClose}>{text('关闭', 'Close')}</button>
         </div>
       </header>
 
-      {run.passed !== null && (
-        <p className={`evaluation-run__verdict${run.passed ? '' : ' is-failed'}`} role="status">
-          {run.passed
-            ? <><CircleCheck size={16} aria-hidden="true" />{text('全部指标达到阈值', 'All metrics meet their thresholds')}</>
-            : <><CircleX size={16} aria-hidden="true" />{text('有指标未达到阈值', 'Some metrics missed their thresholds')}</>}
+      {detail.is_sampled && (
+        <p className="evaluation-run__sample-note" role="note">
+          {text(`这是抽样运行（前 ${detail.sample_limit ?? 0} 条），成绩只代表这份样本，不能当正式成绩引用。`, `This is a sampled run (first ${detail.sample_limit ?? 0} cases). The score only describes this sample and must not be cited as an official result.`)}
         </p>
       )}
 
-      {run.error_message && (
-        <ResourceFeedback tone="error" title={text('评测执行失败', 'Evaluation failed')}>{run.error_message}</ResourceFeedback>
+      {detail.passed !== null && (
+        <p className={`evaluation-run__verdict${detail.passed ? '' : ' is-failed'}`} role="status">
+          {detail.passed
+            ? <><CircleCheck size={16} aria-hidden="true" />{text('主指标达到阈值', 'The primary metric meets its threshold')}</>
+            : <><CircleX size={16} aria-hidden="true" />{text('主指标未达到阈值', 'The primary metric misses its threshold')}</>}
+        </p>
+      )}
+
+      {detail.error_message && (
+        <ResourceFeedback tone="error" title={text('评测执行失败', 'Evaluation failed')}>{detail.error_message}</ResourceFeedback>
+      )}
+
+      {active && (
+        <section>
+          <h3>{text('进度', 'Progress')}</h3>
+          <ProgressCell run={detail} text={text} />
+          <ul className="evaluation-run__phases">
+            {detail.progress.map((item) => (
+              <li key={item.phase}>
+                <span>{phaseLabels[item.phase]}</span>
+                <span>{item.finished}/{item.total}</span>
+                {item.failed > 0 && <em>{text(`${item.failed} 失败`, `${item.failed} failed`)}</em>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <dl className="rw-detail__facts">
-        <div><dt>{text('样本数', 'Samples')}</dt><dd>{run.sample_count}</dd></div>
-        <div><dt>{text('模型版本', 'Model version')}</dt><dd>{run.model_version}</dd></div>
-        <div><dt>{text('指标口径', 'Metric policy')}</dt><dd>{run.metric_policy_version}</dd></div>
-        <div><dt>{text('主指标', 'Primary metric')}</dt><dd>{run.primary_metric}</dd></div>
+        <div><dt>{text('数据集', 'Dataset')}</dt><dd><code>{detail.dataset_id}</code> {detail.dataset_version}</dd></div>
+        <div><dt>{text('评分策略', 'Scoring policy')}</dt><dd><code>{detail.metric_policy_version}</code></dd></div>
+        <div><dt>{text('样本', 'Sample')}</dt><dd><SampleBadge run={detail} text={text} /></dd></div>
+        <div><dt>{text('LLM 场景', 'LLM scenario')}</dt><dd><code>{detail.profile_scenario}</code></dd></div>
+        <div><dt>{text('请求模型', 'Requested model')}</dt><dd><code>{detail.requested_model ?? text('场景默认', 'Scenario default')}</code></dd></div>
+        <div><dt>{text('实际模型', 'Effective model')}</dt><dd><code>{detail.effective_model ?? '—'}</code></dd></div>
+        <div><dt>{text('完成 / 总数', 'Completed / total')}</dt><dd>{detail.completed_cases} / {detail.total_cases}{detail.failed_cases > 0 && <em className="evaluation-run__failed-count">{text(`${detail.failed_cases} 条推理失败`, `${detail.failed_cases} inference failures`)}</em>}</dd></div>
+        <div><dt>{text('开始 / 结束', 'Started / finished')}</dt><dd>{formatTime(detail.started_at, english)} → {formatTime(detail.finished_at, english)}</dd></div>
       </dl>
 
       <section>
         <h3>{text('指标', 'Metrics')}</h3>
-        {metricNames.length === 0 ? (
-          <p>{text('这次运行没有返回任何指标。', 'This run returned no metrics.')}</p>
+        {primaryValue === undefined && secondaryMetrics.length === 0 ? (
+          <p>{active ? text('运行结束后才有指标。', 'Metrics appear once the run finishes.') : text('这次运行没有返回任何指标。', 'This run returned no metrics.')}</p>
         ) : (
           <div className="evaluation-run__table-wrap">
             <table aria-label={text('评测指标', 'Evaluation metrics')}>
@@ -447,26 +657,33 @@ function RunResult({
                 <tr><th>{text('指标', 'Metric')}</th><th>{text('实测', 'Actual')}</th><th>{text('阈值', 'Threshold')}</th><th>{text('判定', 'Verdict')}</th></tr>
               </thead>
               <tbody>
-                {metricNames.map((name) => {
-                  const actual = run.metrics[name]
-                  const threshold = run.thresholds[name]
-                  // 没有阈值的指标只报告，不判定——把「没有标准」显示成「通过」是撒谎。
-                  const verdict = actual === undefined || threshold === undefined
-                    ? null
-                    : actual >= threshold
-                  return (
-                    <tr key={name} className={name === run.primary_metric ? 'is-primary' : undefined}>
-                      <td>{name}{name === run.primary_metric && <em>{text('主指标', 'Primary')}</em>}</td>
-                      <td>{actual === undefined ? '—' : formatMetric(actual)}</td>
-                      <td>{threshold === undefined ? text('未设阈值', 'Not set') : formatMetric(threshold)}</td>
-                      <td>
-                        {verdict === null
-                          ? <span className="evaluation-run__na">{text('不判定', 'Not evaluated')}</span>
-                          : <span data-pass={verdict}>{verdict ? text('达标', 'Passed') : text('未达标', 'Failed')}</span>}
-                      </td>
-                    </tr>
-                  )
-                })}
+                <tr className="is-primary">
+                  <td>{detail.primary_metric}<em>{text('主指标', 'Primary')}</em></td>
+                  <td>{primaryValue === undefined ? '—' : formatRate(primaryValue)}</td>
+                  <td>{primaryThreshold === undefined ? text('未设阈值', 'Not set') : formatRate(primaryThreshold)}</td>
+                  <td><Verdict passed={detail.passed} text={text} /></td>
+                </tr>
+                {secondaryMetrics.map(([name, value]) => (
+                  <tr key={name}>
+                    <td>{name}</td>
+                    <td>{formatRate(value)}</td>
+                    <td>{text('未设阈值', 'Not set')}</td>
+                    {/* 没有阈值的指标只报告，不判定——把「没有标准」显示成「通过」是撒谎。 */}
+                    <td><span className="evaluation-run__na">{text('不判定', 'Not evaluated')}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {componentScores.length > 0 && (
+          <div className="evaluation-run__table-wrap evaluation-run__components">
+            <table aria-label={text('分项均分', 'Component averages')}>
+              <thead><tr><th>{text('分项', 'Component')}</th><th>{text('均分', 'Average')}</th></tr></thead>
+              <tbody>
+                {componentScores.map(([name, value]) => (
+                  <tr key={name}><td>{name}</td><td>{formatRate(value)}</td></tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -475,43 +692,34 @@ function RunResult({
 
       <section>
         <h3>{text('失败样例', 'Failure cases')}</h3>
-        {failuresStatus === 'loading' && (
-          <ResourceFeedback tone="loading" title={text('正在读取失败样例', 'Loading failure cases')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
-        )}
-        {failuresStatus === 'error' && (
-          <ResourceFeedback tone="error" title={text('失败样例不可用', 'Failure cases unavailable')}>{failuresError}</ResourceFeedback>
-        )}
-        {failuresStatus === 'ready' && (failures?.items.length ?? 0) === 0 && (
-          <p>{text('这次运行没有失败样例。', 'This run has no failure cases.')}</p>
-        )}
-        {failuresStatus === 'ready' && failures && failures.items.length > 0 && (
+        {failuresTotal === 0 ? (
+          <p>{active ? text('运行结束后才有失败样例。', 'Failure cases appear once the run finishes.') : text('这次运行没有失败样例。', 'This run has no failure cases.')}</p>
+        ) : (
           <>
             <ul className="evaluation-failures">
-              {failures.items.map((failure) => (
-                <li key={failure.failure_id}>
+              {visibleFailures.map((failure) => (
+                <li key={failure.case_id}>
                   <div className="evaluation-failures__head">
                     <strong>{failure.case_id}</strong>
-                    <em>{failure.error_type}</em>
+                    {failure.score !== null && <span>{text('得分', 'Score')} {formatRate(failure.score)}</span>}
+                    {failure.missing_prediction && <em>{text('没有预测结果', 'Missing prediction')}</em>}
+                    {failure.error_type && <em>{failure.error_type}</em>}
                   </div>
-                  <p>{failure.input_summary}</p>
-                  <div className="evaluation-failures__compare">
-                    <div>
-                      <span>{text('期望', 'Expected')}</span>
-                      <pre>{JSON.stringify(failure.expected, null, 2)}</pre>
-                    </div>
-                    <div>
-                      <span>{text('实际', 'Actual')}</span>
-                      <pre>{JSON.stringify(failure.actual, null, 2)}</pre>
-                    </div>
-                  </div>
-                  {failure.note && <small>{failure.note}</small>}
+                  {failure.error && <p className="evaluation-failures__error">{failure.error}</p>}
+                  {Object.keys(failure.components).length > 0 && (
+                    <dl className="evaluation-failures__components">
+                      {Object.entries(failure.components).map(([name, value]) => (
+                        <div key={name}><dt>{name}</dt><dd>{formatRate(value)}</dd></div>
+                      ))}
+                    </dl>
+                  )}
                 </li>
               ))}
             </ul>
             <ResourcePagination
-              page={failures.page}
-              total={failures.total}
-              hasNext={failures.has_next}
+              page={failuresPage}
+              total={failuresTotal}
+              hasNext={failuresStart + failuresPageSize < failuresTotal}
               onPrevious={onFailuresPrevious}
               onNext={onFailuresNext}
               label={text('失败样例分页', 'Failure case pagination')}
@@ -519,6 +727,48 @@ function RunResult({
           </>
         )}
       </section>
+
+      {detail.unmapped_diagnostics.length > 0 && (
+        <section>
+          <h3>{text('未映射表述', 'Unmapped surface forms')}</h3>
+          <p className="evaluation-run__note">
+            {text('这些表述不在冻结同义词表里，评分器按错误计；下面最多列出 50 条。', 'These surface forms are outside the frozen alias table and were scored as misses; at most 50 are listed.')}
+          </p>
+          <div className="evaluation-run__table-wrap">
+            <table aria-label={text('未映射表述', 'Unmapped surface forms')}>
+              <thead>
+                <tr><th>{text('样本', 'Case')}</th><th>{text('字段', 'Field')}</th><th>{text('类型', 'Kind')}</th><th>{text('表述', 'Surface form')}</th></tr>
+              </thead>
+              <tbody>
+                {detail.unmapped_diagnostics.slice(0, diagnosticsPreviewCount).map((item, index) => (
+                  <tr key={`${item.case_id ?? index}-${item.field ?? ''}-${item.surface_form ?? index}`}>
+                    <td>{item.case_id ?? '—'}</td>
+                    <td>{item.field ?? '—'}</td>
+                    <td>{item.kind ?? '—'}</td>
+                    <td>{item.surface_form ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {detail.limitations.length > 0 && (
+        <section className="evaluation-run__limitations">
+          <h3>{text('数据集声明的局限', 'Limitations declared by the dataset')}</h3>
+          <ul>
+            {detail.limitations.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </section>
+      )}
     </article>
   )
+}
+
+function extractComponentScores(report: Record<string, unknown> | null): [string, number][] {
+  const raw = report?.component_scores
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  return Object.entries(raw as Record<string, unknown>)
+    .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]))
 }

@@ -118,7 +118,7 @@ export type WorkspaceRoute = {
   discoverySourceId?: string | undefined
   discoveryStatus?: DiscoveryRunStatusFilter | undefined
   discoveryWindowDays?: InsightWindowDays | undefined
-  /** 评测运行 id。契约没有运行列表接口，不进 URL 就刷新即丢。 */
+  /** 评测运行 id。结果页深链：刷新或分享后还能直接落到同一次运行。 */
   evaluationRunId?: string | undefined
   isNotFound?: boolean | undefined
 }
@@ -445,8 +445,8 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[1] === 'governance' && segments[2] === 'evaluation') {
     if (segments.length === 3) return { section: 'evaluation' }
     /*
-     * 评测没有 `GET /evaluation/runs` 列表，只能按 run_id 单查。
-     * run id 不进路径的话，刷新一次就再也找不回刚跑的那次评测。
+     * 评测结果页按 run_id 深链：运行是分钟级的后台任务，发起后跳到结果页轮询，
+     * run id 不进路径的话，刷新一次就得回列表里再找。
      */
     if (segments.length === 5 && segments[3] === 'runs') {
       const evaluationRunId = decodePathSegment(segments[4])

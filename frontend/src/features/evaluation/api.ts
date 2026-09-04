@@ -206,3 +206,210 @@ export const evaluationRunStatusLabels: Record<EvaluationRunStatus, string> = {
 export function isEvaluationRunActive(status: EvaluationRunStatus): boolean {
   return status === 'pending' || status === 'running'
 }
+
+/*
+ * ---------------------------------------------------------------------------
+ * 真实验收管线（XH-202621）。评测页现在接的是这一组：三个按钮（JD 解析 / 简历解析 /
+ * 人岗匹配）各派一次 worker 运行，真调生产抽取器跑冻结金标，再用冻结语义评分器判分。
+ * 上面「对已登记数据集重算分」的旧契约仍然有效，只是页面不再以它为主。
+ * ---------------------------------------------------------------------------
+ */
+const acceptancePath = '/evaluation/acceptance'
+
+export type AcceptancePhase = 'jd' | 'resume' | 'matching'
+
+export type AcceptanceRunStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+
+export type AcceptanceModelOption = {
+  id: string
+  label: string
+}
+
+export type AcceptancePhaseCapability = {
+  phase: AcceptancePhase
+  label: string
+  description: string
+  total_cases: number
+  metric_name: string
+  threshold: number
+  profile_scenario: string
+  default_model: string | null
+  /** 只包含该场景同一 provider 下已启用的模型；换不了凭据和端点。 */
+  available_models: AcceptanceModelOption[]
+  active_run_id: string | null
+}
+
+export type AcceptanceCapabilities = {
+  dataset_available: boolean
+  dataset_id: string | null
+  dataset_version: string | null
+  data_nature: string | null
+  policy_version: string
+  sample_limits: number[]
+  /** 照抄数据集清单的 limitations，结果页必须原样展示，不能把合成数据说成真实业务成绩。 */
+  limitations: string[]
+  unavailable_reason: string | null
+  phases: AcceptancePhaseCapability[]
+}
+
+export type AcceptancePhaseProgress = {
+  phase: AcceptancePhase
+  finished: number
+  total: number
+  succeeded: number
+  failed: number
+}
+
+export type AcceptanceRun = {
+  run_id: string
+  phase: AcceptancePhase
+  status: AcceptanceRunStatus
+  sample_limit: number | null
+  /** 抽样运行的成绩只覆盖前 N 条样本，界面必须明确标注，不能当正式成绩引用。 */
+  is_sampled: boolean
+  total_cases: number
+  completed_cases: number
+  failed_cases: number
+  progress: AcceptancePhaseProgress[]
+  profile_scenario: string
+  requested_model: string | null
+  effective_model: string | null
+  dataset_id: string
+  dataset_version: string
+  taxonomy_sha256: string
+  primary_metric: string
+  metric_policy_version: string
+  /** 全是 0–1 的比率；计数类字段（sample_count 等）后端不会放进来。 */
+  metrics: Record<string, number>
+  thresholds: Record<string, number>
+  passed: boolean | null
+  error_message: string | null
+  attempt_count: number
+  requested_by: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AcceptanceFailureCase = {
+  case_id: string
+  score: number | null
+  components: Record<string, number>
+  missing_prediction: boolean
+  error_type: string | null
+  error: string | null
+}
+
+export type AcceptanceRunDetail = AcceptanceRun & {
+  report: Record<string, unknown> | null
+  failures: AcceptanceFailureCase[]
+  unmapped_diagnostics: Record<string, string>[]
+  prediction_sha256: Record<string, string>
+  llm_profile: Record<string, unknown>
+  limitations: string[]
+}
+
+export type AcceptanceRunPage = {
+  items: AcceptanceRun[]
+  page: number
+  page_size: number
+  total: number
+  has_next: boolean
+}
+
+export type ListAcceptanceRunsOptions = {
+  page?: number | undefined
+  pageSize?: number | undefined
+  phase?: AcceptancePhase | undefined
+  signal?: AbortSignal | undefined
+}
+
+export type CreateAcceptanceRunInput = {
+  phase: AcceptancePhase
+  /** 留空为全量；填了就只取前 N 条并标注为抽样。 */
+  sampleLimit?: number | null | undefined
+  /** 留空沿用该阶段场景的默认模型；填了必须在 available_models 里。 */
+  model?: string | null | undefined
+}
+
+export function buildAcceptanceRunsPath(
+  options: ListAcceptanceRunsOptions = {},
+): string {
+  const query = new URLSearchParams({
+    page: String(options.page ?? 1),
+    page_size: String(options.pageSize ?? 20),
+  })
+  if (options.phase) query.set('phase', options.phase)
+  return `${acceptancePath}/runs?${query.toString()}`
+}
+
+export function buildAcceptanceRunPath(runId: string): string {
+  return `${acceptancePath}/runs/${encodeURIComponent(runId)}`
+}
+
+export function getAcceptanceCapabilities(
+  signal?: AbortSignal,
+): Promise<AcceptanceCapabilities> {
+  return apiRequest<AcceptanceCapabilities>(`${acceptancePath}/capabilities`, { signal })
+}
+
+export function createAcceptanceRun(
+  input: CreateAcceptanceRunInput,
+  signal?: AbortSignal,
+): Promise<AcceptanceRun> {
+  const body: Record<string, unknown> = { phase: input.phase }
+  if (input.sampleLimit != null) body.sample_limit = input.sampleLimit
+  if (input.model) body.model = input.model
+  return apiRequest<AcceptanceRun>(`${acceptancePath}/runs`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    signal,
+  })
+}
+
+export function listAcceptanceRuns(
+  options: ListAcceptanceRunsOptions = {},
+): Promise<AcceptanceRunPage> {
+  return apiRequest<AcceptanceRunPage>(buildAcceptanceRunsPath(options), {
+    signal: options.signal,
+  })
+}
+
+export function getAcceptanceRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<AcceptanceRunDetail> {
+  return apiRequest<AcceptanceRunDetail>(buildAcceptanceRunPath(runId), { signal })
+}
+
+export const acceptancePhaseLabels: Record<AcceptancePhase, string> = {
+  jd: 'JD 解析',
+  resume: '简历解析',
+  matching: '人岗匹配',
+}
+
+export const acceptancePhaseLabelsEn: Record<AcceptancePhase, string> = {
+  jd: 'JD parsing',
+  resume: 'Resume parsing',
+  matching: 'Job matching',
+}
+
+export const acceptanceRunStatusLabels: Record<AcceptanceRunStatus, string> = {
+  pending: '排队中',
+  running: '运行中',
+  succeeded: '已完成',
+  failed: '失败',
+}
+
+export const acceptanceRunStatusLabelsEn: Record<AcceptanceRunStatus, string> = {
+  pending: 'Queued',
+  running: 'Running',
+  succeeded: 'Completed',
+  failed: 'Failed',
+}
+
+/** 排队中和运行中都要继续轮询进度。 */
+export function isAcceptanceRunActive(status: AcceptanceRunStatus): boolean {
+  return status === 'pending' || status === 'running'
+}

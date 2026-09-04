@@ -4,9 +4,16 @@ import { afterEach, describe, it } from 'vitest'
 import {
   buildRunFailuresPath,
   buildRunPath,
+  buildAcceptanceRunPath,
+  buildAcceptanceRunsPath,
+  createAcceptanceRun,
   createEvaluationRun,
+  getAcceptanceCapabilities,
+  getAcceptanceRun,
   getEvaluationRun,
+  isAcceptanceRunActive,
   isEvaluationRunActive,
+  listAcceptanceRuns,
   listEvaluationDatasets,
   listEvaluationFailures,
 } from '../features/evaluation/api.ts'
@@ -141,6 +148,68 @@ describe('evaluation API request contract', () => {
     assert.equal(isEvaluationRunActive('running'), true)
     assert.equal(isEvaluationRunActive('succeeded'), false)
     assert.equal(isEvaluationRunActive('failed'), false)
+  })
+})
+
+describe('evaluation acceptance API request contract', () => {
+  it('builds encoded run paths with pagination and phase filters', () => {
+    assert.equal(
+      buildAcceptanceRunPath('run / 1'),
+      '/evaluation/acceptance/runs/run%20%2F%201',
+    )
+    assert.equal(
+      buildAcceptanceRunsPath(),
+      '/evaluation/acceptance/runs?page=1&page_size=20',
+    )
+    assert.equal(
+      buildAcceptanceRunsPath({ page: 2, pageSize: 5, phase: 'matching' }),
+      '/evaluation/acceptance/runs?page=2&page_size=5&phase=matching',
+    )
+  })
+
+  it('sends only the chosen sample and model and forwards signals', async () => {
+    const requests = captureRequests({ run_id: 'eval_acc_1', status: 'pending' })
+    const controller = new AbortController()
+
+    await getAcceptanceCapabilities(controller.signal)
+    const created = await createAcceptanceRun({
+      phase: 'jd',
+      sampleLimit: 10,
+      model: 'kimi/kimi-k3',
+    }, controller.signal)
+    await createAcceptanceRun({ phase: 'matching', sampleLimit: null, model: null })
+    await listAcceptanceRuns({
+      page: 3,
+      pageSize: 10,
+      phase: 'jd',
+      signal: controller.signal,
+    })
+    await getAcceptanceRun('run / 1', controller.signal)
+
+    assert.equal(created.run_id, 'eval_acc_1')
+    assert.equal(requests[0]?.url, '/api/v1/evaluation/acceptance/capabilities')
+    assert.equal(requests[0]?.init?.signal, controller.signal)
+    assert.equal(requests[1]?.init?.method, 'POST')
+    assert.deepEqual(JSON.parse(String(requests[1]?.init?.body)), {
+      phase: 'jd',
+      sample_limit: 10,
+      model: 'kimi/kimi-k3',
+    })
+    // 全量 + 场景默认模型：两个字段都不发，由后端按场景默认处理并记录 effective_model。
+    assert.deepEqual(JSON.parse(String(requests[2]?.init?.body)), { phase: 'matching' })
+    assert.equal(
+      requests[3]?.url,
+      '/api/v1/evaluation/acceptance/runs?page=3&page_size=10&phase=jd',
+    )
+    assert.equal(requests[4]?.url, '/api/v1/evaluation/acceptance/runs/run%20%2F%201')
+    assert.equal(requests[4]?.init?.signal, controller.signal)
+  })
+
+  it('polls queued and running acceptance runs only', () => {
+    assert.equal(isAcceptanceRunActive('pending'), true)
+    assert.equal(isAcceptanceRunActive('running'), true)
+    assert.equal(isAcceptanceRunActive('succeeded'), false)
+    assert.equal(isAcceptanceRunActive('failed'), false)
   })
 })
 
