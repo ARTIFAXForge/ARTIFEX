@@ -2230,13 +2230,13 @@ function settlePreviewEvaluationRun(run) {
 }
 
 /*
- * 真实验收评测（XH-202621）。评测页三个按钮各派一次运行：真调生产抽取器跑冻结金标，
+ * 验收回归评测（XH-202621）。评测页三个按钮各派一次运行：真调生产抽取器跑冻结金标，
  * 再用冻结语义评分器判分。mock 里按时间推进「排队 → 逐条进度 → 终态」，样本数与
  * 模型都照请求记录；其中「人岗匹配」的成绩刻意低于阈值，好让未达标分支在预览里也能验到。
  */
 const acceptanceDataset = {
   dataset_id: 'xh-202621-acceptance-v1',
-  dataset_version: '1.0.2',
+  dataset_version: '1.0.3',
   data_nature: 'deterministic_synthetic_anonymized',
   policy_version: 'xh-202621-semantic-acceptance/1.3.0',
   sample_limits: [10, 20, 50],
@@ -2244,8 +2244,11 @@ const acceptanceDataset = {
     '合成数据不能单独证明真实市场业务准确率达到90%',
     '正式自动成绩必须在预测锁定后使用冻结机器oracle复算并声明其代理边界',
     'semantic_equivalent_predictions 仅验证评分器容忍同义表述，不是模型成绩',
-    'role_graph_existing_001 的图边尚无 evidence_source_ids，图谱门禁在本包只报告不阻断（待重标注）',
   ],
+  role_graph_gate: 'required',
+  role_graph_passed: true,
+  role_graph_case_count: 2,
+  role_graph_failures: [],
 }
 // 与后端一致：JD 解析走 acceptance_jd 场景，简历解析 / 人岗匹配共用 acceptance_resume；
 // 可选模型限该场景 profile 同一 provider 的已启用模型，id 是上游 modelID。
@@ -2486,6 +2489,10 @@ function previewAcceptanceCapabilities() {
     policy_version: acceptanceDataset.policy_version,
     sample_limits: [...acceptanceDataset.sample_limits],
     limitations: [...acceptanceDataset.limitations],
+    role_graph_gate: acceptanceDataset.role_graph_gate,
+    role_graph_passed: acceptanceDataset.role_graph_passed,
+    role_graph_case_count: acceptanceDataset.role_graph_case_count,
+    role_graph_failures: [...acceptanceDataset.role_graph_failures],
     unavailable_reason: null,
     phases: acceptancePhaseSeeds.map((seed) => ({
       phase: seed.phase,
@@ -6343,6 +6350,227 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         description: Object.hasOwn(body, 'description') ? body.description : field.description,
       })
       return { status: 200, body: ok(field, 'req_preview_field_updated') }
+    }
+  }
+
+  /*
+   * 定向生成并发布新岗位。
+   *
+   * mock 一直没有这条路由，本地预览与 e2e 因此都走不到「AI 生成岗位」主流程，
+   * 生成证据面板也就无从验证。这里按 EmergingRoleGenerateData 的形状造一份：参考
+   * 岗位取岗位库里同领域的已发布岗位，技能沿用它们自己的 evidence_id，热点与生态
+   * 证据复用上面的预览快照（证据 ID 可点开原文），生成结果真的写进 jobs /
+   * jobDetails，详情抽屉能立刻打开核对来源。
+   */
+  if (parts[0] === 'emerging-jobs' && parts[1] === 'generate' && method === 'POST' && parts.length === 2) {
+    const direction = String(body?.direction ?? '').split(/\s+/u).filter(Boolean).join(' ')
+    if (direction.length < 8) {
+      return fail(400, 'JOB_GENERATION_INVALID_EVIDENCE', '岗位方向至少需要 8 个有效字符')
+    }
+    const targetField = body?.field
+      ?? jobs.find((item) => item.status === 'published')?.field
+      ?? fields[0].code
+    const references = jobs
+      .filter((item) => item.field === targetField && item.status === 'published')
+      .slice(0, 3)
+      .map((item) => jobDetails.get(item.job_id))
+      .filter(Boolean)
+    if (references.length === 0) {
+      return fail(409, 'JOB_GENERATION_EVIDENCE_INSUFFICIENT', '岗位库中没有与目标方向匹配的已发布岗位；禁止无证据生成')
+    }
+    const topics = previewEcosystemSnapshot().topics.slice(0, 2)
+    const referenceSkills = [...new Map(
+      references
+        .flatMap((item) => [...item.required_skills, ...item.preferred_skills])
+        .map((skill) => [skill.skill_id, skill]),
+    ).values()]
+    const generatedSkills = referenceSkills.map((skill, index) => ({
+      skill_id: skill.skill_id,
+      name: skill.skill_name,
+      category: skill.category,
+      category_name: skill.category_name,
+      requirement_type: index < Math.max(1, referenceSkills.length - 1) ? 'required' : 'preferred',
+      weight: skill.weight,
+      confidence: skill.confidence,
+      evidence_ids: [...(skill.evidence_ids ?? [])],
+      ecosystem_evidence_ids: index === 0 ? [...(topics[0]?.evidence_ids ?? [])] : [],
+      source_job_version_ids: references
+        .filter((item) => [...item.required_skills, ...item.preferred_skills]
+          .some((each) => each.skill_id === skill.skill_id))
+        .map((item) => item.job_version_id),
+      source_skill_candidate_ids: [],
+      source_topic_ids: index === 0 && topics[0] ? [topics[0].topic_id] : [],
+      reason: index === 0
+        ? '参考岗位的技能证据与跨源验证过的技术热点同时支持该项要求。'
+        : '来自参考岗位已核验的技能证据。',
+    }))
+    const timestamp = now()
+    const generatedJobId = nextId('job')
+    const generatedVersionId = nextId('jv')
+    const jobNumber = `JOB-PREVIEW-${String(sequence).padStart(4, '0')}`
+    const generatedName = `${direction.slice(0, 16)}（AI 生成）`
+    const generatedLevel = body?.level ?? 'senior'
+    const generatedDefinition = `面向「${direction}」的新兴岗位：能力要求由已发布岗位的技能证据与跨源验证过的技术热点共同定义。`
+    const generatedResponsibilities = [
+      `围绕${direction}设计并落地端到端方案。`,
+      '沉淀可复用的工程规范与评测口径。',
+      '跟踪技术热点变化并持续更新岗位能力要求。',
+    ]
+    const generatedScenarios = ['企业知识库问答与检索增强。', '智能体工作流编排与流程自动化。']
+    const generatedQuality = {
+      evaluation_id: nextId('gjqe'),
+      rubric_version: 'generated_role_quality_v1.0',
+      schema_version: '1.0.0',
+      evaluator_version: 'generated-role-quality/1.0.1',
+      score_scope: 'generated_role',
+      score_status: 'scored',
+      overall_score: 90.6,
+      content_detail_score: 91,
+      skill_profile_score: 89,
+      direction_alignment_score: 92,
+      scored_at: timestamp,
+      excluded_dimensions: ['temporal', 'extraction_evidence'],
+      weights: { content_detail: 0.45, skill_profile: 0.35, direction_alignment: 0.2 },
+      metrics: {
+        definition_char_count: generatedDefinition.length,
+        responsibility_count: generatedResponsibilities.length,
+        responsibility_average_char_count: 24,
+        scenario_count: generatedScenarios.length,
+        scenario_average_char_count: 18,
+        skill_count: generatedSkills.length,
+        required_skill_count: generatedSkills.filter((skill) => skill.requirement_type === 'required').length,
+        preferred_skill_count: generatedSkills.filter((skill) => skill.requirement_type === 'preferred').length,
+        skill_category_count: new Set(generatedSkills.map((skill) => skill.category)).size,
+        direction_term_count: 8,
+        covered_direction_term_count: 6,
+        direction_term_coverage: 0.75,
+        title_direction_aligned: true,
+        direction_aligned_skill_ratio: 0.5,
+      },
+      findings: [],
+      generation_basis: {
+        direction,
+        summary: '复用同领域已发布岗位的技能证据，并结合跨源验证过的技术热点生成。',
+        reference_job_names: references.map((item) => item.job_name),
+        skill_rationales: generatedSkills.map((skill) => ({
+          name: skill.name,
+          requirement_type: skill.requirement_type,
+          reason: skill.reason,
+        })),
+      },
+      limitations: ['招聘时效不适用且不参与评分。', '抽取证据分不适用且不参与评分。'],
+    }
+    const toDetailSkill = (skill) => ({
+      skill_id: skill.skill_id,
+      skill_name: skill.name,
+      category: skill.category,
+      category_name: skill.category_name,
+      weight: skill.weight,
+      confidence: skill.confidence,
+      evidence_ids: [...skill.evidence_ids],
+      ecosystem_evidence_ids: [...skill.ecosystem_evidence_ids],
+      ecosystem_skill_candidate_ids: [],
+    })
+    const generatedSummary = jobs.find((item) => item.job_id === references[0].job_id)
+    jobs.unshift({
+      job_id: generatedJobId,
+      job_number: jobNumber,
+      note: null,
+      job_name: generatedName,
+      normalized_name: `generated_role_${sequence}`,
+      field: targetField,
+      level: generatedLevel,
+      status: 'published',
+      confidence: generatedSummary?.confidence ?? 0.9,
+      published_at: timestamp,
+      updated_at: timestamp,
+    })
+    jobDetails.set(generatedJobId, {
+      job_id: generatedJobId,
+      job_number: jobNumber,
+      note: null,
+      job_name: generatedName,
+      normalized_name: `generated_role_${sequence}`,
+      job_version_id: generatedVersionId,
+      field: targetField,
+      field_name: fields.find((item) => item.code === targetField)?.display_name ?? targetField,
+      level: generatedLevel,
+      status: 'published',
+      review_status: 'published',
+      confidence: 0.9,
+      version: 1,
+      definition: generatedDefinition,
+      change_reason: `AI 定向生成：${direction}`,
+      core_responsibilities: generatedResponsibilities,
+      application_scenarios: generatedScenarios,
+      sources: [{
+        source_id: 'src_preview_ai_job_discovery',
+        source_name: 'AI 新岗位发现',
+        source_type: 'manual',
+      }],
+      required_skills: generatedSkills
+        .filter((skill) => skill.requirement_type === 'required')
+        .map(toDetailSkill),
+      preferred_skills: generatedSkills
+        .filter((skill) => skill.requirement_type === 'preferred')
+        .map(toDetailSkill),
+      quality_scores: null,
+      generated_quality: generatedQuality,
+      published_at: timestamp,
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    return {
+      status: 201,
+      body: ok({
+        job_id: generatedJobId,
+        job_number: jobNumber,
+        job_name: generatedName,
+        field: targetField,
+        level: generatedLevel,
+        status: 'published',
+        source_id: 'src_preview_ai_job_discovery',
+        source_name: 'AI 新岗位发现',
+        job_version_id: generatedVersionId,
+        version: 1,
+        extraction_revision_id: nextId('revision'),
+        extraction_revision_no: 1,
+        definition: generatedDefinition,
+        responsibilities: generatedResponsibilities,
+        application_scenarios: generatedScenarios,
+        skills: generatedSkills.map(({ category_name, ...skill }) => skill),
+        direction,
+        generation_summary: `复用 ${references.length} 个同领域已发布岗位的技能证据，并结合 ${topics.length} 个技术热点生成。`,
+        generated_quality: generatedQuality,
+        reference_jobs: references.map((item) => ({
+          job_id: item.job_id,
+          job_version_id: item.job_version_id,
+          name: item.job_name,
+          field: item.field,
+        })),
+        matched_topics: topics.map((topic) => ({
+          topic_id: topic.topic_id,
+          topic_name: topic.topic_name,
+          capability_name: topic.capability_name,
+          robust_cross_source: topic.robust_cross_source,
+          evidence_count: topic.evidence_ids.length,
+        })),
+        web_sources: body?.allow_web_search === false ? [] : [{
+          title: '检索增强与智能体编排的工程实践',
+          url: 'https://example.com/posts/10231',
+          snippet: '把召回从单路向量改成向量+BM25 混合之后，命中率上去了，但延迟也上去了。',
+          source: 'example.com',
+        }],
+        discovery_candidate_count: 2,
+        model_name: 'qwen3-32b-preview',
+        prompt_version: 'directed-job-generation/1.5.0',
+        llm_requests: 1,
+        input_tokens: 2480,
+        output_tokens: 1360,
+        latency_ms: 8420,
+        estimated_cost_cny: 0.03,
+        idempotent_replay: false,
+      }, 'req_preview_emerging_job_generated'),
     }
   }
 

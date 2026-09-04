@@ -622,6 +622,103 @@ describe('JobsPage detail actions', () => {
     expect(screen.queryByRole('dialog', { name: '生成并发布新岗位' })).toBeNull()
   })
 
+  // 生成响应里的参考岗位、匹配热点、公开摘要此前一条都不渲染，「凭什么这么定义」
+  // 因此没有出口。这里钉住它们连同多源互证标记一起出现在生成出来的岗位详情里。
+  it('shows the generation evidence and data sources on the generated job', async () => {
+    const user = userEvent.setup()
+    mockedGenerateEmergingJob.mockResolvedValue({
+      ...generationResult,
+      web_sources: [{
+        title: '企业智能体编排实践',
+        url: 'https://example.com/agent-orchestration',
+        snippet: '企业知识库检索与智能体编排的工程实践。',
+        source: 'example.com',
+      }],
+      discovery_candidate_count: 2,
+    })
+    mockedGetJob.mockResolvedValue({
+      ...jobDetail,
+      job_id: generationResult.job_id,
+      job_name: generationResult.job_name,
+    })
+    render(<JobsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'AI 生成岗位' }))
+    const dialog = await screen.findByRole('dialog', { name: '生成并发布新岗位' })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: '岗位方向' }),
+      '生成企业知识库检索与智能体编排岗位',
+    )
+    await user.click(within(dialog).getByRole('button', { name: '生成并直接发布' }))
+
+    const detailDialog = await screen.findByRole('dialog', { name: generationResult.job_name })
+    const evidencePanel = (await within(detailDialog).findByRole('heading', {
+      name: '生成证据与数据源',
+    })).closest('section') as HTMLElement
+
+    expect(within(evidencePanel).getByText('复用真实岗位、技能和热点生成。')).toBeVisible()
+    expect(within(evidencePanel).getByText('生成企业知识库检索与智能体编排岗位')).toBeVisible()
+    expect(within(evidencePanel).getByText('1 / 1 个')).toBeVisible()
+    expect(within(evidencePanel).getByText('2 个')).toBeVisible()
+
+    expect(within(evidencePanel).getByText('参考岗位（1）')).toBeVisible()
+    expect(within(evidencePanel).getByText('AI 应用工程师')).toBeVisible()
+    expect(within(evidencePanel).getByText('匹配的技术热点（1）')).toBeVisible()
+    expect(within(evidencePanel).getByText('智能体工作流编排')).toBeVisible()
+    expect(within(evidencePanel).getByText('多源互证')).toBeVisible()
+    expect(within(evidencePanel).getByText('证据 2 条')).toBeVisible()
+
+    expect(within(evidencePanel).getByText('未验证的公开网页摘要（1）')).toBeVisible()
+    expect(within(evidencePanel).getByRole('link', { name: '企业智能体编排实践' }))
+      .toHaveAttribute('href', 'https://example.com/agent-orchestration')
+  })
+
+  // 每项技能的数据源：生态证据能点回原文，岗位抽取证据只报条数（抽屉不外露内部编号）。
+  it('shows the data source of each job skill without leaking internal identifiers', async () => {
+    const user = userEvent.setup()
+    mockedGetJob.mockResolvedValue({
+      ...jobDetail,
+      required_skills: [
+        { ...jobDetail.required_skills[0]!, evidence_ids: ['ev_001', 'ev_002'] },
+        {
+          skill_id: 'skill_langgraph',
+          skill_name: 'LangGraph',
+          category: 'data_ai',
+          category_name: '数据与人工智能',
+          weight: 0.86,
+          confidence: 0.92,
+          evidence_ids: [],
+          ecosystem_evidence_ids: ['ev_juejin_agent_01'],
+        },
+      ],
+      preferred_skills: [{
+        ...jobDetail.required_skills[0]!,
+        skill_id: 'skill_docker',
+        skill_name: 'Docker',
+        evidence_ids: [],
+      }],
+    })
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(await within(detailDialog).findByText('岗位证据 2 条')).toBeVisible()
+    expect(within(detailDialog).queryByText('ev_001')).toBeNull()
+    expect(within(detailDialog).getByText('该技能暂无可核验的数据源。')).toBeVisible()
+
+    await user.click(within(detailDialog).getByRole('button', { name: 'ev_juejin_agent_01' }))
+
+    await waitFor(() => expect(mockedGetEcosystemTrendEvidence).toHaveBeenCalledWith(
+      'ev_juejin_agent_01',
+      expect.any(AbortSignal),
+    ))
+  })
+
   it('keeps the generation dialog open and preserves idempotency when the model is unavailable', async () => {
     const user = userEvent.setup()
     mockedGenerateEmergingJob.mockRejectedValue(new ApiRequestError(
