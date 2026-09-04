@@ -234,6 +234,7 @@ export type AcceptancePhaseCapability = {
   threshold: number
   profile_scenario: string
   default_model: string | null
+  default_concurrency: number
   /** 只包含该场景同一 provider 下已启用的模型；换不了凭据和端点。 */
   available_models: AcceptanceModelOption[]
   active_run_id: string | null
@@ -246,8 +247,7 @@ export type AcceptanceCapabilities = {
   data_nature: string | null
   policy_version: string
   sample_limits: number[]
-  /** 照抄数据集清单的 limitations，结果页必须原样展示，不能把合成数据说成真实业务成绩。 */
-  limitations: string[]
+  max_concurrency: number
   unavailable_reason: string | null
   phases: AcceptancePhaseCapability[]
 }
@@ -265,6 +265,7 @@ export type AcceptanceRun = {
   phase: AcceptancePhase
   status: AcceptanceRunStatus
   sample_limit: number | null
+  concurrency: number
   /** 抽样运行的成绩只覆盖前 N 条样本，界面必须明确标注，不能当正式成绩引用。 */
   is_sampled: boolean
   total_cases: number
@@ -307,7 +308,6 @@ export type AcceptanceRunDetail = AcceptanceRun & {
   unmapped_diagnostics: Record<string, string>[]
   prediction_sha256: Record<string, string>
   llm_profile: Record<string, unknown>
-  limitations: string[]
 }
 
 export type AcceptanceRunPage = {
@@ -331,6 +331,8 @@ export type CreateAcceptanceRunInput = {
   sampleLimit?: number | null | undefined
   /** 留空沿用该阶段场景的默认模型；填了必须在 available_models 里。 */
   model?: string | null | undefined
+  /** 单次评测内部同时处理的样本数，后端限制为 1–40。 */
+  concurrency?: number | null | undefined
 }
 
 export function buildAcceptanceRunsPath(
@@ -361,6 +363,7 @@ export function createAcceptanceRun(
   const body: Record<string, unknown> = { phase: input.phase }
   if (input.sampleLimit != null) body.sample_limit = input.sampleLimit
   if (input.model) body.model = input.model
+  if (input.concurrency != null) body.concurrency = input.concurrency
   return apiRequest<AcceptanceRun>(`${acceptancePath}/runs`, {
     method: 'POST',
     body: JSON.stringify(body),

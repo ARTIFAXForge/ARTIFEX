@@ -38,6 +38,7 @@ from artifex.api.schemas.evaluation import (
 from artifex.api.schemas.evolution import TaskAcceptedResponse
 from artifex.evaluation.acceptance.service import (
     AcceptanceDatasetUnavailableError,
+    AcceptanceConcurrencyError,
     AcceptanceModelNotAllowedError,
     AcceptanceRunActiveError,
     AcceptanceRunNotFoundError,
@@ -383,6 +384,7 @@ def _acceptance_run_fields(run: Any) -> dict[str, Any]:
         "phase": run.phase,
         "status": run.status,
         "sample_limit": run.sample_limit,
+        "concurrency": run.concurrency,
         "is_sampled": bool(run.is_sampled),
         "total_cases": int(run.total_cases or 0),
         "completed_cases": int(run.completed_cases or 0),
@@ -493,6 +495,7 @@ async def get_evaluation_acceptance_capabilities(
         data_nature=capabilities.data_nature,
         policy_version=capabilities.policy_version,
         sample_limits=list(capabilities.sample_limits),
+        max_concurrency=capabilities.max_concurrency,
         limitations=list(capabilities.limitations),
         unavailable_reason=capabilities.unavailable_reason,
         phases=[
@@ -505,6 +508,7 @@ async def get_evaluation_acceptance_capabilities(
                 threshold=item.threshold,
                 profile_scenario=item.profile_scenario,
                 default_model=item.default_model,
+                default_concurrency=item.default_concurrency,
                 available_models=[
                     EvaluationAcceptanceModelOption(id=option.id, label=option.label)
                     for option in item.available_models
@@ -530,7 +534,7 @@ async def get_evaluation_acceptance_capabilities(
         },
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "同阶段已有运行在排队或进行中，或模型不在允许列表内",
+            "description": "当前工作空间已有评测在排队或进行中，或模型不在允许列表内",
         },
     },
 )
@@ -548,10 +552,11 @@ async def create_evaluation_acceptance_run(
                 phase=payload.phase.value,
                 sample_limit=payload.sample_limit,
                 model=payload.model,
+                concurrency=payload.concurrency,
                 requested_by=getattr(principal, "user_id", None),
             )
         )
-    except AcceptanceSampleLimitError as exc:
+    except (AcceptanceSampleLimitError, AcceptanceConcurrencyError) as exc:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=api_error("INVALID_EVALUATION_ACCEPTANCE_REQUEST", str(exc)),

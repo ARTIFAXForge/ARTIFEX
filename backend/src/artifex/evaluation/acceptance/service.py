@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.exc import IntegrityError
+
 from artifex.core.settings import LLMScenarioName, Settings
 from artifex.evaluation.acceptance.runner import (
     AcceptanceModelNotAllowedError,
@@ -23,6 +25,7 @@ from artifex.evaluation.acceptance.runner import (
 )
 from artifex.evaluation.acceptance.scoring import PHASE_METRICS
 from artifex.evaluation.semantic_acceptance import POLICY_VERSION, effective_thresholds
+from artifex.evaluation.input_limits import MAX_EVALUATION_ACCEPTANCE_CONCURRENCY
 from artifex.identity.types import WorkspaceContext
 from artifex.models.evaluation import (
     EvaluationAcceptancePhase,
@@ -63,12 +66,19 @@ class AcceptanceDatasetUnavailableError(RuntimeError):
 
 class AcceptanceRunActiveError(RuntimeError):
     def __init__(self, phase: str, run_id: str) -> None:
-        super().__init__(f"{PHASE_LABELS.get(phase, phase)} 已有一次评测在排队或运行中")
+        super().__init__(
+            "同一时间只能运行一项评测；"
+            f"{PHASE_LABELS.get(phase, phase)}已在排队或运行中"
+        )
         self.phase = phase
         self.run_id = run_id
 
 
 class AcceptanceSampleLimitError(ValueError):
+    pass
+
+
+class AcceptanceConcurrencyError(ValueError):
     pass
 
 
@@ -92,6 +102,7 @@ class AcceptancePhaseCapability:
     threshold: float
     profile_scenario: str
     default_model: str | None
+    default_concurrency: int
     available_models: tuple[AcceptanceModelOption, ...]
     active_run_id: str | None
 
@@ -104,6 +115,7 @@ class AcceptanceCapabilities:
     data_nature: str | None
     policy_version: str
     sample_limits: tuple[int, ...]
+    max_concurrency: int
     limitations: tuple[str, ...]
     unavailable_reason: str | None
     phases: tuple[AcceptancePhaseCapability, ...]
@@ -115,6 +127,7 @@ class CreateAcceptanceRunCommand:
     phase: str
     sample_limit: int | None = None
     model: str | None = None
+    concurrency: int | None = None
     requested_by: str | None = None
 
 
@@ -230,6 +243,11 @@ class EvaluationAcceptanceService:
             return self._settings.evaluation_acceptance_jd_profile_scenario
         return self._settings.evaluation_acceptance_resume_profile_scenario
 
+    def default_concurrency_for(self, phase: str) -> int:
+        if phase == EvaluationAcceptancePhase.JD.value:
+            return self._settings.evaluation_acceptance_jd_concurrency
+        return self._settings.evaluation_acceptance_resume_concurrency
+
     def _model_options(
         self,
         scenario: LLMScenarioName,
@@ -264,6 +282,7 @@ class EvaluationAcceptanceService:
                 data_nature=None,
                 policy_version=POLICY_VERSION,
                 sample_limits=SAMPLE_LIMITS,
+                max_concurrency=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
                 limitations=(),
                 unavailable_reason=str(error),
                 phases=(),
@@ -286,6 +305,7 @@ class EvaluationAcceptanceService:
                     threshold=float(dataset.thresholds[metric_name]),
                     profile_scenario=scenario,
                     default_model=default_model,
+                    default_concurrency=self.default_concurrency_for(phase.value),
                     available_models=models,
                     active_run_id=active.get(phase.value),
                 )
@@ -298,6 +318,7 @@ class EvaluationAcceptanceService:
             data_nature=str(raw_nature) if raw_nature else None,
             policy_version=POLICY_VERSION,
             sample_limits=SAMPLE_LIMITS,
+            max_concurrency=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
             limitations=dataset.limitations,
             unavailable_reason=None,
             phases=tuple(phases),
@@ -321,6 +342,16 @@ class EvaluationAcceptanceService:
             raise AcceptanceSampleLimitError(
                 f"样本数必须在 1 到 {total} 之间，或留空表示全量"
             )
+        concurrency = (
+            self.default_concurrency_for(phase)
+            if command.concurrency is None
+            else command.concurrency
+        )
+        if concurrency < 1 or concurrency > MAX_EVALUATION_ACCEPTANCE_CONCURRENCY:
+            raise AcceptanceConcurrencyError(
+                "评测并发数必须在 1 到 "
+                f"{MAX_EVALUATION_ACCEPTANCE_CONCURRENCY} 之间"
+            )
         scenario = self.scenario_for(phase)
         # Raises AcceptanceModelNotAllowedError for anything outside the allow-list
         # and ValueError when the scenario itself cannot be resolved.
@@ -328,10 +359,9 @@ class EvaluationAcceptanceService:
         workspace_id = command.workspace.workspace_id
         active = await self._repository.find_active(
             workspace_id=workspace_id,
-            phase=phase,
         )
         if active is not None:
-            raise AcceptanceRunActiveError(phase, active.run_id)
+            raise AcceptanceRunActiveError(active.phase, active.run_id)
 
         run_id = f"eval_acc_{uuid4().hex[:16]}"
         case_count = total if sample_limit is None else min(sample_limit, total)
@@ -360,6 +390,7 @@ class EvaluationAcceptanceService:
             phase=phase,
             status=EvaluationAcceptanceRunStatus.PENDING.value,
             sample_limit=sample_limit,
+            concurrency=concurrency,
             is_sampled=sample_limit is not None and sample_limit < total,
             total_cases=total_cases,
             completed_cases=0,
@@ -385,7 +416,16 @@ class EvaluationAcceptanceService:
             requested_by=command.requested_by,
         )
         self._repository.add(run)
-        await self._repository.flush()
+        try:
+            await self._repository.flush()
+        except IntegrityError as error:
+            # The partial unique index closes the race between two request
+            # transactions that both observed no active run before inserting.
+            await self._repository.rollback()
+            active = await self._repository.find_active(workspace_id=workspace_id)
+            if active is None:
+                raise
+            raise AcceptanceRunActiveError(active.phase, active.run_id) from error
         return run
 
     async def list_runs(
@@ -421,6 +461,7 @@ __all__ = [
     "PHASE_LABELS",
     "SAMPLE_LIMITS",
     "AcceptanceCapabilities",
+    "AcceptanceConcurrencyError",
     "AcceptanceDatasetUnavailableError",
     "AcceptanceModelNotAllowedError",
     "AcceptanceModelOption",

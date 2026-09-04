@@ -16,6 +16,7 @@ from artifex.evaluation.acceptance.runner import (
     AcceptanceModelNotAllowedError,
     AcceptancePhaseProgress,
     AcceptanceRunOptions,
+    MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
     PhaseStateWriter,
     _emit_progress,
     _run_bounded,
@@ -73,6 +74,15 @@ def test_resolve_profile_accepts_only_allow_listed_sibling_models() -> None:
         resolve_acceptance_profile(settings, "job_extraction", "upstream/other")
     assert excinfo.value.model == "upstream/other"
     assert excinfo.value.scenario == "job_extraction"
+
+
+def test_run_options_reject_concurrency_above_the_shared_limit(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="1 到 40"):
+        AcceptanceRunOptions(
+            dataset_dir=DATASET_DIR,
+            run_dir=tmp_path / "run",
+            jd_concurrency=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY + 1,
+        )
 
 
 def test_matching_resume_case_ids_follow_the_matching_sample_order() -> None:

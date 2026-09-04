@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.evaluation.input_limits import (
+    MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
     MAX_EVALUATION_CASES,
     MAX_EVALUATION_METRIC_NAME_CHARS,
     MAX_EVALUATION_THRESHOLDS,
@@ -184,6 +185,9 @@ class EvaluationAcceptancePhaseCapability(_StrictResponseModel):
     threshold: float = Field(ge=0, le=1)
     profile_scenario: str
     default_model: str | None
+    default_concurrency: int = Field(
+        ge=1, le=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY
+    )
     available_models: list[EvaluationAcceptanceModelOption]
     active_run_id: str | None
 
@@ -195,6 +199,9 @@ class EvaluationAcceptanceCapabilities(_StrictResponseModel):
     data_nature: str | None
     policy_version: str
     sample_limits: list[int]
+    max_concurrency: int = Field(
+        ge=1, le=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY
+    )
     limitations: list[str]
     unavailable_reason: str | None
     phases: list[EvaluationAcceptancePhaseCapability]
@@ -211,6 +218,11 @@ class CreateEvaluationAcceptanceRunRequest(StrictRequestModel):
     phase: EvaluationAcceptancePhase
     sample_limit: int | None = Field(default=None, ge=1, le=10_000)
     model: NonEmptyString | None = Field(default=None, max_length=300)
+    concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY,
+    )
 
 
 class EvaluationAcceptancePhaseProgress(_StrictResponseModel):
@@ -226,6 +238,7 @@ class EvaluationAcceptanceRun(_StrictResponseModel):
     phase: EvaluationAcceptancePhase
     status: EvaluationAcceptanceRunStatus
     sample_limit: int | None
+    concurrency: int = Field(ge=1, le=MAX_EVALUATION_ACCEPTANCE_CONCURRENCY)
     is_sampled: bool
     total_cases: int = Field(ge=0)
     completed_cases: int = Field(ge=0)

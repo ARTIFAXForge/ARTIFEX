@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection, ResumeSegment
 from artifex.core.settings import LLMProfileSettings, LLMScenarioName, Settings
+from artifex.evaluation.input_limits import MAX_EVALUATION_ACCEPTANCE_CONCURRENCY
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.llm import build_llm_model_settings, create_llm_runtime
 from artifex.ontology import load_field_catalog
@@ -127,6 +128,14 @@ class AcceptanceRunOptions:
     parallel_extraction_phases: bool = False
     retry_failed: bool = False
     extra_context: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name in ("jd_concurrency", "resume_concurrency"):
+            value = getattr(self, name)
+            if value < 1 or value > MAX_EVALUATION_ACCEPTANCE_CONCURRENCY:
+                raise ValueError(
+                    f"{name} 必须在 1 到 {MAX_EVALUATION_ACCEPTANCE_CONCURRENCY} 之间"
+                )
 
 
 def _apply_extra_skill_aliases(taxonomy_payload: dict[str, Any]) -> None:
@@ -1688,8 +1697,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     _configure_utf8_stdout()
     args = _parser().parse_args(argv)
     for name in ("jd_concurrency", "resume_concurrency"):
-        if getattr(args, name) < 1:
-            raise SystemExit(f"--{name.replace('_', '-')} must be at least 1")
+        if not 1 <= getattr(args, name) <= MAX_EVALUATION_ACCEPTANCE_CONCURRENCY:
+            raise SystemExit(
+                f"--{name.replace('_', '-')} must be between 1 and "
+                f"{MAX_EVALUATION_ACCEPTANCE_CONCURRENCY}"
+            )
     context = asyncio.run(run(args))
     print(json.dumps(context, ensure_ascii=False, indent=2, sort_keys=True, default=str))
     return 0
@@ -1700,6 +1712,7 @@ __all__ = [
     "DEFAULT_FIELD_CATALOG",
     "DEFAULT_JD_MAX_OUTPUT_TOKENS",
     "DEFAULT_RESUME_MAX_OUTPUT_TOKENS",
+    "MAX_EVALUATION_ACCEPTANCE_CONCURRENCY",
     "PHASES",
     "REPOSITORY_ROOT",
     "RUN_CONTEXT_SCHEMA_VERSION",

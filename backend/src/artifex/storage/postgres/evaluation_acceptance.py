@@ -35,6 +35,7 @@ class EvaluationAcceptanceClaim:
     workspace_id: str
     phase: str
     sample_limit: int | None
+    concurrency: int
     profile_scenario: str
     requested_model: str | None
     run_dir: str
@@ -51,6 +52,9 @@ class EvaluationAcceptanceRepository:
 
     async def flush(self) -> None:
         await self._session.flush()
+
+    async def rollback(self) -> None:
+        await self._session.rollback()
 
     async def get(
         self,
@@ -69,13 +73,11 @@ class EvaluationAcceptanceRepository:
         self,
         *,
         workspace_id: str,
-        phase: str,
     ) -> EvaluationAcceptanceRun | None:
         return await self._session.scalar(
             select(EvaluationAcceptanceRun)
             .where(
                 EvaluationAcceptanceRun.workspace_id == workspace_id,
-                EvaluationAcceptanceRun.phase == phase,
                 EvaluationAcceptanceRun.status.in_(ACTIVE_STATUSES),
             )
             .order_by(EvaluationAcceptanceRun.created_at.desc())
@@ -168,6 +170,7 @@ class EvaluationAcceptanceRepository:
             workspace_id=run.workspace_id,
             phase=run.phase,
             sample_limit=run.sample_limit,
+            concurrency=run.concurrency,
             profile_scenario=run.profile_scenario,
             requested_model=run.requested_model,
             run_dir=run.run_dir,

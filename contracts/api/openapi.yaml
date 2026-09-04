@@ -6777,8 +6777,9 @@ paths:
       summary: 读取真实验收评测的可用能力
       description: >-
         需要 catalog.read 权限。返回冻结验收数据集（XH-202621）三个阶段的样本数、指标阈值、
-        各阶段默认模型与可选模型（限同一 provider 的已启用模型）、可选抽样档位，以及数据集
-        清单声明的局限性。数据集不可读时 dataset_available 为 false 并给出原因，不报错。
+        各阶段默认模型与可选模型（限同一 provider 的已启用模型）、默认并发数、并发上限、
+        可选抽样档位，以及数据集清单声明的局限性。数据集不可读时 dataset_available 为 false
+        并给出原因，不报错。
       operationId: getEvaluationAcceptanceCapabilities
       responses:
         "200":
@@ -6800,8 +6801,9 @@ paths:
         需要 analysis.run 权限。对 jd / resume / matching 三个阶段之一创建一次运行：真调
         生产抽取器逐条跑冻结金标，再用冻结语义评分器判分。sample_limit 留空为全量，填写则
         只取前 N 条并把运行标注为抽样；model 留空沿用该阶段场景的默认模型，填写必须在
-        capabilities 返回的 available_models 内。运行由后台 worker 执行，响应 202 返回
-        排队中的运行记录；同一阶段已有运行在排队或进行中时返回 409。
+        capabilities 返回的 available_models 内；concurrency 可配置为 1–40，留空沿用该阶段
+        默认值。运行由后台 worker 执行，响应 202 返回排队中的运行记录；当前 Workspace
+        已有任一评测在排队或进行中时返回 409。
       operationId: createEvaluationAcceptanceRun
       requestBody:
         required: true
@@ -17487,7 +17489,7 @@ components:
     EvaluationAcceptancePhaseCapability:
       type: object
       additionalProperties: false
-      required: [phase, label, description, total_cases, metric_name, threshold, profile_scenario, default_model, available_models, active_run_id]
+      required: [phase, label, description, total_cases, metric_name, threshold, profile_scenario, default_model, default_concurrency, available_models, active_run_id]
       properties:
         phase:
           $ref: "#/components/schemas/EvaluationAcceptancePhase"
@@ -17498,6 +17500,7 @@ components:
         threshold: {type: number, minimum: 0, maximum: 1}
         profile_scenario: {type: string}
         default_model: {type: [string, "null"]}
+        default_concurrency: {type: integer, minimum: 1, maximum: 40}
         available_models:
           type: array
           items:
@@ -17507,7 +17510,7 @@ components:
     EvaluationAcceptanceCapabilities:
       type: object
       additionalProperties: false
-      required: [dataset_available, dataset_id, dataset_version, data_nature, policy_version, sample_limits, limitations, unavailable_reason, phases]
+      required: [dataset_available, dataset_id, dataset_version, data_nature, policy_version, sample_limits, max_concurrency, limitations, unavailable_reason, phases]
       properties:
         dataset_available: {type: boolean}
         dataset_id: {type: [string, "null"]}
@@ -17517,6 +17520,7 @@ components:
         sample_limits:
           type: array
           items: {type: integer, minimum: 1}
+        max_concurrency: {type: integer, minimum: 1, maximum: 40}
         limitations:
           type: array
           items: {type: string}
@@ -17543,6 +17547,7 @@ components:
           $ref: "#/components/schemas/EvaluationAcceptancePhase"
         sample_limit: {type: [integer, "null"], minimum: 1, maximum: 10000}
         model: {type: [string, "null"], minLength: 1, maxLength: 300}
+        concurrency: {type: [integer, "null"], minimum: 1, maximum: 40}
 
     EvaluationAcceptancePhaseProgress:
       type: object
@@ -17559,7 +17564,7 @@ components:
     EvaluationAcceptanceRun:
       type: object
       additionalProperties: false
-      required: [run_id, phase, status, sample_limit, is_sampled, total_cases, completed_cases, failed_cases, progress, profile_scenario, requested_model, effective_model, dataset_id, dataset_version, taxonomy_sha256, primary_metric, metric_policy_version, metrics, thresholds, passed, error_message, attempt_count, requested_by, started_at, finished_at, created_at, updated_at]
+      required: [run_id, phase, status, sample_limit, concurrency, is_sampled, total_cases, completed_cases, failed_cases, progress, profile_scenario, requested_model, effective_model, dataset_id, dataset_version, taxonomy_sha256, primary_metric, metric_policy_version, metrics, thresholds, passed, error_message, attempt_count, requested_by, started_at, finished_at, created_at, updated_at]
       properties:
         run_id: {type: string}
         phase:
@@ -17567,6 +17572,7 @@ components:
         status:
           $ref: "#/components/schemas/EvaluationAcceptanceRunStatus"
         sample_limit: {type: [integer, "null"], minimum: 1}
+        concurrency: {type: integer, minimum: 1, maximum: 40}
         is_sampled:
           type: boolean
           description: 抽样运行的成绩只覆盖前 N 条样本，不能当正式成绩引用。

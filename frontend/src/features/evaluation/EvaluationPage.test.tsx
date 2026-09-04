@@ -70,7 +70,7 @@ const capabilities: AcceptanceCapabilities = {
   data_nature: 'deterministic_synthetic_anonymized',
   policy_version: 'xh-202621-semantic-acceptance/1.3.0',
   sample_limits: [10, 20, 50],
-  limitations: ['合成数据不能单独证明真实市场业务准确率达到90%'],
+  max_concurrency: 40,
   unavailable_reason: null,
   phases: [
     {
@@ -82,6 +82,7 @@ const capabilities: AcceptanceCapabilities = {
       threshold: 0.9,
       profile_scenario: 'acceptance_jd',
       default_model: 'kimi-k2.7-code',
+      default_concurrency: 4,
       available_models: jdModels,
       active_run_id: null,
     },
@@ -94,6 +95,7 @@ const capabilities: AcceptanceCapabilities = {
       threshold: 0.9,
       profile_scenario: 'acceptance_resume',
       default_model: 'mimo-v2.5',
+      default_concurrency: 4,
       available_models: resumeModels,
       active_run_id: null,
     },
@@ -106,6 +108,7 @@ const capabilities: AcceptanceCapabilities = {
       threshold: 0.9,
       profile_scenario: 'acceptance_resume',
       default_model: 'mimo-v2.5',
+      default_concurrency: 4,
       available_models: resumeModels,
       active_run_id: null,
     },
@@ -117,6 +120,7 @@ const finishedRun: AcceptanceRun = {
   phase: 'jd',
   status: 'succeeded',
   sample_limit: 10,
+  concurrency: 8,
   is_sampled: true,
   total_cases: 10,
   completed_cases: 10,
@@ -204,7 +208,6 @@ const detail: AcceptanceRunDetail = {
   ],
   prediction_sha256: { jd: 'b'.repeat(64) },
   llm_profile: { model: 'kimi-k3' },
-  limitations: ['合成数据不能单独证明真实市场业务准确率达到90%'],
 }
 
 function page(items: AcceptanceRun[]): AcceptanceRunPage {
@@ -239,6 +242,9 @@ describe('EvaluationPage', () => {
     expect(within(resume).getByText('acceptance_resume')).toBeVisible()
     expect(screen.getByRole('article', { name: '人岗匹配' })).toBeVisible()
     expect(screen.getByText('xh-202621-acceptance-v1')).toBeVisible()
+    expect(screen.getByText('为保证评测稳定，请不要在评测时使用其他功能')).toBeVisible()
+    expect(within(jd).getByRole('spinbutton', { name: /^并发数/ })).toHaveValue(4)
+    expect(within(jd).getByRole('spinbutton', { name: /^并发数/ })).toHaveAttribute('max', '40')
   })
 
   it('starts a sampled run with the default model and opens it', async () => {
@@ -247,6 +253,9 @@ describe('EvaluationPage', () => {
     render(<EvaluationPage canRun onOpenRun={onOpenRun} />)
 
     const resume = await screen.findByRole('article', { name: '简历解析' })
+    const concurrency = within(resume).getByRole('spinbutton', { name: /^并发数/ })
+    await user.clear(concurrency)
+    await user.type(concurrency, '40')
     await user.click(within(resume).getByRole('button', { name: '开始评测' }))
 
     // 默认抽最小样本、沿用场景默认模型：全量是上百次真实模型调用，必须由用户明确选。
@@ -254,6 +263,7 @@ describe('EvaluationPage', () => {
       phase: 'resume',
       sampleLimit: 10,
       model: 'mimo-v2.5',
+      concurrency: 40,
     }))
     expect(onOpenRun).toHaveBeenCalledWith('eval_acc_new')
   })
@@ -271,7 +281,8 @@ describe('EvaluationPage', () => {
     expect(within(jdLatest).getByText('抽样 · 前 10 条')).toBeVisible()
     await user.click(within(jdLatest).getByRole('button', { name: '查看结果' }))
     expect(onOpenRun).toHaveBeenCalledWith('eval_acc_1')
-    expect(within(jd).getByRole('button', { name: '开始评测' })).toBeEnabled()
+    expect(within(jd).getByRole('button', { name: '其他评测运行中' })).toBeDisabled()
+    expect(within(jd).getByRole('spinbutton', { name: /^并发数/ })).toBeDisabled()
 
     const matching = screen.getByRole('article', { name: '人岗匹配' })
     const matchingLatest = within(matching).getByLabelText('人岗匹配最近一次运行')
@@ -282,6 +293,21 @@ describe('EvaluationPage', () => {
 
     const resume = screen.getByRole('article', { name: '简历解析' })
     expect(within(resume).getByText('还没有运行过')).toBeVisible()
+    expect(within(resume).getByRole('button', { name: '其他评测运行中' })).toBeDisabled()
+  })
+
+  it('rejects concurrency above the maximum before starting', async () => {
+    const user = userEvent.setup()
+    render(<EvaluationPage canRun onOpenRun={vi.fn()} />)
+
+    const jd = await screen.findByRole('article', { name: 'JD 解析' })
+    const input = within(jd).getByRole('spinbutton', { name: /^并发数/ })
+    await user.clear(input)
+    await user.type(input, '41')
+
+    expect(within(jd).getByText('请输入 1 到 40 之间的整数。')).toBeVisible()
+    expect(within(jd).getByRole('button', { name: '开始评测' })).toBeDisabled()
+    expect(createAcceptanceRun).not.toHaveBeenCalled()
   })
 
   it('keeps the page-one phase cards polling while the table is on page two', async () => {
@@ -360,7 +386,7 @@ describe('EvaluationPage', () => {
     expect(vi.mocked(getAcceptanceRun).mock.calls.length).toBeGreaterThan(1)
   }, 10000)
 
-  it('opens the result in a drawer with sample warning, metrics, failures, diagnostics and limitations', async () => {
+  it('opens the result in a drawer with sample warning, metrics, failures and diagnostics', async () => {
     const user = userEvent.setup()
     const onOpenRun = vi.fn()
     render(<EvaluationPage runId="eval_acc_1" onOpenRun={onOpenRun} />)
@@ -389,7 +415,9 @@ describe('EvaluationPage', () => {
     expect(within(dialog).getByText('APITimeoutError')).toBeVisible()
     expect(within(dialog).getByText('上游超时')).toBeVisible()
     expect(within(dialog).getByText('容器调度平台')).toBeVisible()
-    expect(within(dialog).getByText('合成数据不能单独证明真实市场业务准确率达到90%')).toBeVisible()
+    expect(within(dialog).queryByText('数据集声明的局限')).not.toBeInTheDocument()
+    expect(within(dialog).getByText('并发数')).toBeVisible()
+    expect(within(dialog).getByText('8')).toBeVisible()
     // 请求模型与实际模型各占一行，两处都要如实显示。
     expect(within(dialog).getAllByText('kimi-k3', { selector: 'dd code' })).toHaveLength(2)
 
@@ -427,7 +455,7 @@ describe('EvaluationPage', () => {
     const user = userEvent.setup()
     vi.mocked(createAcceptanceRun)
       .mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'forbidden'))
-      .mockRejectedValueOnce(new ApiRequestError(409, 'EVALUATION_ACCEPTANCE_RUN_ACTIVE', '简历解析 已有一次评测在排队或运行中'))
+      .mockRejectedValueOnce(new ApiRequestError(409, 'EVALUATION_ACCEPTANCE_RUN_ACTIVE', '同一时间只能运行一项评测；简历解析已在排队或运行中'))
     render(<EvaluationPage canRun onOpenRun={vi.fn()} />)
 
     const resume = await screen.findByRole('article', { name: '简历解析' })
@@ -435,7 +463,7 @@ describe('EvaluationPage', () => {
     expect(await screen.findByText('当前角色没有发起评测的权限。')).toBeVisible()
 
     await user.click(within(resume).getByRole('button', { name: '开始评测' }))
-    expect(await screen.findByText('简历解析 已有一次评测在排队或运行中')).toBeVisible()
+    expect(await screen.findByText('同一时间只能运行一项评测；简历解析已在排队或运行中')).toBeVisible()
   })
 
   it('reports an unavailable frozen dataset instead of empty cards', async () => {

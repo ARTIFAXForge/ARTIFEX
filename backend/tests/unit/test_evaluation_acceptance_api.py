@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from fastapi.responses import JSONResponse
+import pytest
+from pydantic import ValidationError
 
 from artifex.api.routers.evaluation import (
     create_evaluation_acceptance_run,
@@ -17,6 +19,7 @@ from artifex.api.routers.evaluation import (
 from artifex.api.schemas.evaluation import CreateEvaluationAcceptanceRunRequest
 from artifex.evaluation.acceptance.service import (
     AcceptanceCapabilities,
+    AcceptanceConcurrencyError,
     AcceptanceModelNotAllowedError,
     AcceptanceModelOption,
     AcceptancePhaseCapability,
@@ -58,6 +61,7 @@ def _run(**overrides: object) -> EvaluationAcceptanceRun:
         "phase": "matching",
         "status": "succeeded",
         "sample_limit": 10,
+        "concurrency": 12,
         "is_sampled": True,
         "total_cases": 20,
         "completed_cases": 20,
@@ -128,6 +132,7 @@ def test_capabilities_are_projected_into_the_response_contract() -> None:
             data_nature="deterministic_synthetic_anonymized",
             policy_version="xh-202621-semantic-acceptance/1.3.0",
             sample_limits=(10, 20, 50),
+            max_concurrency=40,
             limitations=("合成数据不能单独证明真实市场业务准确率达到90%",),
             unavailable_reason=None,
             phases=(
@@ -140,6 +145,7 @@ def test_capabilities_are_projected_into_the_response_contract() -> None:
                     threshold=0.9,
                     profile_scenario="job_extraction",
                     default_model="jd/default",
+                    default_concurrency=4,
                     available_models=(AcceptanceModelOption(id="jd/default", label="JD"),),
                     active_run_id=None,
                 ),
@@ -153,6 +159,8 @@ def test_capabilities_are_projected_into_the_response_contract() -> None:
     data = payload["data"]
     assert data["dataset_available"] is True
     assert data["sample_limits"] == [10, 20, 50]
+    assert data["max_concurrency"] == 40
+    assert data["phases"][0]["default_concurrency"] == 4
     assert data["phases"][0]["available_models"] == [{"id": "jd/default", "label": "JD"}]
     assert data["phases"][0]["threshold"] == 0.9
 
@@ -166,7 +174,12 @@ def test_create_run_returns_the_queued_run_with_202() -> None:
     response = asyncio.run(
         create_evaluation_acceptance_run(
             _request(),
-            CreateEvaluationAcceptanceRunRequest(phase="matching", sample_limit=10, model="resume/large"),
+            CreateEvaluationAcceptanceRunRequest(
+                phase="matching",
+                sample_limit=10,
+                model="resume/large",
+                concurrency=40,
+            ),
             service,
         )
     )
@@ -176,15 +189,17 @@ def test_create_run_returns_the_queued_run_with_202() -> None:
     assert body["data"]["run_id"] == "eval_acc_1"
     assert body["data"]["status"] == "pending"
     assert body["data"]["is_sampled"] is True
+    assert body["data"]["concurrency"] == 12
     assert body["data"]["progress"] == [
         {"phase": "resume", "finished": 10, "total": 10, "succeeded": 9, "failed": 1},
         {"phase": "matching", "finished": 10, "total": 10, "succeeded": 10, "failed": 0},
     ]
     command = service.create_run.await_args.args[0]
-    assert (command.phase, command.sample_limit, command.model) == (
+    assert (command.phase, command.sample_limit, command.model, command.concurrency) == (
         "matching",
         10,
         "resume/large",
+        40,
     )
     assert command.requested_by == "user_1"
     assert command.workspace.workspace_id == "ws_eval"
@@ -193,6 +208,7 @@ def test_create_run_returns_the_queued_run_with_202() -> None:
 def test_create_run_maps_service_errors_to_status_codes() -> None:
     cases = (
         (AcceptanceSampleLimitError("bad"), 400, "INVALID_EVALUATION_ACCEPTANCE_REQUEST"),
+        (AcceptanceConcurrencyError("bad concurrency"), 400, "INVALID_EVALUATION_ACCEPTANCE_REQUEST"),
         (
             AcceptanceModelNotAllowedError("job_extraction", "x"),
             409,
@@ -215,6 +231,11 @@ def test_create_run_maps_service_errors_to_status_codes() -> None:
     assert _body(response)["error"]["details"] == [
         {"run_id": "eval_acc_busy", "phase": "jd"}
     ]
+
+
+def test_create_run_request_rejects_concurrency_above_40() -> None:
+    with pytest.raises(ValidationError):
+        CreateEvaluationAcceptanceRunRequest(phase="jd", concurrency=41)
 
 
 def test_list_runs_pages_and_filters_by_phase() -> None:

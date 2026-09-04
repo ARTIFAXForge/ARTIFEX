@@ -349,6 +349,10 @@ class EvaluationAcceptanceRun(WorkspaceScoped, Base):
             name="ck_evaluation_acceptance_runs_sample_limit",
         ),
         CheckConstraint(
+            "concurrency BETWEEN 1 AND 40",
+            name="ck_evaluation_acceptance_runs_concurrency",
+        ),
+        CheckConstraint(
             "total_cases >= 0 AND completed_cases >= 0 AND failed_cases >= 0",
             name="ck_evaluation_acceptance_runs_counts",
         ),
@@ -366,6 +370,12 @@ class EvaluationAcceptanceRun(WorkspaceScoped, Base):
             "status",
             "created_at",
         ),
+        Index(
+            "uq_evaluation_acceptance_runs_workspace_active",
+            "workspace_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
     )
 
     run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -377,6 +387,9 @@ class EvaluationAcceptanceRun(WorkspaceScoped, Base):
         server_default=text("'pending'"),
     )
     sample_limit: Mapped[int | None] = mapped_column(Integer)
+    concurrency: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=4, server_default=text("4")
+    )
     is_sampled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )

@@ -137,6 +137,7 @@ def _claim(tmp_path: Path, *, phase: str = "matching", attempt_count: int = 1) -
         workspace_id="ws_eval",
         phase=phase,
         sample_limit=2,
+        concurrency=40,
         profile_scenario="resume_extraction",
         requested_model="resume/large",
         run_dir=str(tmp_path / "run"),
@@ -250,7 +251,7 @@ def test_run_once_drives_the_runner_persists_progress_and_scores(
     assert options.run_dir == tmp_path / "run"
     assert options.jd_profile_scenario == "job_extraction"
     assert options.resume_profile_scenario == "resume_extraction"
-    assert (options.jd_concurrency, options.resume_concurrency) == (3, 2)
+    assert (options.jd_concurrency, options.resume_concurrency) == (40, 40)
     assert options.retry_failed is False
     assert options.extra_context["evaluation_acceptance_run_id"] == "eval_acc_1"
 
