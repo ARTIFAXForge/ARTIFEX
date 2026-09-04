@@ -34,6 +34,9 @@ _SETTINGS_CONFIG = SettingsConfigDict(
     extra="ignore",
     populate_by_name=True,
 )
+# backend/src/artifex/core/settings.py -> 仓库根。冻结验收数据集与领域字典随仓库分发，
+# 默认路径按包位置推导，不依赖进程工作目录。
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 AuthMode = Literal["required", "dev_auto_login"]
@@ -372,6 +375,28 @@ class Settings(BaseSettings):
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_worker_concurrency: int = Field(default=4, ge=1, le=32)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
+    # 评测页真实验收管线（XH-202621）：三个按钮各自派 worker 真调生产抽取器跑冻结金标。
+    evaluation_acceptance_dataset_dir: Path = (
+        _REPOSITORY_ROOT / "data" / "gold" / "competition_acceptance_v1"
+    )
+    evaluation_acceptance_field_catalog: Path = (
+        _REPOSITORY_ROOT / "configs" / "occupation_fields.yaml"
+    )
+    evaluation_acceptance_runs_path: Path = Path("runtime/evaluation-acceptance")
+    evaluation_acceptance_jd_profile_scenario: LLMScenarioName = "job_extraction"
+    evaluation_acceptance_resume_profile_scenario: LLMScenarioName = "resume_extraction"
+    evaluation_acceptance_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    evaluation_acceptance_lease_seconds: float = Field(default=900.0, gt=0)
+    evaluation_acceptance_lease_renew_interval_seconds: float = Field(
+        default=60.0, gt=0
+    )
+    evaluation_acceptance_max_attempts: int = Field(default=3, ge=1, le=10)
+    evaluation_acceptance_jd_concurrency: int = Field(default=4, ge=1, le=16)
+    evaluation_acceptance_resume_concurrency: int = Field(default=4, ge=1, le=16)
+    evaluation_acceptance_jd_max_output_tokens: int = Field(default=10_000, ge=256)
+    evaluation_acceptance_resume_max_output_tokens: int = Field(
+        default=65_536, ge=256
+    )
     agent_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     agent_run_lease_seconds: float = Field(default=120.0, gt=0)
     agent_run_lease_renew_interval_seconds: float = Field(default=30.0, gt=0)

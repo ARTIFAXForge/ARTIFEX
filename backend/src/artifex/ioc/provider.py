@@ -110,6 +110,8 @@ from artifex.dashboard.cache import (
 )
 from artifex.dashboard.service import DashboardService
 from artifex.ingestion.data_source_service import DataSourceService
+from artifex.evaluation.acceptance.service import EvaluationAcceptanceService
+from artifex.evaluation.acceptance.worker import EvaluationAcceptanceWorker
 from artifex.evaluation.service import EvaluationService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
@@ -163,6 +165,9 @@ from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
+from artifex.storage.postgres.evaluation_acceptance import (
+    EvaluationAcceptanceRepository,
+)
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
 from artifex.storage.qdrant.evidence import (
     DenseEvidenceRetriever,
@@ -1280,6 +1285,29 @@ class AppProvider(Provider):
         repository: EvaluationRepository,
     ) -> EvaluationService:
         return EvaluationService(repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evaluation_acceptance_repository(
+        self,
+        session: AsyncSession,
+    ) -> EvaluationAcceptanceRepository:
+        return EvaluationAcceptanceRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evaluation_acceptance_service(
+        self,
+        repository: EvaluationAcceptanceRepository,
+        settings: Settings,
+    ) -> EvaluationAcceptanceService:
+        return EvaluationAcceptanceService(repository, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_evaluation_acceptance_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> EvaluationAcceptanceWorker:
+        return EvaluationAcceptanceWorker(session_factory, settings)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_locator_service(

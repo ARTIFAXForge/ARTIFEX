@@ -99,6 +99,7 @@ from artifex.models.ecosystem_skill_candidate import (
     JobVersionSkillEcosystemEvidence,
 )
 from artifex.models.ecosystem_trend import EcosystemTrendEvidence
+from artifex.models.evaluation import EvaluationAcceptanceRun
 from artifex.models.extraction import Evidence, ExtractionRevision, ExtractionRun
 from artifex.models.identity import Organization, User, Workspace
 from artifex.models.import_task import (
@@ -219,6 +220,7 @@ _TEST_TABLES = (
     AgentRunControlReceipt.__table__,
     AgentWorkbenchPreference.__table__,
     AgentNotification.__table__,
+    EvaluationAcceptanceRun.__table__,
     OutboxEvent.__table__,
 )
 _TEST_READINESS = AgentRuntimeReadiness(

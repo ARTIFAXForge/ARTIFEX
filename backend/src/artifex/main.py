@@ -44,6 +44,7 @@ from artifex.core.middleware import (
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.evaluation.acceptance.worker import EvaluationAcceptanceWorker
 from artifex.rag.reranker import RerankerProvider
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
@@ -78,6 +79,7 @@ async def lifespan(
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
+    evaluation_acceptance_worker: EvaluationAcceptanceWorker | None = None
     role_capability_supplement_worker: RoleCapabilitySupplementWorker | None = None
     ecosystem_trend_scan_worker: EcosystemTrendScanWorker | None = None
     agent_worker: AgentWorker | None = None
@@ -233,6 +235,9 @@ async def lifespan(
             resume_worker = await container.get(ResumeWorker)
             status_refresh_worker = await container.get(StatusRefreshWorker)
             source_discovery_worker = await container.get(SourceDiscoveryWorker)
+            evaluation_acceptance_worker = await container.get(
+                EvaluationAcceptanceWorker
+            )
             if getattr(
                 settings,
                 "role_capability_web_supplement_enabled",
@@ -278,6 +283,10 @@ async def lifespan(
                     asyncio.create_task(
                         source_discovery_worker.run(),
                         name="artifex-source-discovery-worker",
+                    ),
+                    asyncio.create_task(
+                        evaluation_acceptance_worker.run(),
+                        name="artifex-evaluation-acceptance-worker",
                     ),
                 )
             )
@@ -338,6 +347,8 @@ async def lifespan(
                 status_refresh_worker.stop()
             if source_discovery_worker is not None:
                 source_discovery_worker.stop()
+            if evaluation_acceptance_worker is not None:
+                evaluation_acceptance_worker.stop()
             if role_capability_supplement_worker is not None:
                 role_capability_supplement_worker.stop()
             if ecosystem_trend_scan_worker is not None:

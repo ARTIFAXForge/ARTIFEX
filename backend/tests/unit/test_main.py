@@ -22,6 +22,7 @@ from artifex.identity.bootstrap import (
     BootstrapCredentialsLogHandler,
     OwnerBootstrapService,
 )
+from artifex.evaluation.acceptance.worker import EvaluationAcceptanceWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
@@ -425,6 +426,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     status_refresh_worker.run = AsyncMock()
     source_discovery_worker = MagicMock(spec=SourceDiscoveryWorker)
     source_discovery_worker.run = AsyncMock()
+    evaluation_acceptance_worker = MagicMock(spec=EvaluationAcceptanceWorker)
+    evaluation_acceptance_worker.run = AsyncMock()
     bootstrap_credentials = MagicMock(spec=BootstrapCredentials)
     owner_bootstrap = MagicMock(spec=OwnerBootstrapService)
     owner_bootstrap.ensure_initial_owner = AsyncMock(return_value=bootstrap_credentials)
@@ -448,6 +451,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             resume_worker,
             status_refresh_worker,
             source_discovery_worker,
+            evaluation_acceptance_worker,
         ]
     )
     container.close = AsyncMock()
@@ -490,6 +494,8 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     status_refresh_worker.stop.assert_called_once_with()
     source_discovery_worker.run.assert_awaited_once_with()
     source_discovery_worker.stop.assert_called_once_with()
+    evaluation_acceptance_worker.run.assert_awaited_once_with()
+    evaluation_acceptance_worker.stop.assert_called_once_with()
     container.close.assert_awaited_once_with()
     complete.assert_awaited_once_with()
 
@@ -760,6 +766,9 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/emerging-jobs/candidates",
         "/api/v1/emerging-jobs/candidates/{candidate_id}",
         "/api/v1/emerging-jobs/generate",
+        "/api/v1/evaluation/acceptance/capabilities",
+        "/api/v1/evaluation/acceptance/runs",
+        "/api/v1/evaluation/acceptance/runs/{run_id}",
         "/api/v1/evaluation/datasets",
         "/api/v1/evaluation/runs",
         "/api/v1/evaluation/runs/{run_id}",

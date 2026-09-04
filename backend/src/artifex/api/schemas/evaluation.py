@@ -14,6 +14,8 @@ from artifex.evaluation.input_limits import (
     validate_evaluation_case_json,
 )
 from artifex.models.evaluation import (
+    EvaluationAcceptancePhase,
+    EvaluationAcceptanceRunStatus,
     EvaluationDatasetStatus,
     EvaluationType,
 )
@@ -162,9 +164,156 @@ class EvaluationFailureListResponse(BaseModel):
     meta: ApiMeta
 
 
+# ---------------------------------------------------------------------------
+# 真实验收管线（XH-202621）：评测页三个按钮背后的运行契约。
+# 与上面「对已登记数据集重算分」的旧契约并存；旧路由保持不动。
+# ---------------------------------------------------------------------------
+
+
+class EvaluationAcceptanceModelOption(_StrictResponseModel):
+    id: str
+    label: str
+
+
+class EvaluationAcceptancePhaseCapability(_StrictResponseModel):
+    phase: EvaluationAcceptancePhase
+    label: str
+    description: str
+    total_cases: int = Field(ge=0)
+    metric_name: str
+    threshold: float = Field(ge=0, le=1)
+    profile_scenario: str
+    default_model: str | None
+    available_models: list[EvaluationAcceptanceModelOption]
+    active_run_id: str | None
+
+
+class EvaluationAcceptanceCapabilities(_StrictResponseModel):
+    dataset_available: bool
+    dataset_id: str | None
+    dataset_version: str | None
+    data_nature: str | None
+    policy_version: str
+    sample_limits: list[int]
+    limitations: list[str]
+    unavailable_reason: str | None
+    phases: list[EvaluationAcceptancePhaseCapability]
+
+
+class EvaluationAcceptanceCapabilitiesResponse(BaseModel):
+    success: Literal[True]
+    data: EvaluationAcceptanceCapabilities
+    error: None
+    meta: ApiMeta
+
+
+class CreateEvaluationAcceptanceRunRequest(StrictRequestModel):
+    phase: EvaluationAcceptancePhase
+    sample_limit: int | None = Field(default=None, ge=1, le=10_000)
+    model: NonEmptyString | None = Field(default=None, max_length=300)
+
+
+class EvaluationAcceptancePhaseProgress(_StrictResponseModel):
+    phase: EvaluationAcceptancePhase
+    finished: int = Field(ge=0)
+    total: int = Field(ge=0)
+    succeeded: int = Field(ge=0)
+    failed: int = Field(ge=0)
+
+
+class EvaluationAcceptanceRun(_StrictResponseModel):
+    run_id: str
+    phase: EvaluationAcceptancePhase
+    status: EvaluationAcceptanceRunStatus
+    sample_limit: int | None
+    is_sampled: bool
+    total_cases: int = Field(ge=0)
+    completed_cases: int = Field(ge=0)
+    failed_cases: int = Field(ge=0)
+    progress: list[EvaluationAcceptancePhaseProgress]
+    profile_scenario: str
+    requested_model: str | None
+    effective_model: str | None
+    dataset_id: str
+    dataset_version: str
+    taxonomy_sha256: str
+    primary_metric: str
+    metric_policy_version: str
+    metrics: dict[str, float]
+    thresholds: dict[str, float]
+    passed: bool | None
+    error_message: str | None
+    attempt_count: int = Field(ge=0)
+    requested_by: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class EvaluationAcceptanceFailureCase(_StrictResponseModel):
+    case_id: str
+    score: float | None
+    components: dict[str, float]
+    missing_prediction: bool
+    error_type: str | None
+    error: str | None
+
+
+class EvaluationAcceptanceRunDetail(EvaluationAcceptanceRun):
+    report: dict[str, Any] | None
+    failures: list[EvaluationAcceptanceFailureCase]
+    unmapped_diagnostics: list[dict[str, str]]
+    prediction_sha256: dict[str, str]
+    llm_profile: dict[str, Any]
+    limitations: list[str]
+
+
+class EvaluationAcceptanceRunPage(_StrictResponseModel):
+    items: list[EvaluationAcceptanceRun]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
+class EvaluationAcceptanceRunResponse(BaseModel):
+    success: Literal[True]
+    data: EvaluationAcceptanceRun
+    error: None
+    meta: ApiMeta
+
+
+class EvaluationAcceptanceRunDetailResponse(BaseModel):
+    success: Literal[True]
+    data: EvaluationAcceptanceRunDetail
+    error: None
+    meta: ApiMeta
+
+
+class EvaluationAcceptanceRunListResponse(BaseModel):
+    success: Literal[True]
+    data: EvaluationAcceptanceRunPage
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
+    "CreateEvaluationAcceptanceRunRequest",
     "CreateEvaluationDatasetRequest",
     "CreateEvaluationRunRequest",
+    "EvaluationAcceptanceCapabilities",
+    "EvaluationAcceptanceCapabilitiesResponse",
+    "EvaluationAcceptanceFailureCase",
+    "EvaluationAcceptanceModelOption",
+    "EvaluationAcceptancePhaseCapability",
+    "EvaluationAcceptancePhaseProgress",
+    "EvaluationAcceptanceRun",
+    "EvaluationAcceptanceRunDetail",
+    "EvaluationAcceptanceRunDetailResponse",
+    "EvaluationAcceptanceRunListResponse",
+    "EvaluationAcceptanceRunPage",
+    "EvaluationAcceptanceRunResponse",
     "EvaluationCaseInput",
     "EvaluationDataset",
     "EvaluationDatasetListResponse",
