@@ -14,8 +14,8 @@
 - ``locked_by`` / ``locked_until`` / ``attempt_count`` 是 worker 租约，runner 本身
   按 state 文件断点续跑，租约过期的运行会被重新排队。
 
-Revision ID: 20260904_0097
-Revises: 20260904_0096
+Revision ID: 20260904_0098
+Revises: 20260904_0097
 Create Date: 2026-09-04
 """
 
@@ -28,8 +28,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "20260904_0097"
-down_revision: str | Sequence[str] | None = "20260904_0096"
+revision: str = "20260904_0098"
+down_revision: str | Sequence[str] | None = "20260904_0097"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
