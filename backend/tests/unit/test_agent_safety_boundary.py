@@ -22,7 +22,7 @@ from artifex.agent.security.post_condition import DefaultPostConditionValidator,
 def _capability(*tools: str, risk: RiskLevel = RiskLevel.R3) -> AgentCapability:
     return AgentCapability(
         allowed_tools=frozenset(tools),
-        readable_resources=frozenset({"jobs", "web", "emerging_jobs", "knowledge"}),
+        readable_resources=frozenset({"jobs", "web", "knowledge"}),
         writable_resources=frozenset({"matches", "job_postings", "data_sources", "job_graphs"}),
         allowed_workspace_ids=frozenset({"ws_a"}),
         max_risk_level=risk,

@@ -8,7 +8,11 @@
 >
 > 核心实现路径：`backend/src/artifex/discovery/`
 >
-> 适用范围：一条分析链识别并保存新兴岗位候选；另一条产品链按用户方向生成并直接发布正式岗位。
+> 适用范围：仅保留定向生成链（按用户方向生成并直接发布正式岗位）。
+> 历史上的"分析发现"链（`analyze`/`candidates`、四张 `emerging_role_*` 候选表、
+> `EmergingRoleService`、Agent 工具 `emerging_jobs.analyze/.candidates`）已于 2026-09-04
+> 整体下线（迁移 `20260904_0095` 删除候选表）；分析算法层 `pipeline.py` 由定向生成链
+> 继续复用。下文中关于候选表/服务/API 的章节保留为历史记录并标注现状。
 >
 > 对应路线图：`docs/architecture/artifex-capability-evolution-roadmap.md`「核心功能」两项
 > - [x] 实现新兴岗位发现
@@ -16,13 +20,13 @@
 
 ## 摘要
 
-当前实现必须区分两条相互关联但不等价的链路：
+当前实现区分两条相互关联但不等价的链路（分析发现链已下线，仅存历史）：
 
 | 链路 | 输入与输出 | 当前用途 | 发布语义 |
 | --- | --- | --- | --- |
-| 分析发现 | 已发布岗位技能画像 → `emerging-role-discovery/1.5` → `emerging_role_candidates` | 研究分析、候选比较、名称/摘要/状态编辑和历史留痕 | 候选分析记录仍不是正式 `Job` |
+| ~~分析发现~~（已下线） | 已发布岗位技能画像 → `emerging-role-discovery/1.5` → `emerging_role_candidates` | ~~研究分析、候选比较、编辑留痕~~；算法层由定向生成链复用 | 候选表已由迁移 `20260904_0095` 删除 |
 | 生态候选 | 全局生态 Evidence/Topic → 多源与成熟度门槛 → `EcosystemSkillCandidate` | 把旧 JD 未出现但已有可追溯生态证据的新能力提升为可引用候选 | `observed` 不可发布；仅 `verified` 可绑定工作区 Skill |
-| 定向生成 | 用户岗位方向 + 已发布岗位/技能 Evidence + 已验证生态候选 → 有界 LLM → 完整岗位版本 | 岗位库中的“生成新岗位”主流程 | 校验成功后直接发布 `JobVersion`；新生态技能保留候选 ID、生态 Evidence 和 Topic 谱系 |
+| 定向生成 | 用户岗位方向 + 已发布岗位/技能 Evidence + 已验证生态候选 → 有界 LLM → 完整岗位版本 | 岗位库中的“生成新岗位”主流程；Agent 工作台经 `emerging_jobs.generate` 审批工具触达同一条链 | 校验成功后直接发布 `JobVersion`；新生态技能保留候选 ID、生态 Evidence 和 Topic 谱系 |
 
 定向生成入口为 `POST /api/v1/emerging-jobs/generate`，operationId 为
 `generateAndPublishEmergingRole`，Prompt 版本为 `directed-job-generation/1.5.0`。系统自动创建或复用
@@ -293,15 +297,15 @@ combined_novelty = max(coverage_novelty, pair_novelty)
 组合新颖和条件细化基础上，继续加入软技能清洗、最小组合新颖度 `0.4`、最小内聚度 `0.4`、
 可选语义候选对和技能动态信号；缺少动态样本时保持中性，不伪造增长。
 
-调用方注意事项：聚类为 O(n²) CPU 密集计算，服务层（`discovery/service.py`）与
-Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread` 在线程池
-中执行 `run_discovery`，避免阻塞事件循环。
+调用方注意事项：聚类为 O(n²) CPU 密集计算，定向生成服务（`discovery/job_generator.py`）
+通过 `asyncio.to_thread` 在线程池中执行 `run_discovery`，避免阻塞事件循环。
 
 ---
 
 ## 5. 持久化（数据模型与迁移）
 
-`models/emerging_role.py` 定义四张表（迁移 `20260820_0042_create_emerging_role_discovery.py`）：
+【已下线】`models/emerging_role.py` 曾定义四张表（迁移 `20260820_0042_create_emerging_role_discovery.py`
+创建、`20260824_0057` 扩列、`20260904_0095_remove_emerging_role_discovery` 删除）：
 
 | 表 | 说明 | 关键约束 |
 | --- | --- | --- |
@@ -311,10 +315,10 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 | `emerging_role_skills` | 候选聚合出的核心技能画像 | `requirement_type ∈ {required,preferred}`、`weight ∈ [0,1]`、`member_count>0` |
 
 要点：
-- 全部模型继承 `WorkspaceScoped`（多租户隔离）+ `Base`；
-- 历史迁移 `20260820_0042` 挂接在 `20260822_0051` 后并由后续主线继续串联；当前仓库单一
-  Alembic head 为 `20260901_0086`，生态技能候选表与岗位技能谱系已接入该主线；
-- 四张表均带 `workspace_id` 外键与工作区索引，供工作区作用域查询使用。
+- 四张表连同 ORM 模型、仓储读写方法与 `EmergingRoleService` 已随分析链下线一并删除；
+  `downgrade` 可复现 `0042`+`0057` 的完整 DDL；
+- 历史迁移 `20260820_0042`/`20260824_0057` 文件保留在迁移链上；当前仓库单一 Alembic head
+  以 `tests/unit/test_migrations.py` 的守卫为准。
 
 ---
 
@@ -322,42 +326,38 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 
 ### 6.1 仓储（`storage/postgres/discovery.py`）
 
-- `list_listings()`：查询**已发布/已批准**岗位的 `Job`/`JobVersion`/`JobVersionSkill`/`Skill`，
-  组装成不可变 `JobListing`（仅保留 `PUBLISHED`/`APPROVED` 状态，构成"市场认可"的参照系）。
-- `add_run(record)`：级联落库一次运行 + 候选 + 成员 + 技能画像。
-- `list_candidates()` / `get_candidate()`：工作区作用域分页查询候选，详情用 `selectinload` 预取成员与技能。
+- `list_listings()`：查询**已发布**岗位的 `Job`/`JobVersion`/`JobVersionSkill`/`Skill`，
+  组装成不可变 `JobListing`（仅保留 `PUBLISHED` 状态，构成"市场认可"的参照系）；
+  由定向生成链复用。
+- `list_generation_references()` / `find_generation_replay()`：定向生成的证据包与幂等重放读取。
+
+历史上另有 `add_run`/`list_candidates`/`get_candidate`/`update_candidate`/
+`list_skill_demand_trends` 五个候选池方法，已随分析链下线删除。
 
 注意：技能权重读取用 `float(row.weight if row.weight is not None else 1.0)`，
 避免把合法权重 `0` 误当作 `1.0`（早期版本 `or 1.0` 的缺陷已在审核中修复）。
 
-### 6.2 服务（`discovery/service.py::EmergingRoleService`）
+### 6.2 逻辑与数据分离
 
-- `analyze()`：取当前工作区作用域 → 读已发布岗位 → 跑 `run_discovery` → 落库 → 返回 `RunView`；
-  事务提交由 Dishka 请求作用域承担，服务不主动 commit。
-- `list_candidates()` / `get_candidate()`：分页查询候选列表与详情。
-
-### 6.3 逻辑与数据分离
-
-算法层（`discovery/*`）只依赖不可变 `schema` 对象，无 I/O、可离线单测；
-仓储/服务层负责 ORM 与持久化。二者通过 `service_types.py` 的数据记录解耦。
+算法层（`discovery/pipeline.py` 等）只依赖不可变 `schema` 对象，无 I/O、可离线单测；
+定向生成服务（`discovery/job_generator.py`）与仓储层负责编排、ORM 与持久化。
+二者通过 `service_types.py` 的数据记录解耦。
 
 ---
 
 ## 7. API
 
-`api/routers/emerging_jobs.py` 提供一条正式生成链和四条分析候选链（遵循
+`api/routers/emerging_jobs.py` 仅保留正式生成链（遵循
 `AccessControlledRoute` + `require_workspace` + `api_success/api_error` 约定，契约与
 `contracts/api/openapi.yaml` 一致）：
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | `POST` | `/api/v1/emerging-jobs/generate` | `CATALOG_EDIT` | 从岗位方向和真实证据生成并直接发布正式岗位；需要 `Idempotency-Key`；成功返回 201/published |
-| `POST` | `/api/v1/emerging-jobs/analyze` | `CATALOG_EDIT` | 触发一轮分析，返回运行摘要（`novelty_threshold`、`min_cluster_members` 可选） |
-| `GET` | `/api/v1/emerging-jobs/candidates` | `CATALOG_READ` | 分页查询候选（`page`/`page_size`） |
-| `GET` | `/api/v1/emerging-jobs/candidates/{candidate_id}` | `CATALOG_READ` | 查询候选详情（成员 + 技能画像），不存在返回 404 |
-| `PATCH` | `/api/v1/emerging-jobs/candidates/{candidate_id}` | `CATALOG_EDIT` | 编辑分析候选的名称、摘要或状态；不创建正式岗位 |
 
-`EmergingRoleAnalyzeRequest`、`EmergingRoleGenerateRequest` 和候选编辑请求均继承项目统一的
+历史上有 `POST /emerging-jobs/analyze` 与 `GET/PATCH /emerging-jobs/candidates*` 四条候选链路由，已下线删除。
+
+`EmergingRoleGenerateRequest` 继承项目统一的
 `StrictRequestModel`（`extra=forbid`），并带边界校验。生成请求的岗位方向为 8—1,000 个有效字符，
 可选 field、level 和 WebSearch 辅助开关；公开搜索不能替代正式技能 Evidence。
 
@@ -365,9 +365,9 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 
 ---
 
-## 8. 评测机制（`discovery/evaluate.py`）
+## 8. 评测机制（历史；`discovery/evaluate.py` 已随分析链下线）
 
-针对路线图"评测新兴岗位发现效果"，提供四个确定性指标：
+评测层曾提供四个确定性指标（历史报告见 `docs/research/新兴岗位发现*.md`）：
 
 | 指标 | 定义 | 用途 |
 | --- | --- | --- |
@@ -384,16 +384,16 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 
 | 测试文件 | 覆盖 |
 | --- | --- |
-| `tests/unit/test_emerging_discovery.py` | 算法与管线单测（画像构建、新颖度、聚类、候选聚合、评测指标、边界条件） |
-| `tests/unit/test_emerging_discovery_e2e.py` | E2E 工具脚本的确定性纯逻辑（安全守卫、解析、报告结构、HTTP 调用分发） |
-| `tests/unit/test_migrations.py` | 迁移链与单一 head 守卫，包含 `0051 → 0042 → 0052` 历史链接及当前后续链 |
+| `tests/unit/test_emerging_discovery.py` | 算法与管线单测（画像构建、新颖度、聚类、候选聚合、软技能清洗、边界条件） |
+| `tests/unit/test_emerging_generate_tool.py` | Agent 审批工具 `emerging_jobs.generate` 的契约、摘要、输出投影与执行端口 |
+| `tests/unit/test_migrations.py` | 迁移链与单一 head 守卫，包含 `0094 → 0095` 删表迁移及历史链 |
 | `tests/unit/test_main.py` / `test_contracts.py` | 路由注册与 OpenAPI 契约一致性 |
 | `tests/unit/test_directed_job_generation*.py` | 定向生成 API、Evidence/方向/质量 fail-closed、幂等与直接发布契约 |
 
-配套工具脚本 `tools/run_emerging_discovery_e2e.py`：面向本地开发库的候选分析 HTTP 冒烟验证，
-验证 `analyze` / `candidates` / `candidates/{id}` 三端点契约与工作区作用域，并在 `finally` 中按本次
-`discovery_run_id` 精确清理并验证零残留。它不覆盖当前新增的正式生成和候选编辑端点；这两条由
-定向单元/契约测试和正式业务 E2E 单独验证。
+历史上的 `test_emerging_discovery_e2e.py`、`test_emerging_llm_refine.py`、
+`test_emerging_eval_contract.py`、`test_agent_emerging_jobs_tool.py` 及配套
+`tools/run_emerging_discovery_e2e.py`、`tools/benchmark_emerging_*.py` 已随分析链下线删除；
+离线评测结论存档于 `docs/research/` 下的三份历史评测报告。
 
 ---
 

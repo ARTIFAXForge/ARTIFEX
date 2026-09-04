@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.agent.checkpoint import (
     AuthoritativeCheckpointHead,
@@ -92,10 +93,8 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_SEARCH_TOOL,
     bind_data_source_search_tool,
 )
-from artifex.agent.tools.emerging_jobs import (
-    EMERGING_ANALYZE_TOOL,
-    EMERGING_CANDIDATES_TOOL,
-    bind_emerging_candidates_tool,
+from artifex.agent.tools.emerging_jobs_generate import (
+    EMERGING_GENERATE_TOOL,
 )
 from artifex.agent.tools.graph_reads import (
     FIELD_GRAPH_GET_TOOL,
@@ -161,6 +160,7 @@ from artifex.models.agent_action import (
     AgentToolInvocation,
 )
 from artifex.models.identity import User, Workspace, WorkspaceMembership
+from artifex.discovery.job_generator import DirectedJobGenerationService
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
@@ -197,8 +197,7 @@ _F1B_FROZEN_TOOLS = (
     LEARNING_PATH_GET_TOOL,
     RESUME_SEARCH_TOOL,
     RESUME_PROFILE_GET_TOOL,
-    EMERGING_ANALYZE_TOOL,
-    EMERGING_CANDIDATES_TOOL,
+    EMERGING_GENERATE_TOOL,
     ECOSYSTEM_TRENDS_TOOL,
     EVALUATION_GET_TOOL,
     WEB_SEARCH_TOOL,
@@ -304,11 +303,16 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         neo4j_session_factory: Neo4jSessionFactory | None = None,
         web_search_service: WebSearchService | None = None,
         catalog_semantic_index: CatalogSemanticIndex | None = None,
+        directed_job_generation_factory: Callable[
+            [AsyncSession], DirectedJobGenerationService
+        ]
+        | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
+        self._directed_job_generation_factory = directed_job_generation_factory
         self._web_search_service = web_search_service or build_web_search_service(
             settings
         )
@@ -347,8 +351,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             bind_learning_path_get_tool(session_factory),
             bind_resume_search_tool(session_factory),
             bind_resume_profile_get_tool(session_factory),
-            EMERGING_ANALYZE_TOOL,
-            bind_emerging_candidates_tool(session_factory),
+            EMERGING_GENERATE_TOOL,
             bind_ecosystem_trends_tool(session_factory),
             bind_evaluation_get_tool(session_factory),
             bind_web_search_tool(self._web_search_service),
@@ -467,6 +470,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 self._session_factory,
                 claim,
                 self._settings,
+                directed_job_generation_factory=self._directed_job_generation_factory,
             ),
             safety_gateway=SafetyGateway(
                 manifests=default_manifests(),
@@ -485,7 +489,6 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     {
                         "data_sources",
                         "ecosystem_trends",
-                        "emerging_jobs",
                         "evaluations",
                         "evolution",
                         "fields",
@@ -507,7 +510,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 writable_resources=frozenset(
                     {
                         "data_sources",
-                        "emerging_jobs",
+                        "jobs",
                         "job_graphs",
                         "job_postings",
                         "matches",

@@ -29,6 +29,7 @@ import {
 } from './api.ts'
 
 const originalFetch = globalThis.fetch
+const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 type RecordedRequest = {
   url: string
@@ -206,7 +207,7 @@ describe('resume-parse real backend integration', () => {
       ) {
         return success(queueResponse)
       }
-      if (url === '/api/v1/resume-workbench/stats/today') {
+      if (url.startsWith('/api/v1/resume-workbench/stats/today')) {
         return success(statsResponse)
       }
       throw new Error(`unexpected request: ${url}`)
@@ -229,7 +230,13 @@ describe('resume-parse real backend integration', () => {
           url: '/api/v1/resume-workbench/queue?page=2&page_size=5&status=confirmed&keyword=%E5%BC%A0+%E6%98%8E',
           method: 'GET',
         },
-        { url: '/api/v1/resume-workbench/stats/today', method: 'GET' },
+        {
+          // 今日概览按时区划自然日，必须带上浏览器时区，否则它和队列时间的
+          // 渲染口径会在非 UTC+8 环境下互相矛盾（F077）。断言里的时区取自运行
+          // 环境本身，不写死——写死就等于把这条测试绑在某一个 TZ 上。
+          url: `/api/v1/resume-workbench/stats/today?timezone=${encodeURIComponent(browserTimeZone)}`,
+          method: 'GET',
+        },
       ],
     )
   })
@@ -462,12 +469,35 @@ describe('resume-parse real backend integration', () => {
   it('creates, previews and restores immutable edit versions', async () => {
     stubFetch((url, init) => {
       if (url === '/api/v1/resumes/resume%2F1/versions' && init.method === 'POST') {
+        // 结构化经历逐字段回传，并带上 source_index 指回原记录（F046）。
         assert.deepEqual(JSON.parse(String(init.body)), {
           candidate_name: '张明',
           work_experience_years: 3,
-          education: ['示例大学 · 本科'],
-          work_experiences: ['示例科技 · 工程师'],
-          project_experiences: ['检索平台'],
+        education: [{
+          source_index: 0,
+          school: '示例大学',
+          major: '人工智能',
+          degree: '本科',
+          start_date: '2018-09',
+          end_date: '2022-06',
+          description: null,
+        }],
+        work_experiences: [{
+          source_index: 0,
+          company: '示例科技',
+          title: '后端工程师',
+          start_date: '2022-07',
+          end_date: '至今',
+          description: null,
+        }],
+        project_experiences: [{
+          source_index: null,
+          project_name: '检索平台',
+          role: '核心开发',
+          start_date: null,
+          end_date: null,
+          description: null,
+        }],
           skills: [{ name: 'Python', level: '熟练' }],
           change_reason: '更新近期经历',
           expected_parse_run_id: 'run_3',
@@ -493,9 +523,31 @@ describe('resume-parse real backend integration', () => {
     const created = await createResumeEditVersion('resume/1', {
       candidate_name: '张明',
       work_experience_years: 3,
-      education: ['示例大学 · 本科'],
-      work_experiences: ['示例科技 · 工程师'],
-      project_experiences: ['检索平台'],
+      education: [{
+        source_index: 0,
+        school: '示例大学',
+        major: '人工智能',
+        degree: '本科',
+        start_date: '2018-09',
+        end_date: '2022-06',
+        description: null,
+      }],
+      work_experiences: [{
+        source_index: 0,
+        company: '示例科技',
+        title: '后端工程师',
+        start_date: '2022-07',
+        end_date: '至今',
+        description: null,
+      }],
+      project_experiences: [{
+        source_index: null,
+        project_name: '检索平台',
+        role: '核心开发',
+        start_date: null,
+        end_date: null,
+        description: null,
+      }],
       skills: [{ name: 'Python', level: '熟练' }],
       change_reason: '更新近期经历',
       expected_parse_run_id: 'run_3',

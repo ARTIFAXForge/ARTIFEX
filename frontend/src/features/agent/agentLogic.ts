@@ -521,14 +521,14 @@ const actionToolLabels: Record<string, string> = {
   'job_postings.import': '导入岗位 JD',
   'graphs.generate_job': '生成岗位能力图谱',
   'matching.create_match': '创建人岗匹配分析',
-  'emerging_jobs.analyze': '分析新兴岗位',
+  'emerging_jobs.generate': '生成并发布新岗位',
 }
 const actionToolLabelsEn: Record<string, string> = {
   'data_sources.create': 'Create data source',
   'job_postings.import': 'Import job descriptions',
   'graphs.generate_job': 'Generate job capability graph',
   'matching.create_match': 'Create job-candidate match',
-  'emerging_jobs.analyze': 'Analyze emerging jobs',
+  'emerging_jobs.generate': 'Generate and publish new role',
 }
 
 const actionFieldLabels: Record<string, string> = {

@@ -394,7 +394,7 @@ class AgentRunArtifactData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     artifact_kind: Literal[
-        "emerging_role_analysis",
+        "generated_role",
         "job_graph",
         "match_report",
         "job_posting_import",

@@ -16,6 +16,11 @@ import './WorkspaceRail.css'
 
 type WorkspaceRailProps = {
   activeSection: WorkspaceSection
+  /**
+   * 是否由侧栏的用户菜单消费 SSO 绑定回调。侧栏在 <960px 被 CSS 隐藏，那时回调
+   * 归顶栏那个菜单，否则绑定结果会渲染进一个看不见的组件。
+   */
+  handleSSOBindingCallback?: boolean
   user: CurrentUser
   currentWorkspace: WorkspaceAccessItem
   switchingWorkspaceId: string | null
@@ -128,6 +133,7 @@ function RailGroup({
 
 export function WorkspaceRail({
   activeSection,
+  handleSSOBindingCallback,
   user,
   currentWorkspace,
   switchingWorkspaceId,
@@ -219,6 +225,7 @@ export function WorkspaceRail({
       <div className="workspace-navigation__footer">
         <UserMenu
           placement="rail"
+          handleSSOBindingCallback={handleSSOBindingCallback}
           user={user}
           isLogoutPending={isLogoutPending}
           onLogout={onLogout}

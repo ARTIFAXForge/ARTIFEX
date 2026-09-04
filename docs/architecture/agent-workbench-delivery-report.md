@@ -116,7 +116,7 @@
 
 | Tool | artifact_kind | 标识 |
 | --- | --- | --- |
-| `emerging_jobs.analyze@1` | `emerging_role_analysis` | `discovery_run_id` |
+| `emerging_jobs.generate@1` | `generated_role` | `job_id` |
 | `graphs.generate_job@1` | `job_graph` | `job_id` |
 | `matching.create_match@1` | `match_report` | `match_id` |
 | `job_postings.import@1` | `job_posting_import` | `task_id` |

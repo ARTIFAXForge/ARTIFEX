@@ -144,19 +144,12 @@ def default_manifests() -> dict[str, ToolSecurityManifest]:
             read_resources=frozenset({"ecosystem_trends"}),
             max_records_per_call=20,
         ),
-        "emerging_jobs.candidates": ToolSecurityManifest(
-            tool="emerging_jobs.candidates",
-            operation="read",
-            default_risk=RiskLevel.R1,
-            read_resources=frozenset({"emerging_jobs"}),
-            max_records_per_call=100,
-        ),
-        "emerging_jobs.analyze": ToolSecurityManifest(
-            tool="emerging_jobs.analyze",
+        "emerging_jobs.generate": ToolSecurityManifest(
+            tool="emerging_jobs.generate",
             operation="persistent_write",
             default_risk=RiskLevel.R2,
-            read_resources=frozenset({"jobs", "knowledge"}),
-            write_resources=frozenset({"emerging_jobs"}),
+            read_resources=frozenset({"jobs", "knowledge", "ecosystem_trends"}),
+            write_resources=frozenset({"jobs", "data_sources"}),
             persistent_side_effect=True,
             approval_required=True,
         ),

@@ -985,7 +985,7 @@ def _project(tool: str, output: object, version: str = "1") -> AgentRunArtifact 
 def test_projection_registry_covers_only_reviewed_write_tools() -> None:
     assert projected_tool_refs() == (
         "data_sources.create@1",
-        "emerging_jobs.analyze@1",
+        "emerging_jobs.generate@1",
         "graphs.generate_job@1",
         "job_postings.import@1",
         "matching.create_match@1",
@@ -1091,8 +1091,8 @@ def test_projection_skips_links_whose_target_is_missing() -> None:
 
 def test_projection_maps_each_registered_tool_to_its_artifact_kind() -> None:
     cases = {
-        ("emerging_jobs.analyze", "discovery_run_id"): (
-            AgentRunArtifactKind.EMERGING_ROLE_ANALYSIS
+        ("emerging_jobs.generate", "job_id"): (
+            AgentRunArtifactKind.GENERATED_ROLE
         ),
         ("graphs.generate_job", "job_id"): AgentRunArtifactKind.JOB_GRAPH,
         ("matching.create_match", "match_id"): AgentRunArtifactKind.MATCH_REPORT,

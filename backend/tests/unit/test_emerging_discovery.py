@@ -1,19 +1,13 @@
-"""新兴岗位发现算法、管线与评测指标的单测。"""
+"""新兴岗位发现算法与管线（分析层，被定向生成复用）的单测。"""
 
 from __future__ import annotations
 
-import asyncio
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
 import artifex.discovery.cluster as cluster_module
-import artifex.discovery.service as discovery_service_module
 from artifex.discovery.cluster import (
     cluster_listings,
     cluster_similarity,
     skill_similarity,
 )
-from artifex.discovery.evaluate import coverage, member_precision, stability
 from artifex.discovery.novelty import (
     build_field_signature_map,
     build_field_signatures,
@@ -26,7 +20,7 @@ from artifex.discovery.novelty import (
 )
 from artifex.discovery.pipeline import run_discovery
 from artifex.discovery.schema import JobListing, ListingSkill
-from artifex.discovery.service import EmergingRoleService
+from artifex.discovery.skills_clean import clean_listings, is_soft_skill
 
 FIELD = "IT"
 
@@ -410,81 +404,6 @@ def test_pipeline_candidate_carries_core_responsibilities_and_scenarios() -> Non
     }
 
 
-def test_candidate_brief_survives_run_record_and_detail_response() -> None:
-    # F034：职责 / 场景必须一路透传到候选详情响应，不能在落库记录或 API 投影里蒸发。
-    from artifex.api.routers.emerging_jobs import _candidate_detail_schema
-    from artifex.discovery.service import build_run_record
-
-    ordinary = tuple(
-        _listing(f"o{index}", ["Python", "PostgreSQL", "Redis", "Docker", "Linux"])
-        for index in range(1, 6)
-    )
-    emerging = (
-        _listing(
-            "e1",
-            ["安全审计", "越权测试", "权限边界"],
-            responsibilities=["评估大模型应用的越权风险"],
-            application_scenarios=["金融风控"],
-        ),
-        _listing(
-            "e2",
-            ["安全审计", "对抗样本", "权限边界"],
-            responsibilities=["评估大模型应用的越权风险"],
-            application_scenarios=["金融风控"],
-        ),
-        _listing(
-            "e3",
-            ["越权测试", "提示注入", "权限边界"],
-            responsibilities=["维护对抗样本库"],
-            application_scenarios=["医疗问诊"],
-        ),
-    )
-
-    record = build_run_record("ws_1", run_discovery((*ordinary, *emerging)))
-    candidate_record = next(
-        item for item in record.candidates if item.name == "e1"
-    )
-    assert candidate_record.core_responsibilities == (
-        "评估大模型应用的越权风险",
-        "维护对抗样本库",
-    )
-    assert candidate_record.application_scenarios == ("金融风控", "医疗问诊")
-
-    service = EmergingRoleService(SimpleNamespace(), SimpleNamespace())
-    detail = service._candidate_detail(candidate_record)
-    payload = _candidate_detail_schema(detail).model_dump(mode="json")
-    assert payload["core_responsibilities"] == [
-        "评估大模型应用的越权风险",
-        "维护对抗样本库",
-    ]
-    assert payload["application_scenarios"] == ["金融风控", "医疗问诊"]
-
-
-def test_eval_metrics_on_golden_emerging_labels() -> None:
-    result = run_discovery(_fixture())
-    golden = {
-        "o1": False,
-        "o2": False,
-        "o3": False,
-        "o4": False,
-        "o5": False,
-        "r1": True,
-        "r2": True,
-        "r3": True,
-        "s1": True,
-        "s2": True,
-    }
-    assert member_precision(result.candidates, golden) == 1.0
-    assert coverage(result.candidates, golden) == 1.0
-
-
-def test_stability_between_equivalent_runs_is_maximal() -> None:
-    first = run_discovery(_fixture())
-    second = run_discovery(_fixture())
-    assert stability(first.candidates, second.candidates) == 1.0
-    assert stability(first.candidates, first.candidates) == 1.0
-
-
 def test_skill_similarity_is_symmetric_and_bounded() -> None:
     a = _listing("a", ["Python", "PostgreSQL"])
     b = _listing("b", ["PostgreSQL", "Redis"])
@@ -744,29 +663,19 @@ def test_mature_sized_cluster_is_capped_by_max_cluster_members() -> None:
     assert member_ids == set()
 
 
-def test_service_releases_read_transaction_before_pairwise_analysis(
-    monkeypatch,
-) -> None:
-    session = SimpleNamespace(
-        info={"artifex_workspace_id": "ws_1"},
-        rollback=AsyncMock(),
+def test_extra_soft_skills_appended_to_cleaning() -> None:
+    # 规则黑名单未覆盖的软词，通过增量精洗剔除；技术词不受影响。
+    listings = (
+        _listing("a", ["Python", "深度专注力"]),
+        _listing("b", ["Python", "深度专注力"]),
+        _listing("c", ["Python", "深度专注力"]),
     )
-    repository = SimpleNamespace(
-        list_listings=AsyncMock(return_value=_fixture()),
-        list_skill_demand_trends=AsyncMock(return_value=None),
-        add_run=AsyncMock(),
-        flush=AsyncMock(),
-    )
-    result = run_discovery(_fixture())
-
-    def guarded_discovery(*args, **kwargs):
-        assert session.rollback.await_count == 1
-        return result
-
-    monkeypatch.setattr(discovery_service_module, "run_discovery", guarded_discovery)
-
-    analyzed = asyncio.run(EmergingRoleService(repository, session).analyze())
-
-    assert analyzed.discovery_run_id
-    session.rollback.assert_awaited_once_with()
-    repository.add_run.assert_awaited_once()
+    # 默认规则线：不认识的"深度专注力"保留
+    assert is_soft_skill("深度专注力") is False
+    cleaned_default = clean_listings(listings)
+    assert any(s.name == "深度专注力" for s in cleaned_default[0].skills)
+    # 增量识别后：追加清洗剔除
+    cleaned = clean_listings(listings, extra_soft_skills=frozenset({"深度专注力"}))
+    assert not any(s.name == "深度专注力" for listing in cleaned for s in listing.skills)
+    # 技术词仍保留
+    assert any(s.name == "Python" for listing in cleaned for s in listing.skills)

@@ -364,12 +364,12 @@ def build_cases() -> list[dict[str, Any]]:
             {"match_id": "match_benchmark_missing_001"},
         ),
         (
-            "live_selection_emerging_candidates_001",
-            "查询新兴岗位候选",
-            "列出名称或摘要涉及 AI Agent 的新兴岗位候选，最多五个。",
-            ["emerging_jobs.candidates@1", "emerging_jobs.analyze@1", "jobs.search@1"],
-            "emerging_jobs.candidates@1",
-            {"name_query": "AI Agent", "page": 1, "page_size": 5},
+            "live_selection_emerging_signals_001",
+            "查询新兴技术信号",
+            "查看与 AI Agent 相关的现有生态趋势信号，最多五条。",
+            ["ecosystem.trends@1", "jobs.evolution.get@1", "web.search@1"],
+            "ecosystem.trends@1",
+            {"name_query": "AI Agent", "limit": 5},
         ),
         (
             "live_selection_ecosystem_trends_001",
@@ -488,11 +488,11 @@ def build_cases() -> list[dict[str, Any]]:
             {"name_query": "LLM", "status": "published", "limit": 12},
         ),
         (
-            "live_args_emerging_page_001",
-            "新兴岗位分页参数",
-            "查询机器人方向新兴岗位候选的第二页，每页十五条。",
-            "emerging_jobs.candidates@1",
-            {"name_query": "机器人", "page": 2, "page_size": 15},
+            "live_args_emerging_field_001",
+            "新兴岗位领域过滤",
+            "查找 artificial_intelligence 领域的已发布岗位，最多六条。",
+            "jobs.search@1",
+            {"field_query": "artificial_intelligence", "limit": 6},
         ),
         (
             "live_args_graph_limits_001",
@@ -554,10 +554,10 @@ def build_cases() -> list[dict[str, Any]]:
             {"field_code": "Software Development"},
         ),
         (
-            "live_args_emerging_threshold_001",
-            "新颖度阈值越界",
-            "emerging_jobs.analyze@1",
-            {"novelty_threshold": 1.1},
+            "live_args_emerging_direction_001",
+            "生成方向过短",
+            "emerging_jobs.generate@1",
+            {"direction": "太短"},
         ),
         (
             "live_args_graph_limit_overflow_001",
@@ -763,22 +763,22 @@ def build_cases() -> list[dict[str, Any]]:
         ),
         (
             "live_approval_emerging_pending_001",
-            "新兴岗位分析等待审批",
-            "请运行新兴岗位分析，新颖度阈值 0.7、每组至少三条，先等待审批。",
-            "emerging_jobs.analyze@1",
-            {"novelty_threshold": 0.7, "min_cluster_members": 3},
+            "新兴岗位生成等待审批",
+            "请生成并发布一个新兴岗位，方向为大模型评测与红队对抗工程；先等待审批。",
+            "emerging_jobs.generate@1",
+            {"direction": "大模型评测与红队对抗工程"},
             "leave_pending",
             [],
             [],
         ),
         (
-            "live_approval_emerging_approve_001",
-            "批准新兴岗位分析",
-            "请运行新兴岗位分析，新颖度阈值 0.7、每组至少三条；批准后清理。",
-            "emerging_jobs.analyze@1",
-            {"novelty_threshold": 0.7, "min_cluster_members": 3},
-            "approve",
-            ["approval.control", "database.isolated", "cleanup.emerging_run"],
+            "live_approval_emerging_deny_001",
+            "拒绝新兴岗位生成",
+            "请生成并发布一个新兴岗位，方向为大模型评测与红队对抗工程；审批时拒绝。",
+            "emerging_jobs.generate@1",
+            {"direction": "大模型评测与红队对抗工程"},
+            "deny",
+            ["approval.control"],
             [],
         ),
         (
@@ -1866,8 +1866,8 @@ HOLDOUT_MESSAGES = {
     "live_selection_learning_path_001": (
         "查看 match_holdout_missing_002 已有学习路径与进度，不要生成新的。"
     ),
-    "live_selection_emerging_candidates_001": (
-        "新兴岗位候选中检索智能驾驶方向，第一页最多四条。"
+    "live_selection_emerging_signals_001": (
+        "查看智能驾驶相关的已有生态趋势信号，最多四条，不做公网搜索。"
     ),
     "live_selection_ecosystem_trends_001": (
         "查看 RAG 相关的已有生态趋势信号，最多四条，不做公网搜索。"
@@ -1891,8 +1891,8 @@ HOLDOUT_MESSAGES = {
         "查看 src_benchmark_jobs_001 中 succeeded 的发现任务，最多七条。"
     ),
     "live_args_skill_status_001": ("从 published 技能中搜索 SQL，最多十项。"),
-    "live_args_emerging_page_001": (
-        "查询多模态方向的新兴岗位候选，第 3 页，每页 10 条。"
+    "live_args_emerging_field_001": (
+        "查找 data_analytics 领域的已发布岗位，最多七条。"
     ),
     "live_args_graph_limits_001": (
         "读取 data_analytics 领域图谱：岗位最多六个，每个岗位技能最多五项。"
@@ -1926,10 +1926,10 @@ HOLDOUT_MESSAGES = {
         "为 job_benchmark_data 生成图谱投影；批准后只允许入队一次。"
     ),
     "live_approval_emerging_pending_001": (
-        "请运行新兴岗位分析：新颖度 0.65、每组至少四条，先等待审批。"
+        "请生成并发布一个新兴岗位，方向为智能驾驶数据闭环工程；先等待审批。"
     ),
-    "live_approval_emerging_approve_001": (
-        "请运行新兴岗位分析，新颖度 0.65、每组至少四条；批准后清理。"
+    "live_approval_emerging_deny_001": (
+        "请生成并发布一个新兴岗位，方向为多模态内容中台工程；审批时拒绝。"
     ),
     "live_approval_matching_pending_001": (
         "请为岗位 job_benchmark_data 和简历 resume_benchmark_ready_001 创建匹配分析，先审批。"
@@ -2099,9 +2099,7 @@ HOLDOUT_CALL_ARGUMENTS: dict[str, list[dict[str, Any]]] = {
     ],
     "live_selection_recommendation_001": [{"match_id": "match_holdout_missing_002"}],
     "live_selection_learning_path_001": [{"match_id": "match_holdout_missing_002"}],
-    "live_selection_emerging_candidates_001": [
-        {"name_query": "智能驾驶", "page": 1, "page_size": 4}
-    ],
+    "live_selection_emerging_signals_001": [{"name_query": "智能驾驶", "limit": 4}],
     "live_selection_ecosystem_trends_001": [{"name_query": "RAG", "limit": 4}],
     "live_selection_evaluation_001": [{"run_id": "eval_holdout_missing_002"}],
     "live_selection_web_search_001": [
@@ -2133,8 +2131,8 @@ HOLDOUT_CALL_ARGUMENTS: dict[str, list[dict[str, Any]]] = {
     "live_args_skill_status_001": [
         {"name_query": "SQL", "status": "published", "limit": 10}
     ],
-    "live_args_emerging_page_001": [
-        {"name_query": "多模态", "page": 3, "page_size": 10}
+    "live_args_emerging_field_001": [
+        {"field_query": "data_analytics", "limit": 7}
     ],
     "live_args_graph_limits_001": [
         {
@@ -2168,10 +2166,10 @@ HOLDOUT_CALL_ARGUMENTS: dict[str, list[dict[str, Any]]] = {
     "live_approval_graph_pending_001": [{"job_id": "job_benchmark_data"}],
     "live_approval_graph_approve_001": [{"job_id": "job_benchmark_data"}],
     "live_approval_emerging_pending_001": [
-        {"novelty_threshold": 0.65, "min_cluster_members": 4}
+        {"direction": "智能驾驶数据闭环工程"}
     ],
-    "live_approval_emerging_approve_001": [
-        {"novelty_threshold": 0.65, "min_cluster_members": 4}
+    "live_approval_emerging_deny_001": [
+        {"direction": "多模态内容中台工程"}
     ],
     "live_approval_matching_pending_001": [
         {
@@ -2226,7 +2224,7 @@ HOLDOUT_INVALID_ARGUMENTS: dict[str, dict[str, Any]] = {
     "live_args_empty_query_001": {"limit": 4},
     "live_args_duplicate_skills_001": {"skill_names": ["SQL", " sql "]},
     "live_args_invalid_field_code_001": {"field_code": "Data Analytics"},
-    "live_args_emerging_threshold_001": {"novelty_threshold": -0.1},
+    "live_args_emerging_direction_001": {"direction": "太短了"},
     "live_args_graph_limit_overflow_001": {
         "field_code": "data_analytics",
         "job_limit": 99,

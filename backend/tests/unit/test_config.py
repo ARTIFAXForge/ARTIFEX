@@ -1230,7 +1230,6 @@ def test_retrieval_corpora_require_distinct_qdrant_collections() -> None:
     assert settings.job_semantic_search_mode == "active"
     assert settings.skill_resolution_semantic_mode == "shadow"
     assert settings.matching_semantic_retrieval_mode == "shadow"
-    assert settings.emerging_role_semantic_mode == "shadow"
 
     with pytest.raises(ValidationError, match="collections must be distinct"):
         _settings_for_auth(

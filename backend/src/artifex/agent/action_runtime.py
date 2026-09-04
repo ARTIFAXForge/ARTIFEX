@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -11,10 +11,11 @@ from uuid import uuid4
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.agent.action_integrity import (
     validate_data_source_create_action,
-    validate_emerging_analyze_action,
+    validate_emerging_generate_action,
     validate_job_graph_generate_action,
     validate_job_postings_import_action,
     validate_matching_create_action,
@@ -52,14 +53,12 @@ from artifex.agent.tools.data_sources import (
     DATA_SOURCE_CREATE_TOOL,
     data_source_create_safe_summary,
 )
-from artifex.agent.tools.emerging_jobs import (
-    EMERGING_ANALYZE_TOOL,
-    EmergingAnalyzeToolInput,
-    EmergingAnalyzeToolOutput,
-    emerging_analyze_output,
-    emerging_analyze_resource_bindings,
-    emerging_analyze_safe_summary,
-    emerging_listed_snapshot_digest,
+from artifex.agent.tools.emerging_jobs_generate import (
+    EMERGING_GENERATE_TOOL,
+    EmergingGenerateToolInput,
+    EmergingGenerateToolOutput,
+    emerging_generate_output,
+    emerging_generate_safe_summary,
 )
 from artifex.agent.tools.execution import ToolActionPortError
 from artifex.agent.tools.graphs import (
@@ -91,12 +90,12 @@ from artifex.agent.tools.matching import (
 from artifex.agent.tools.spec import RegisteredTool
 from artifex.core.settings import Settings
 from artifex.cleaning import JobPostingCleaner
-from artifex.discovery.pipeline import (
-    DEFAULT_MIN_CLUSTER_MEMBERS,
-    DEFAULT_NOVELTY_THRESHOLD,
-    run_discovery,
+from artifex.discovery.job_generator import (
+    DirectedJobGenerationService,
+    JobGenerationConflictError,
+    JobGenerationEvidenceInsufficientError,
+    JobGenerationLLMUnavailableError,
 )
-from artifex.discovery.service import build_run_record
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.ingestion.data_source_service import (
     CreateDataSourceCommand,
@@ -113,6 +112,17 @@ from artifex.matching.service import (
     JobNotFoundError,
     MatchingService,
     ResumeNotFoundError,
+)
+from artifex.ontology.extraction_revision import (
+    ExtractionRevisionConflictError,
+    ExtractionRevisionIdempotencyConflictError,
+    ExtractionValidationError,
+)
+from artifex.ontology.job_service import (
+    EvidenceNotFoundError,
+    JobConflictError,
+    JobFieldNotFoundError,
+    SkillNotFoundError,
 )
 from artifex.models.agent import (
     AgentRun,
@@ -138,7 +148,6 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
-from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.matching import MatchingRepository
@@ -180,10 +189,6 @@ class _MatchingResourceChangedError(RuntimeError):
     pass
 
 
-class _EmergingInputChangedError(RuntimeError):
-    pass
-
-
 class AgentToolReceiptOutputIntegrityError(RuntimeError):
     """A persisted succeeded Receipt cannot prove its immutable output."""
 
@@ -196,10 +201,15 @@ class PostgresToolActionPort:
         session_factory: AsyncSessionFactory,
         claim: RunLeaseClaim,
         settings: Settings,
+        directed_job_generation_factory: Callable[
+            [AsyncSession], DirectedJobGenerationService
+        ]
+        | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._claim = claim
         self._settings = settings
+        self._directed_job_generation_factory = directed_job_generation_factory
 
     async def propose(
         self,
@@ -422,29 +432,11 @@ class PostgresToolActionPort:
                 matching_create_resource_bindings(preparation, summary),
             )
         if exact_ref == (
-            EMERGING_ANALYZE_TOOL.spec.name,
-            EMERGING_ANALYZE_TOOL.spec.version,
-        ) and isinstance(value, EmergingAnalyzeToolInput):
-            repository = EmergingRoleDiscoveryRepository(session)
-            listings = await repository.list_listings()
-            await session.rollback()
-            # O(n^2) CPU 密集计算，放线程池避免阻塞事件循环
-            result = await asyncio.to_thread(
-                run_discovery,
-                listings,
-                novelty_threshold=(
-                    value.novelty_threshold
-                    if value.novelty_threshold is not None
-                    else DEFAULT_NOVELTY_THRESHOLD
-                ),
-                min_cluster_members=(
-                    value.min_cluster_members
-                    if value.min_cluster_members is not None
-                    else DEFAULT_MIN_CLUSTER_MEMBERS
-                ),
-            )
-            summary = emerging_analyze_safe_summary(result)
-            return summary, emerging_analyze_resource_bindings(result, listings)
+            EMERGING_GENERATE_TOOL.spec.name,
+            EMERGING_GENERATE_TOOL.spec.version,
+        ) and isinstance(value, EmergingGenerateToolInput):
+            # 请求本身就是审批对象：无需读取或预计算，摘要只描述请求。
+            return emerging_generate_safe_summary(value), ()
         if exact_ref == (
             JOB_POSTINGS_IMPORT_TOOL.spec.name,
             JOB_POSTINGS_IMPORT_TOOL.spec.version,
@@ -644,10 +636,10 @@ class PostgresToolActionPort:
                         live=live,
                     )
                 if exact_ref == (
-                    EMERGING_ANALYZE_TOOL.spec.name,
-                    EMERGING_ANALYZE_TOOL.spec.version,
+                    EMERGING_GENERATE_TOOL.spec.name,
+                    EMERGING_GENERATE_TOOL.spec.version,
                 ):
-                    return await self._execute_emerging_analyze(
+                    return await self._execute_emerging_generate(
                         session,
                         pending=pending,
                         decision_resume=decision_resume,
@@ -952,7 +944,7 @@ class PostgresToolActionPort:
             output=output,
         )
 
-    async def _execute_emerging_analyze(
+    async def _execute_emerging_generate(
         self,
         session,
         *,
@@ -967,55 +959,69 @@ class PostgresToolActionPort:
         live: _LiveAuthorization,
     ) -> ToolObservation:
         if (
-            invocation.tool_name != EMERGING_ANALYZE_TOOL.spec.name
-            or invocation.tool_version != EMERGING_ANALYZE_TOOL.spec.version
-            or invocation.tool_spec_digest != EMERGING_ANALYZE_TOOL.spec.digest
+            invocation.tool_name != EMERGING_GENERATE_TOOL.spec.name
+            or invocation.tool_version != EMERGING_GENERATE_TOOL.spec.version
+            or invocation.tool_spec_digest != EMERGING_GENERATE_TOOL.spec.digest
         ):
             raise RuntimeError("Persisted Agent Tool spec binding changed")
-        _, _, resources = validate_emerging_analyze_action(invocation, action)
+        value, _ = validate_emerging_generate_action(invocation, action)
         if action.status != AgentActionStatus.APPROVED.value:
             raise RuntimeError("Approved Agent Decision has invalid Action state")
+        if self._directed_job_generation_factory is None:
+            return await self._fail_execution(
+                session,
+                locked=locked,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                context=context,
+                live=live,
+                error_code="TOOL_ACTION_UNSUPPORTED",
+            )
 
-        workspace_id = locked.run.workspace_id
-        emerging_repository = EmergingRoleDiscoveryRepository(session)
-        record = None
+        # 生成包含公开检索与 LLM 推理；服务在模型调用前会自行 rollback 释放
+        # 连接。先释放 Run 围栏锁，生成完成后再重建围栏并复核决策，已发布
+        # 岗位写入与 Receipt 在最终 commit 中原子生效。
+        await session.rollback()
         output: dict[str, Any] | None = None
-        analysis_error: str | None = None
+        generation_error: str | None = None
         try:
-            listings = await emerging_repository.list_listings()
-            if (
-                emerging_listed_snapshot_digest(listings)
-                != resources.listed_content_hash
-            ):
-                analysis_error = "EMERGING_INPUT_CHANGED"
+            service = self._directed_job_generation_factory(session)
+            result = await service.generate_and_publish(
+                direction=value.direction,
+                field=value.field,
+                level=value.level,
+                allow_web_search=value.allow_web_search,
+                idempotency_key=f"agent-action:{action.action_id}",
+                request_id=f"agent-action:{action.action_id}",
+            )
+            output = emerging_generate_output(result).model_dump(mode="json")
+        except JobGenerationEvidenceInsufficientError:
+            generation_error = "JOB_GENERATION_EVIDENCE_INSUFFICIENT"
+        except JobGenerationLLMUnavailableError:
+            generation_error = "JOB_GENERATION_LLM_UNAVAILABLE"
+        except (
+            JobGenerationConflictError,
+            JobConflictError,
+            ExtractionRevisionConflictError,
+            ExtractionRevisionIdempotencyConflictError,
+        ):
+            generation_error = "JOB_GENERATION_CONFLICT"
+        except (
+            JobFieldNotFoundError,
+            SkillNotFoundError,
+            EvidenceNotFoundError,
+            ExtractionValidationError,
+        ):
+            generation_error = "JOB_GENERATION_INVALID_EVIDENCE"
+        except IntegrityError:
+            generation_error = "JOB_GENERATION_CONFLICT"
+        except (TypeError, ValueError):
+            generation_error = "TOOL_OUTPUT_INVALID"
         finally:
-            # ``listings`` is an immutable DTO snapshot. End every Run/Action,
-            # authorization, and listing read lock before O(n^2) clustering.
-            await session.rollback()
-
-        if analysis_error is None:
-            try:
-                result = await asyncio.to_thread(
-                    run_discovery,
-                    listings,
-                    novelty_threshold=resources.novelty_threshold,
-                    min_cluster_members=resources.min_cluster_members,
-                )
-                if (
-                    result.analysis_version != resources.analysis_version
-                    or result.listed_count != resources.listed_count
-                    or result.novel_count != resources.novel_count
-                    or result.cluster_count != resources.cluster_count
-                    or result.candidate_count != resources.candidate_count
-                ):
-                    raise _EmergingInputChangedError
-                record = build_run_record(workspace_id, result)
-                output_model = emerging_analyze_output(record)
-                output = output_model.model_dump(mode="json")
-            except _EmergingInputChangedError:
-                analysis_error = "EMERGING_INPUT_CHANGED"
-            except (TypeError, ValueError):
-                analysis_error = "TOOL_OUTPUT_INVALID"
+            if generation_error is not None:
+                await session.rollback()
 
         reloaded = await self._relock_approved_execution(
             session,
@@ -1038,7 +1044,7 @@ class PostgresToolActionPort:
                 live=reloaded.live,
                 error_code=reloaded.error_code,
             )
-        if analysis_error is not None or record is None or output is None:
+        if generation_error is not None or output is None:
             return await self._fail_execution(
                 session,
                 locked=reloaded.locked,
@@ -1048,52 +1054,12 @@ class PostgresToolActionPort:
                 decision=reloaded.decision,
                 context=context,
                 live=reloaded.live,
-                error_code=analysis_error or "TOOL_OUTPUT_INVALID",
+                error_code=generation_error or "TOOL_OUTPUT_INVALID",
             )
 
-        try:
-            _, _, current_resources = validate_emerging_analyze_action(
-                reloaded.invocation,
-                reloaded.action,
-            )
-            current_listings = await emerging_repository.list_listings()
-            if (
-                current_resources != resources
-                or emerging_listed_snapshot_digest(current_listings)
-                != resources.listed_content_hash
-            ):
-                raise _EmergingInputChangedError
-            reloaded.action.status = AgentActionStatus.EXECUTING.value
-            reloaded.action.row_version += 1
-            reloaded.action.updated_at = reloaded.locked.now
-            async with session.begin_nested():
-                await emerging_repository.add_run(record)
-                await emerging_repository.flush()
-        except _EmergingInputChangedError:
-            return await self._fail_execution(
-                session,
-                locked=reloaded.locked,
-                repository=reloaded.repository,
-                invocation=reloaded.invocation,
-                action=reloaded.action,
-                decision=reloaded.decision,
-                context=context,
-                live=reloaded.live,
-                error_code="EMERGING_INPUT_CHANGED",
-            )
-        except IntegrityError:
-            return await self._fail_execution(
-                session,
-                locked=reloaded.locked,
-                repository=reloaded.repository,
-                invocation=reloaded.invocation,
-                action=reloaded.action,
-                decision=reloaded.decision,
-                context=context,
-                live=reloaded.live,
-                error_code="EMERGING_RESULT_CONFLICT",
-            )
-
+        reloaded.action.status = AgentActionStatus.EXECUTING.value
+        reloaded.action.row_version += 1
+        reloaded.action.updated_at = reloaded.locked.now
         return await self._succeed_execution(
             session,
             locked=reloaded.locked,
@@ -1856,10 +1822,10 @@ def _receipt_observation(
         ):
             output = CreateMatchToolOutput.model_validate(receipt.output)
         elif exact_ref == (
-            EMERGING_ANALYZE_TOOL.spec.name,
-            EMERGING_ANALYZE_TOOL.spec.version,
+            EMERGING_GENERATE_TOOL.spec.name,
+            EMERGING_GENERATE_TOOL.spec.version,
         ):
-            output = EmergingAnalyzeToolOutput.model_validate(receipt.output)
+            output = EmergingGenerateToolOutput.model_validate(receipt.output)
         elif exact_ref == (
             JOB_POSTINGS_IMPORT_TOOL.spec.name,
             JOB_POSTINGS_IMPORT_TOOL.spec.version,
@@ -1993,11 +1959,11 @@ def _is_supported_tool_value(tool: RegisteredTool, value: BaseModel) -> bool:
             value, CreateMatchToolInput
         )
     if exact_ref == (
-        EMERGING_ANALYZE_TOOL.spec.name,
-        EMERGING_ANALYZE_TOOL.spec.version,
+        EMERGING_GENERATE_TOOL.spec.name,
+        EMERGING_GENERATE_TOOL.spec.version,
     ):
-        return tool.spec.digest == EMERGING_ANALYZE_TOOL.spec.digest and isinstance(
-            value, EmergingAnalyzeToolInput
+        return tool.spec.digest == EMERGING_GENERATE_TOOL.spec.digest and isinstance(
+            value, EmergingGenerateToolInput
         )
     if exact_ref == (
         JOB_POSTINGS_IMPORT_TOOL.spec.name,

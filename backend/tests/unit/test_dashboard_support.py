@@ -151,6 +151,50 @@ def test_cleaning_validation_separates_operational_and_certified_metrics() -> No
     DashboardCleaningValidationData.model_validate(asdict(view))
 
 
+def test_cleaning_validation_marks_cross_source_metrics_unavailable_per_source() -> None:
+    """A single-source filter makes cross-source corroboration undefined.
+
+    The population is restricted to one ``source_id``, so ``source_count >= 2``
+    can never hold. Reporting the ratio anyway yields an ``available`` metric
+    that is permanently 0 -- read as "nothing corroborated", which is an
+    artefact of the filter rather than an observation.
+    """
+
+    _, window = prepare_comparison_windows(
+        from_=NOW - timedelta(days=7),
+        to=NOW,
+    )
+    view = build_cleaning_validation(
+        aggregate=CleaningAggregateRow(
+            raw_record_count=10,
+            cleaned_record_count=8,
+            duplicate_record_count=2,
+            removed_duplicate_segment_count=4,
+            retained_segment_count=36,
+            extraction_attempt_count=6,
+            valid_extraction_count=5,
+        ),
+        cross_source_rows=[
+            CrossSourceValidationRow("job_1", 1, 1, 1),
+            CrossSourceValidationRow("job_2", 1, 1, 1),
+        ],
+        evaluation_rows=[_evaluation_row()],
+        as_of=NOW,
+        window=window,
+        source_id="source_internal",
+    )
+
+    assert view.cross_source_coverage.status == "unavailable"
+    assert view.cross_source_coverage.value is None
+    assert view.cross_source_coverage.denominator == 0
+    assert view.cross_source_field_agreement.status == "unavailable"
+    assert view.cross_source_field_agreement.value is None
+    # Single-source metrics stay observable; only the cross-source pair is scoped out.
+    assert view.cleaning_coverage.value == 0.8
+    assert view.repeat_extraction_consistency.value == 0.75
+    DashboardCleaningValidationData.model_validate(asdict(view))
+
+
 def test_cleaning_validation_marks_empty_denominators_unavailable() -> None:
     _, window = prepare_comparison_windows(
         from_=NOW - timedelta(days=7),

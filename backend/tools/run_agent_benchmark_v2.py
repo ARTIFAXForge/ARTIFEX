@@ -1203,22 +1203,6 @@ def _cleanup_side_effects(
                     "select count(*) from outbox_events where workspace_id=%s and event_id=%s",
                     (case.workspace_id, identifier),
                 ).fetchone()
-            elif capability == "cleanup.emerging_run":
-                identifier = output.get("discovery_run_id")
-                if not isinstance(identifier, str):
-                    raise RuntimeError(
-                        "emerging cleanup Receipt has no discovery_run_id"
-                    )
-                deleted = connection.execute(
-                    "delete from emerging_role_discovery_runs "
-                    "where workspace_id=%s and discovery_run_id=%s",
-                    (case.workspace_id, identifier),
-                ).rowcount
-                remaining = connection.execute(
-                    "select count(*) from emerging_role_discovery_runs "
-                    "where workspace_id=%s and discovery_run_id=%s",
-                    (case.workspace_id, identifier),
-                ).fetchone()
             else:
                 raise RuntimeError(
                     f"unsupported exact cleanup capability: {capability}"

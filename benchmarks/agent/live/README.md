@@ -91,7 +91,7 @@ PYTHONPATH=src:. python tools/run_agent_benchmark_v2_parallel.py \
   --batch-id focused-fix-001 \
   --concurrency 5 \
   --embedded-agent-workers 5 \
-  --case-id live_args_emerging_page_001 \
+  --case-id live_args_emerging_field_001 \
   --case-id live_tool_repeated_read_001
 ```
 

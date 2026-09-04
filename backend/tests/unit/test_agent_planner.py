@@ -1100,9 +1100,9 @@ def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> N
             {"graphs.generate_job"},
         ),
         (
-            "查看新兴岗位发现分析历史",
-            {"emerging_jobs.candidates"},
-            {"emerging_jobs.analyze"},
+            "生成一个新兴岗位并发布",
+            {"emerging_jobs.generate", "jobs.search"},
+            set(),
         ),
         (
             "列出 src_jobs 中失败的发现任务",
@@ -1128,7 +1128,7 @@ def test_structured_planner_routes_large_catalog_to_current_task(
         permissions=tuple(Permission),
         maximum_risk=RiskLevel.R2,
     )
-    assert len(catalog) == 25
+    assert len(catalog) == 24
     runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
     planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
 
@@ -1204,51 +1204,6 @@ def test_structured_planner_denies_requested_write_missing_from_role_catalog() -
     assert result.model_name == "artifex-policy"
     assert "没有执行这项写操作的权限" in (result.turn.final_response or "")
     assert runtime.calls == []
-
-
-def test_structured_planner_recovers_explicit_emerging_direction_filter() -> None:
-    from artifex.agent.runtime import F1B_TOOL_REGISTRY
-
-    catalog = tuple(
-        tool
-        for tool in F1B_TOOL_REGISTRY.visible_tools(
-            mode=SupervisionMode.ASK_ME,
-            permissions=tuple(Permission),
-            maximum_risk=RiskLevel.R2,
-        )
-        if tool.name == "emerging_jobs.candidates"
-    )
-    runtime = FakeStructuredLLMRuntime(
-        {
-            "kind": "tool_calls",
-            "tool_calls": [
-                {
-                    "call_id": "call-emerging-1",
-                    "tool_name": "emerging_jobs.candidates",
-                    "tool_version": "1",
-                    "arguments": {"page": 2, "page_size": 15},
-                }
-            ],
-        }
-    )
-    planner = StructuredAgentTurnPlanner(
-        runtime,
-        LLMCapacityLimiter(1),
-        tool_registry=F1B_TOOL_REGISTRY,
-    )
-
-    result = asyncio.run(
-        planner.plan(
-            _request("查询机器人方向新兴岗位候选的第二页，每页十五条。").model_copy(
-                update={"tools": catalog}
-            )
-        )
-    )
-
-    arguments = result.turn.tool_calls[0].arguments
-    assert arguments["name_query"] == "机器人"
-    assert arguments["page"] == 2
-    assert arguments["page_size"] == 15
 
 
 def test_structured_planner_never_accepts_unrouted_authorized_tool() -> None:
@@ -1369,7 +1324,7 @@ def test_explicit_exact_source_jd_import_binds_without_provider_io() -> None:
         ("data_sources.create", "Please create a data source"),
         ("job_postings.import", "请录入以下职位描述"),
         ("graphs.generate_job", "请刷新 Java 岗位知识图谱"),
-        ("emerging_jobs.analyze", "帮我扫描新兴岗位"),
+        ("emerging_jobs.generate", "帮我生成并发布一个新兴岗位"),
         ("matching.create_match", "请比较候选人和岗位的契合度"),
     ],
 )

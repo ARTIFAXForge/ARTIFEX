@@ -398,9 +398,13 @@ async def create_resume_edit_version(
             resume_id=resume_id,
             candidate_name=payload.candidate_name,
             work_experience_years=payload.work_experience_years,
-            education=payload.education,
-            work_experiences=payload.work_experiences,
-            project_experiences=payload.project_experiences,
+            education=[item.model_dump() for item in payload.education],
+            work_experiences=[
+                item.model_dump() for item in payload.work_experiences
+            ],
+            project_experiences=[
+                item.model_dump() for item in payload.project_experiences
+            ],
             skills=[item.model_dump() for item in payload.skills],
             change_reason=payload.change_reason,
             expected_parse_run_id=payload.expected_parse_run_id,

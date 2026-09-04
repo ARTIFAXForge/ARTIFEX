@@ -729,6 +729,37 @@ describe('图表与指标', () => {
     expect(within(panel).queryByText('越低越好')).toBeNull()
   })
 
+  test('交叉验证面板透出后端已算出的三个指标', async () => {
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '交叉验证' })
+    expect(await within(panel).findByText('多源覆盖')).toBeInTheDocument()
+    expect(within(panel).getByText('多源领域一致')).toBeInTheDocument()
+    expect(within(panel).getByText('重复抽取一致')).toBeInTheDocument()
+    expect(within(panel).getByText('76.0%')).toBeInTheDocument()
+    expect(within(panel).getByText('82.0%')).toBeInTheDocument()
+    expect(within(panel).getByText('88.0%')).toBeInTheDocument()
+    expect(within(panel).queryByText('internal-definition-v1')).toBeNull()
+  })
+
+  test('没有可用样本时交叉验证说暂无而不是渲染 0%', async () => {
+    mocked.getDashboardCleaningValidation.mockResolvedValue({
+      ...cleaningFixture(),
+      cross_source_coverage: cleaningMetric({
+        status: 'unavailable',
+        value: null,
+        numerator: 0,
+        denominator: 0,
+      }),
+    })
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '交叉验证' })
+    expect(await within(panel).findByText('多源覆盖')).toBeInTheDocument()
+    expect(within(panel).getByText(/暂无可用样本/)).toBeInTheDocument()
+    expect(within(panel).queryByText('0.0%')).toBeNull()
+  })
+
   test('岗位质量用点线图突出最低维度', async () => {
     renderPage()
 

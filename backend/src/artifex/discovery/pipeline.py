@@ -1,7 +1,8 @@
 """新兴岗位发现的纯编排：聚类主题 -> 领域典型画像覆盖度新颖度筛选 -> 候选定义。
 
-所有步骤均无 I/O、可复现，便于离线单测与评测；DB 读写由
-:class:`artifex.discovery.service.EmergingRoleService` 承担。
+所有步骤均无 I/O、可复现，便于离线单测与评测；DB 读写由定向生成链路
+（:class:`artifex.discovery.job_generator.DirectedJobGenerationService`）的
+仓储层承担。
 """
 
 from __future__ import annotations

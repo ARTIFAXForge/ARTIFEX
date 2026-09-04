@@ -220,9 +220,9 @@ _EMERGING_OBJECT = re.compile(
     r"新兴岗位|新兴职位|新兴角色|萌芽岗位|新岗位|岗位发现|"
     r"\bemerging\s*roles?\b|\bnovel\s*roles?\b|\bnew\s*roles?\b|\bnewly\s+emerging\b"
 )
-_EMERGING_ANALYZE_ACTION = re.compile(
-    r"发现|识别|挖掘|分析|扫描|排查|"
-    r"\bdiscover\b|\bidentify\b|\bdetect\b|\banaly[sz]e\b|\bscan\b|\bfind\s+new\b"
+_EMERGING_GENERATE_ACTION = re.compile(
+    r"生成|创建|发布|新增|新建|添加|"
+    r"\bgenerate\b|\bcreate\b|\bpublish\b|\badd\b|\bmake\b"
 )
 
 
@@ -298,11 +298,11 @@ def _explicit_job_graph_generate_intent(user_message: str) -> bool:
     )
 
 
-def _explicit_emerging_analyze_intent(user_message: str) -> bool:
+def _explicit_emerging_generate_intent(user_message: str) -> bool:
     return _explicit_object_action_intent(
         user_message,
         object_pattern=_EMERGING_OBJECT,
-        action_pattern=_EMERGING_ANALYZE_ACTION,
+        action_pattern=_EMERGING_GENERATE_ACTION,
     )
 
 
@@ -350,9 +350,9 @@ _EXPLICIT_TOOL_INTENT_RULES = {
         _explicit_job_graph_generate_intent,
         "queueing a Job graph projection",
     ),
-    ("emerging_jobs.analyze", "1"): (
-        _explicit_emerging_analyze_intent,
-        "running an emerging-role discovery analysis",
+    ("emerging_jobs.generate", "1"): (
+        _explicit_emerging_generate_intent,
+        "generating and publishing a new emerging role",
     ),
 }
 
