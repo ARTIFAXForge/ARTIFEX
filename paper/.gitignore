@@ -9,3 +9,10 @@
 
 # 新标注的导出（含标注员账号信息）
 /data/annotation_results/
+
+# 按账号的标注明细（各账号的条数、用时、提交方式）：只在负责人本机
+/artifacts/annotation_provenance.md
+/artifacts/annotation_provenance.json
+/artifacts/annotation_time.md
+/artifacts/annotation_time.json
+/artifacts/audit_tables.json
