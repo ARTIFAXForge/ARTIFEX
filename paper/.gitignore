@@ -1,0 +1,11 @@
+# 本机路径（每人按 local_paths.example.json 自建）
+/local_paths.json
+
+# 原始与大体量数据：不进库（单文件超过 GitHub 上限，且含未公开的标注明细）
+/data/label_studio_export.json
+/data/assigned_records.jsonl
+/data/reclassified/
+/data/validated/
+
+# 新标注的导出（含标注员账号信息）
+/data/annotation_results/
