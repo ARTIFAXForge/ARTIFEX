@@ -1,0 +1,198 @@
+{
+  "generated_at": "2026-10-02",
+  "method": "用 Label Studio 的 origin 标记判定是否被人工触碰",
+  "annotations_with_origin": 1651,
+  "annotations_without_origin_excluded": 414,
+  "per_field": [
+    {
+      "field": "evidence",
+      "touched": 697,
+      "total": 45841,
+      "rate": 0.0152,
+      "ci95": [
+        0.01412,
+        0.01637
+      ],
+      "decisions_per_doc": 27.77
+    },
+    {
+      "field": "item_confidence",
+      "touched": 484,
+      "total": 45621,
+      "rate": 0.01061,
+      "ci95": [
+        0.00971,
+        0.01159
+      ],
+      "decisions_per_doc": 27.63
+    },
+    {
+      "field": "skill_name",
+      "touched": 161,
+      "total": 19944,
+      "rate": 0.00807,
+      "ci95": [
+        0.00692,
+        0.00941
+      ],
+      "decisions_per_doc": 12.08
+    },
+    {
+      "field": "skill_category",
+      "touched": 161,
+      "total": 19944,
+      "rate": 0.00807,
+      "ci95": [
+        0.00692,
+        0.00941
+      ],
+      "decisions_per_doc": 12.08
+    },
+    {
+      "field": "skill_weight",
+      "touched": 121,
+      "total": 19904,
+      "rate": 0.00608,
+      "ci95": [
+        0.00509,
+        0.00726
+      ],
+      "decisions_per_doc": 12.06
+    },
+    {
+      "field": "normalized_title_confidence",
+      "touched": 191,
+      "total": 1651,
+      "rate": 0.11569,
+      "ci95": [
+        0.10114,
+        0.13202
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "field",
+      "touched": 84,
+      "total": 1651,
+      "rate": 0.05088,
+      "ci95": [
+        0.04128,
+        0.06256
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "field_confidence",
+      "touched": 69,
+      "total": 1651,
+      "rate": 0.04179,
+      "ci95": [
+        0.03316,
+        0.05256
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "level",
+      "touched": 247,
+      "total": 1651,
+      "rate": 0.14961,
+      "ci95": [
+        0.13321,
+        0.16762
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "level_confidence",
+      "touched": 304,
+      "total": 1651,
+      "rate": 0.18413,
+      "ci95": [
+        0.16618,
+        0.20355
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "overall_confidence",
+      "touched": 321,
+      "total": 1651,
+      "rate": 0.19443,
+      "ci95": [
+        0.17606,
+        0.21422
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "review_status",
+      "touched": 1651,
+      "total": 1651,
+      "rate": 1.0,
+      "ci95": [
+        0.99768,
+        1.0
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "normalized_title",
+      "touched": 73,
+      "total": 1649,
+      "rate": 0.04427,
+      "ci95": [
+        0.03536,
+        0.0553
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "issue_types",
+      "touched": 320,
+      "total": 320,
+      "rate": 1.0,
+      "ci95": [
+        0.98814,
+        1.0
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "review_notes",
+      "touched": 186,
+      "total": 186,
+      "rate": 1.0,
+      "ci95": [
+        0.97976,
+        1.0
+      ],
+      "decisions_per_doc": 1.0
+    },
+    {
+      "field": "skill_requirement",
+      "touched": 103,
+      "total": 148,
+      "rate": 0.69595,
+      "ci95": [
+        0.61765,
+        0.76432
+      ],
+      "decisions_per_doc": 2.0
+    }
+  ],
+  "attention_controlled_comparisons": [
+    {
+      "a": "level",
+      "b": "field",
+      "rate_a": 0.14961,
+      "rate_b": 0.05088,
+      "ratio": 2.94,
+      "decisions_per_doc_a": 1.0,
+      "decisions_per_doc_b": 1.0,
+      "z": 9.445,
+      "p_value": "3.548e-21",
+      "attention_matched": true
+    }
+  ]
+}

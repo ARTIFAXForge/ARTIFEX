@@ -1,0 +1,140 @@
+{
+  "generated_at": "2026-10-01",
+  "source": "backend/evaluation/job_evolution_real_jd_replay.json",
+  "note": "仅 10 条逐例样本；全量 29 组的精确匹配均值为 0.2493（见原报告）",
+  "n_examples": 10,
+  "summary": {
+    "exact": {
+      "mean": 0.3957,
+      "median": 0.2732
+    },
+    "canon": {
+      "mean": 0.3957,
+      "median": 0.2732
+    },
+    "stem": {
+      "mean": 0.4012,
+      "median": 0.3003
+    },
+    "fuzzy60": {
+      "mean": 0.4832,
+      "median": 0.4222
+    },
+    "fuzzy50": {
+      "mean": 0.5229,
+      "median": 0.4722
+    }
+  },
+  "per_example": [
+    {
+      "title": "【Ace顶尖实习生】AI coding agent技术研",
+      "n_before": 16,
+      "n_after": 14,
+      "shared": 5,
+      "exact": 0.2,
+      "canon": 0.2,
+      "stem": 0.2,
+      "fuzzy60": 0.3636,
+      "fuzzy50": 0.3636
+    },
+    {
+      "title": "PCB Layout主任工程师-PCB Layout S",
+      "n_before": 14,
+      "n_after": 21,
+      "shared": 8,
+      "exact": 0.2963,
+      "canon": 0.2963,
+      "stem": 0.2963,
+      "fuzzy60": 0.5217,
+      "fuzzy50": 0.5217
+    },
+    {
+      "title": "供应商质量开发工程师-SQD Engineer(J195",
+      "n_before": 15,
+      "n_after": 11,
+      "shared": 7,
+      "exact": 0.3684,
+      "canon": 0.3684,
+      "stem": 0.3684,
+      "fuzzy60": 0.4444,
+      "fuzzy50": 0.4444
+    },
+    {
+      "title": "内容运营实习生-组织人事部文化组",
+      "n_before": 10,
+      "n_after": 13,
+      "shared": 3,
+      "exact": 0.15,
+      "canon": 0.15,
+      "stem": 0.15,
+      "fuzzy60": 0.2105,
+      "fuzzy50": 0.3529
+    },
+    {
+      "title": "北京-商业产品经理(J86221)",
+      "n_before": 18,
+      "n_after": 15,
+      "shared": 13,
+      "exact": 0.65,
+      "canon": 0.65,
+      "stem": 0.65,
+      "fuzzy60": 0.65,
+      "fuzzy50": 0.65
+    },
+    {
+      "title": "厂务机械经理-FO MECH Manager(J1927",
+      "n_before": 13,
+      "n_after": 13,
+      "shared": 5,
+      "exact": 0.2381,
+      "canon": 0.2381,
+      "stem": 0.2381,
+      "fuzzy60": 0.3684,
+      "fuzzy50": 0.3684
+    },
+    {
+      "title": "后道原材料采购经理-Material Procureme",
+      "n_before": 8,
+      "n_after": 13,
+      "shared": 4,
+      "exact": 0.2353,
+      "canon": 0.2353,
+      "stem": 0.2353,
+      "fuzzy60": 0.4,
+      "fuzzy50": 0.5
+    },
+    {
+      "title": "商业分析",
+      "n_before": 12,
+      "n_after": 11,
+      "shared": 10,
+      "exact": 0.7692,
+      "canon": 0.7692,
+      "stem": 0.7692,
+      "fuzzy60": 0.7692,
+      "fuzzy50": 0.7692
+    },
+    {
+      "title": "技术美术",
+      "n_before": 18,
+      "n_after": 18,
+      "shared": 16,
+      "exact": 0.8,
+      "canon": 0.8,
+      "stem": 0.8,
+      "fuzzy60": 0.8,
+      "fuzzy50": 0.8947
+    },
+    {
+      "title": "项目管理专员(工厂建设)-Project Managem",
+      "n_before": 19,
+      "n_after": 11,
+      "shared": 6,
+      "exact": 0.25,
+      "canon": 0.25,
+      "stem": 0.3043,
+      "fuzzy60": 0.3043,
+      "fuzzy50": 0.3636
+    }
+  ]
+}

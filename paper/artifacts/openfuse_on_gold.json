@@ -1,0 +1,3026 @@
+{
+  "generated_at": "2026-10-02",
+  "domain_to_category": {
+    "供应链与物流": "operations_supply_chain",
+    "数据与人工智能": "data_ai",
+    "财务法务与人力": "business_finance",
+    "工程建设与环境": "science_engineering",
+    "制造与质量": "quality_safety",
+    "软件开发与IT": "software_development",
+    "产品设计与市场": "design_creative",
+    "医疗与实验室": "domain_knowledge",
+    "销售运营与客服": "sales_marketing",
+    "教育语言与科研": "education_training"
+  },
+  "baseline_esco_e5_llm": {
+    "count": 100,
+    "positive": 50,
+    "negative": 50,
+    "tp": 44,
+    "fp": 0,
+    "fn": 6,
+    "tn": 50,
+    "accuracy": 0.94,
+    "precision": 1.0,
+    "recall": 0.88,
+    "f1": 0.9361702127659575,
+    "false_merge_rate": 0.0,
+    "missed_merge_rate": 0.12
+  },
+  "baseline_bge_m3": {
+    "t0.85": {
+      "t": 0.85,
+      "P": 0.8333,
+      "R": 0.1,
+      "F1": 0.1786,
+      "acc": 0.54,
+      "false_merge_rate": 0.02,
+      "tp": 5,
+      "fp": 1,
+      "fn": 45,
+      "tn": 49
+    },
+    "best_f1": {
+      "t": 0.56,
+      "P": 0.5325,
+      "R": 0.82,
+      "F1": 0.6457,
+      "acc": 0.55,
+      "false_merge_rate": 0.72,
+      "tp": 41,
+      "fp": 36,
+      "fn": 9,
+      "tn": 14
+    },
+    "zero_fm": {
+      "t": 0.97,
+      "P": 1.0,
+      "R": 0.0,
+      "F1": 0.0,
+      "acc": 0.5,
+      "false_merge_rate": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 50,
+      "tn": 50
+    }
+  },
+  "openfuse": {
+    "neutral": {
+      "metrics": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 49,
+        "tn": 50,
+        "P": 1.0,
+        "R": 0.02,
+        "F1": 0.0392,
+        "acc": 0.51,
+        "false_merge_rate": 0.0
+      },
+      "upper_bound_perfect_llm": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 48,
+        "tn": 50,
+        "P": 1.0,
+        "R": 0.04,
+        "F1": 0.0769,
+        "acc": 0.52,
+        "false_merge_rate": 0.0
+      },
+      "abstain": 9,
+      "abstain_on_positive": 1,
+      "distribution": {
+        "同→NO_CANDIDATE": 42,
+        "异→NO_CANDIDATE": 39,
+        "同→EXACT": 1,
+        "异→ABSTAIN": 8,
+        "异→DIFFERENT": 1,
+        "异→RELATED": 2,
+        "同→RELATED": 6,
+        "同→ABSTAIN": 1
+      },
+      "by_relation": {
+        "同|缩写-全称": {
+          "NO_CANDIDATE": 13
+        },
+        "异|替代工具": {
+          "NO_CANDIDATE": 4,
+          "DIFFERENT": 1
+        },
+        "同|中英文同义": {
+          "NO_CANDIDATE": 27
+        },
+        "异|方法与工具": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻预测口径": {
+          "NO_CANDIDATE": 1
+        },
+        "异|同一流程不同环节": {
+          "NO_CANDIDATE": 6
+        },
+        "同|拼写变体": {
+          "EXACT": 1
+        },
+        "异|对向业务流程": {
+          "ABSTAIN": 1
+        },
+        "异|同领域不同任务": {
+          "NO_CANDIDATE": 2
+        },
+        "同|常用别名": {
+          "NO_CANDIDATE": 1,
+          "RELATED": 1
+        },
+        "异|相邻临床职能": {
+          "NO_CANDIDATE": 1
+        },
+        "异|上下位关系": {
+          "NO_CANDIDATE": 5
+        },
+        "异|相邻框架/技术": {
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 1
+        },
+        "异|替代分析方法": {
+          "ABSTAIN": 1
+        },
+        "异|相邻方法": {
+          "NO_CANDIDATE": 3,
+          "ABSTAIN": 1
+        },
+        "异|方法与控制体系": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻岗位技能": {
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 2
+        },
+        "异|不同业务场景": {
+          "NO_CANDIDATE": 1
+        },
+        "异|应用方向": {
+          "RELATED": 1
+        },
+        "异|操作与处理方式": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻仿真方法": {
+          "NO_CANDIDATE": 1
+        },
+        "异|不同对象/任务": {
+          "NO_CANDIDATE": 1
+        },
+        "同|名称补充": {
+          "RELATED": 4
+        },
+        "同|品牌全称": {
+          "RELATED": 1,
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻语言技能": {
+          "ABSTAIN": 1
+        },
+        "异|相邻专业方向": {
+          "NO_CANDIDATE": 2
+        },
+        "异|不同业务系统": {
+          "ABSTAIN": 1
+        },
+        "异|同一流程不同角色": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻物流职能": {
+          "NO_CANDIDATE": 1
+        },
+        "异|替代系统": {
+          "NO_CANDIDATE": 1
+        },
+        "异|不同研究任务": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻质量方法": {
+          "NO_CANDIDATE": 1
+        },
+        "异|操作与编程": {
+          "NO_CANDIDATE": 1
+        },
+        "异|同名近似技术": {
+          "RELATED": 1
+        },
+        "异|相邻运营方向": {
+          "ABSTAIN": 1
+        }
+      },
+      "rules_behind_merges": {
+        "compact_exact": 1
+      },
+      "rows": [
+        {
+          "case_id": "DEV-001",
+          "left": "仓库管理系统",
+          "right": "WMS",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-002",
+          "left": "Power BI",
+          "right": "Tableau",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-003",
+          "left": "内部审计",
+          "right": "Internal Auditing",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-004",
+          "left": "建筑信息模型",
+          "right": "AutoCAD",
+          "gold": false,
+          "relation_type": "方法与工具",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-005",
+          "left": "销售预测",
+          "right": "需求预测",
+          "gold": false,
+          "relation_type": "相邻预测口径",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-006",
+          "left": "质量保证",
+          "right": "质量检验",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-007",
+          "left": "暖通空调设计",
+          "right": "HVAC Design",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-008",
+          "left": "供应商管理",
+          "right": "采购管理",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-009",
+          "left": "SpringBoot",
+          "right": "Spring Boot",
+          "gold": true,
+          "relation_type": "拼写变体",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "EXACT",
+          "pred": true,
+          "rules": [
+            "compact_exact"
+          ],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-010",
+          "left": "自然语言处理",
+          "right": "NLP",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-011",
+          "left": "应收账款管理",
+          "right": "应付账款管理",
+          "gold": false,
+          "relation_type": "对向业务流程",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-012",
+          "left": "有限元分析",
+          "right": "FEA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-013",
+          "left": "需求分析",
+          "right": "竞品分析",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-014",
+          "left": "CNC编程",
+          "right": "数控编程",
+          "gold": true,
+          "relation_type": "常用别名",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-015",
+          "left": "药物警戒",
+          "right": "临床试验管理",
+          "gold": false,
+          "relation_type": "相邻临床职能",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-016",
+          "left": "急救护理",
+          "right": "心肺复苏",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-017",
+          "left": "Spring Cloud",
+          "right": "Spring Boot",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-018",
+          "left": "Talent Acquisition",
+          "right": "招聘",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-019",
+          "left": "环境监测",
+          "right": "环境影响评价",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-020",
+          "left": "Data Analytics",
+          "right": "数据分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-021",
+          "left": "细胞培养",
+          "right": "Cell Culture",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-022",
+          "left": "气相色谱",
+          "right": "高效液相色谱",
+          "gold": false,
+          "relation_type": "替代分析方法",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-023",
+          "left": "六西格玛",
+          "right": "精益生产",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-024",
+          "left": "内部控制",
+          "right": "内部审计",
+          "gold": false,
+          "relation_type": "方法与控制体系",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-025",
+          "left": "SVN",
+          "right": "Git",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-026",
+          "left": "客户成功管理",
+          "right": "客户关系管理",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-027",
+          "left": "合同管理",
+          "right": "商务谈判",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-028",
+          "left": "电话客服",
+          "right": "电话销售",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-029",
+          "left": "AML",
+          "right": "反洗钱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-030",
+          "left": "门店运营",
+          "right": "电商运营",
+          "gold": false,
+          "relation_type": "不同业务场景",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-031",
+          "left": "English Interpretation",
+          "right": "英语口译",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-032",
+          "left": "Curriculum Design",
+          "right": "课程设计",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-033",
+          "left": "SPC",
+          "right": "统计过程控制",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-034",
+          "left": "统计分析",
+          "right": "数据分析",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-035",
+          "left": "Requirements Analysis",
+          "right": "需求分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-036",
+          "left": "SAS",
+          "right": "SPSS",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "DIFFERENT",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "case_id": "DEV-037",
+          "left": "社交媒体运营",
+          "right": "Social Media Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-038",
+          "left": "临床试验管理",
+          "right": "Clinical Trial Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-039",
+          "left": "招聘",
+          "right": "人才盘点",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-040",
+          "left": "心肺复苏",
+          "right": "CPR",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-041",
+          "left": "Python数据分析",
+          "right": "Python",
+          "gold": false,
+          "relation_type": "应用方向",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:数据分析"
+          ]
+        },
+        {
+          "case_id": "DEV-042",
+          "left": "灭菌",
+          "right": "无菌操作",
+          "gold": false,
+          "relation_type": "操作与处理方式",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-043",
+          "left": "PLC Programming",
+          "right": "PLC编程",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-044",
+          "left": "Lean Manufacturing",
+          "right": "精益生产",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-045",
+          "left": "深度学习",
+          "right": "机器学习",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-046",
+          "left": "文献检索",
+          "right": "Literature Search",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-047",
+          "left": "Figma",
+          "right": "Sketch",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-048",
+          "left": "Financial Analysis",
+          "right": "财务分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-049",
+          "left": "电商运营",
+          "right": "E-commerce Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-050",
+          "left": "计算流体力学",
+          "right": "有限元分析",
+          "gold": false,
+          "relation_type": "相邻仿真方法",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-051",
+          "left": "交互设计",
+          "right": "Interaction Design",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-052",
+          "left": "Aseptic Technique",
+          "right": "无菌操作",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-053",
+          "left": "AutoCAD",
+          "right": "SolidWorks",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-054",
+          "left": "搜索引擎营销",
+          "right": "搜索引擎优化",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-055",
+          "left": "User Research",
+          "right": "用户研究",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-056",
+          "left": "Extract, Transform and Load",
+          "right": "ETL",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-057",
+          "left": "微生物培养",
+          "right": "细胞培养",
+          "gold": false,
+          "relation_type": "不同对象/任务",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-058",
+          "left": "Figma设计工具",
+          "right": "Figma",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:设计"
+          ]
+        },
+        {
+          "case_id": "DEV-059",
+          "left": "Python",
+          "right": "Python语言",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:语言",
+            "scope:specialization:语言"
+          ]
+        },
+        {
+          "case_id": "DEV-060",
+          "left": "客户关系管理",
+          "right": "CRM管理",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-061",
+          "left": "财务分析",
+          "right": "财务会计",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-062",
+          "left": "数据清洗",
+          "right": "ETL",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-063",
+          "left": "机器学习",
+          "right": "Machine Learning",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-064",
+          "left": "环境影响评价",
+          "right": "EIA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-065",
+          "left": "课程设计",
+          "right": "教案编写",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-066",
+          "left": "BIM",
+          "right": "建筑信息模型",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-067",
+          "left": "质量检验",
+          "right": "Quality Inspection",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-068",
+          "left": "库存管理",
+          "right": "Inventory Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-069",
+          "left": "Docker",
+          "right": "Docker容器技术",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:容器技术"
+          ]
+        },
+        {
+          "case_id": "DEV-070",
+          "left": "Autodesk AutoCAD",
+          "right": "AutoCAD",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:autodesk"
+          ]
+        },
+        {
+          "case_id": "DEV-071",
+          "left": "数据分析",
+          "right": "数据挖掘",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-072",
+          "left": "英语口译",
+          "right": "英语笔译",
+          "gold": false,
+          "relation_type": "相邻语言技能",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-073",
+          "left": "电话销售",
+          "right": "Telesales",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-074",
+          "left": "SEO",
+          "right": "搜索引擎优化",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-075",
+          "left": "HPLC",
+          "right": "高效液相色谱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-076",
+          "left": "交互设计",
+          "right": "UI设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-077",
+          "left": "仓库管理系统",
+          "right": "运输管理系统",
+          "gold": false,
+          "relation_type": "不同业务系统",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-078",
+          "left": "Docker",
+          "right": "Kubernetes",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-079",
+          "left": "货运代理",
+          "right": "报关",
+          "gold": false,
+          "relation_type": "同一流程不同角色",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-080",
+          "left": "统计分析",
+          "right": "Statistical Analysis",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-081",
+          "left": "仓储管理",
+          "right": "库存管理",
+          "gold": false,
+          "relation_type": "相邻物流职能",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-082",
+          "left": "Business Negotiation",
+          "right": "商务谈判",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-083",
+          "left": "Demand Forecasting",
+          "right": "需求预测",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-084",
+          "left": "Git",
+          "right": "Git版本控制",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:控制"
+          ]
+        },
+        {
+          "case_id": "DEV-085",
+          "left": "React",
+          "right": "React.js",
+          "gold": true,
+          "relation_type": "常用别名",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:.js"
+          ]
+        },
+        {
+          "case_id": "DEV-086",
+          "left": "应收账款管理",
+          "right": "Accounts Receivable Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-087",
+          "left": "反洗钱",
+          "right": "客户身份识别",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-088",
+          "left": "报关",
+          "right": "Customs Declaration",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-089",
+          "left": "DCS组态",
+          "right": "PLC编程",
+          "gold": false,
+          "relation_type": "替代系统",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-090",
+          "left": "自然语言处理",
+          "right": "语音识别",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-091",
+          "left": "Microsoft Power BI",
+          "right": "Power BI",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [
+            "vendor_ambiguous"
+          ],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-092",
+          "left": "Vendor Management",
+          "right": "供应商管理",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-093",
+          "left": "市场调研",
+          "right": "文献检索",
+          "gold": false,
+          "relation_type": "不同研究任务",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-094",
+          "left": "统计过程控制",
+          "right": "测量系统分析",
+          "gold": false,
+          "relation_type": "相邻质量方法",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-095",
+          "left": "可用性测试",
+          "right": "用户研究",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-096",
+          "left": "给排水设计",
+          "right": "暖通空调设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-097",
+          "left": "数控编程",
+          "right": "数控机床操作",
+          "gold": false,
+          "relation_type": "操作与编程",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-098",
+          "left": "React Native",
+          "right": "React",
+          "gold": false,
+          "relation_type": "同名近似技术",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:native"
+          ]
+        },
+        {
+          "case_id": "DEV-099",
+          "left": "社交媒体运营",
+          "right": "社群运营",
+          "gold": false,
+          "relation_type": "相邻运营方向",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-100",
+          "left": "SPSS",
+          "right": "IBM SPSS Statistics",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        }
+      ]
+    },
+    "domain_mapped": {
+      "metrics": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 49,
+        "tn": 50,
+        "P": 1.0,
+        "R": 0.02,
+        "F1": 0.0392,
+        "acc": 0.51,
+        "false_merge_rate": 0.0
+      },
+      "upper_bound_perfect_llm": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 48,
+        "tn": 50,
+        "P": 1.0,
+        "R": 0.04,
+        "F1": 0.0769,
+        "acc": 0.52,
+        "false_merge_rate": 0.0
+      },
+      "abstain": 9,
+      "abstain_on_positive": 1,
+      "distribution": {
+        "同→NO_CANDIDATE": 42,
+        "异→NO_CANDIDATE": 39,
+        "同→EXACT": 1,
+        "异→ABSTAIN": 8,
+        "异→DIFFERENT": 1,
+        "异→RELATED": 2,
+        "同→RELATED": 6,
+        "同→ABSTAIN": 1
+      },
+      "by_relation": {
+        "同|缩写-全称": {
+          "NO_CANDIDATE": 13
+        },
+        "异|替代工具": {
+          "NO_CANDIDATE": 4,
+          "DIFFERENT": 1
+        },
+        "同|中英文同义": {
+          "NO_CANDIDATE": 27
+        },
+        "异|方法与工具": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻预测口径": {
+          "NO_CANDIDATE": 1
+        },
+        "异|同一流程不同环节": {
+          "NO_CANDIDATE": 6
+        },
+        "同|拼写变体": {
+          "EXACT": 1
+        },
+        "异|对向业务流程": {
+          "ABSTAIN": 1
+        },
+        "异|同领域不同任务": {
+          "NO_CANDIDATE": 2
+        },
+        "同|常用别名": {
+          "NO_CANDIDATE": 1,
+          "RELATED": 1
+        },
+        "异|相邻临床职能": {
+          "NO_CANDIDATE": 1
+        },
+        "异|上下位关系": {
+          "NO_CANDIDATE": 5
+        },
+        "异|相邻框架/技术": {
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 1
+        },
+        "异|替代分析方法": {
+          "ABSTAIN": 1
+        },
+        "异|相邻方法": {
+          "NO_CANDIDATE": 3,
+          "ABSTAIN": 1
+        },
+        "异|方法与控制体系": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻岗位技能": {
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 2
+        },
+        "异|不同业务场景": {
+          "NO_CANDIDATE": 1
+        },
+        "异|应用方向": {
+          "RELATED": 1
+        },
+        "异|操作与处理方式": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻仿真方法": {
+          "NO_CANDIDATE": 1
+        },
+        "异|不同对象/任务": {
+          "NO_CANDIDATE": 1
+        },
+        "同|名称补充": {
+          "RELATED": 4
+        },
+        "同|品牌全称": {
+          "RELATED": 1,
+          "ABSTAIN": 1,
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻语言技能": {
+          "ABSTAIN": 1
+        },
+        "异|相邻专业方向": {
+          "NO_CANDIDATE": 2
+        },
+        "异|不同业务系统": {
+          "ABSTAIN": 1
+        },
+        "异|同一流程不同角色": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻物流职能": {
+          "NO_CANDIDATE": 1
+        },
+        "异|替代系统": {
+          "NO_CANDIDATE": 1
+        },
+        "异|不同研究任务": {
+          "NO_CANDIDATE": 1
+        },
+        "异|相邻质量方法": {
+          "NO_CANDIDATE": 1
+        },
+        "异|操作与编程": {
+          "NO_CANDIDATE": 1
+        },
+        "异|同名近似技术": {
+          "RELATED": 1
+        },
+        "异|相邻运营方向": {
+          "ABSTAIN": 1
+        }
+      },
+      "rules_behind_merges": {
+        "compact_exact": 1
+      },
+      "rows": [
+        {
+          "case_id": "DEV-001",
+          "left": "仓库管理系统",
+          "right": "WMS",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-002",
+          "left": "Power BI",
+          "right": "Tableau",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-003",
+          "left": "内部审计",
+          "right": "Internal Auditing",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-004",
+          "left": "建筑信息模型",
+          "right": "AutoCAD",
+          "gold": false,
+          "relation_type": "方法与工具",
+          "difficulty": "hard",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-005",
+          "left": "销售预测",
+          "right": "需求预测",
+          "gold": false,
+          "relation_type": "相邻预测口径",
+          "difficulty": "hard",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-006",
+          "left": "质量保证",
+          "right": "质量检验",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "easy",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-007",
+          "left": "暖通空调设计",
+          "right": "HVAC Design",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-008",
+          "left": "供应商管理",
+          "right": "采购管理",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-009",
+          "left": "SpringBoot",
+          "right": "Spring Boot",
+          "gold": true,
+          "relation_type": "拼写变体",
+          "difficulty": "medium",
+          "category": "software_development",
+          "decision": "EXACT",
+          "pred": true,
+          "rules": [
+            "compact_exact"
+          ],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-010",
+          "left": "自然语言处理",
+          "right": "NLP",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-011",
+          "left": "应收账款管理",
+          "right": "应付账款管理",
+          "gold": false,
+          "relation_type": "对向业务流程",
+          "difficulty": "easy",
+          "category": "business_finance",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-012",
+          "left": "有限元分析",
+          "right": "FEA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-013",
+          "left": "需求分析",
+          "right": "竞品分析",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "difficulty": "medium",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-014",
+          "left": "CNC编程",
+          "right": "数控编程",
+          "gold": true,
+          "relation_type": "常用别名",
+          "difficulty": "easy",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-015",
+          "left": "药物警戒",
+          "right": "临床试验管理",
+          "gold": false,
+          "relation_type": "相邻临床职能",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-016",
+          "left": "急救护理",
+          "right": "心肺复苏",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-017",
+          "left": "Spring Cloud",
+          "right": "Spring Boot",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "difficulty": "medium",
+          "category": "software_development",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-018",
+          "left": "Talent Acquisition",
+          "right": "招聘",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-019",
+          "left": "环境监测",
+          "right": "环境影响评价",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-020",
+          "left": "Data Analytics",
+          "right": "数据分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-021",
+          "left": "细胞培养",
+          "right": "Cell Culture",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-022",
+          "left": "气相色谱",
+          "right": "高效液相色谱",
+          "gold": false,
+          "relation_type": "替代分析方法",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-023",
+          "left": "六西格玛",
+          "right": "精益生产",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "medium",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-024",
+          "left": "内部控制",
+          "right": "内部审计",
+          "gold": false,
+          "relation_type": "方法与控制体系",
+          "difficulty": "hard",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-025",
+          "left": "SVN",
+          "right": "Git",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-026",
+          "left": "客户成功管理",
+          "right": "客户关系管理",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "hard",
+          "category": "sales_marketing",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-027",
+          "left": "合同管理",
+          "right": "商务谈判",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-028",
+          "left": "电话客服",
+          "right": "电话销售",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "difficulty": "easy",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-029",
+          "left": "AML",
+          "right": "反洗钱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-030",
+          "left": "门店运营",
+          "right": "电商运营",
+          "gold": false,
+          "relation_type": "不同业务场景",
+          "difficulty": "easy",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-031",
+          "left": "English Interpretation",
+          "right": "英语口译",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-032",
+          "left": "Curriculum Design",
+          "right": "课程设计",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-033",
+          "left": "SPC",
+          "right": "统计过程控制",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-034",
+          "left": "统计分析",
+          "right": "数据分析",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-035",
+          "left": "Requirements Analysis",
+          "right": "需求分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-036",
+          "left": "SAS",
+          "right": "SPSS",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "education_training",
+          "decision": "DIFFERENT",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "case_id": "DEV-037",
+          "left": "社交媒体运营",
+          "right": "Social Media Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-038",
+          "left": "临床试验管理",
+          "right": "Clinical Trial Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-039",
+          "left": "招聘",
+          "right": "人才盘点",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "easy",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-040",
+          "left": "心肺复苏",
+          "right": "CPR",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-041",
+          "left": "Python数据分析",
+          "right": "Python",
+          "gold": false,
+          "relation_type": "应用方向",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:数据分析"
+          ]
+        },
+        {
+          "case_id": "DEV-042",
+          "left": "灭菌",
+          "right": "无菌操作",
+          "gold": false,
+          "relation_type": "操作与处理方式",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-043",
+          "left": "PLC Programming",
+          "right": "PLC编程",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-044",
+          "left": "Lean Manufacturing",
+          "right": "精益生产",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-045",
+          "left": "深度学习",
+          "right": "机器学习",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-046",
+          "left": "文献检索",
+          "right": "Literature Search",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-047",
+          "left": "Figma",
+          "right": "Sketch",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-048",
+          "left": "Financial Analysis",
+          "right": "财务分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-049",
+          "left": "电商运营",
+          "right": "E-commerce Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-050",
+          "left": "计算流体力学",
+          "right": "有限元分析",
+          "gold": false,
+          "relation_type": "相邻仿真方法",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-051",
+          "left": "交互设计",
+          "right": "Interaction Design",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-052",
+          "left": "Aseptic Technique",
+          "right": "无菌操作",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-053",
+          "left": "AutoCAD",
+          "right": "SolidWorks",
+          "gold": false,
+          "relation_type": "替代工具",
+          "difficulty": "easy",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-054",
+          "left": "搜索引擎营销",
+          "right": "搜索引擎优化",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "easy",
+          "category": "design_creative",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-055",
+          "left": "User Research",
+          "right": "用户研究",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-056",
+          "left": "Extract, Transform and Load",
+          "right": "ETL",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-057",
+          "left": "微生物培养",
+          "right": "细胞培养",
+          "gold": false,
+          "relation_type": "不同对象/任务",
+          "difficulty": "medium",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-058",
+          "left": "Figma设计工具",
+          "right": "Figma",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "design_creative",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:设计"
+          ]
+        },
+        {
+          "case_id": "DEV-059",
+          "left": "Python",
+          "right": "Python语言",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:语言",
+            "scope:specialization:语言"
+          ]
+        },
+        {
+          "case_id": "DEV-060",
+          "left": "客户关系管理",
+          "right": "CRM管理",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-061",
+          "left": "财务分析",
+          "right": "财务会计",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "difficulty": "medium",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-062",
+          "left": "数据清洗",
+          "right": "ETL",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "medium",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-063",
+          "left": "机器学习",
+          "right": "Machine Learning",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-064",
+          "left": "环境影响评价",
+          "right": "EIA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-065",
+          "left": "课程设计",
+          "right": "教案编写",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-066",
+          "left": "BIM",
+          "right": "建筑信息模型",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "hard",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-067",
+          "left": "质量检验",
+          "right": "Quality Inspection",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-068",
+          "left": "库存管理",
+          "right": "Inventory Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-069",
+          "left": "Docker",
+          "right": "Docker容器技术",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:容器技术"
+          ]
+        },
+        {
+          "case_id": "DEV-070",
+          "left": "Autodesk AutoCAD",
+          "right": "AutoCAD",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "science_engineering",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:autodesk"
+          ]
+        },
+        {
+          "case_id": "DEV-071",
+          "left": "数据分析",
+          "right": "数据挖掘",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "medium",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-072",
+          "left": "英语口译",
+          "right": "英语笔译",
+          "gold": false,
+          "relation_type": "相邻语言技能",
+          "difficulty": "easy",
+          "category": "education_training",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-073",
+          "left": "电话销售",
+          "right": "Telesales",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-074",
+          "left": "SEO",
+          "right": "搜索引擎优化",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-075",
+          "left": "HPLC",
+          "right": "高效液相色谱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "difficulty": "easy",
+          "category": "domain_knowledge",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-076",
+          "left": "交互设计",
+          "right": "UI设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "difficulty": "medium",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-077",
+          "left": "仓库管理系统",
+          "right": "运输管理系统",
+          "gold": false,
+          "relation_type": "不同业务系统",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-078",
+          "left": "Docker",
+          "right": "Kubernetes",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-079",
+          "left": "货运代理",
+          "right": "报关",
+          "gold": false,
+          "relation_type": "同一流程不同角色",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-080",
+          "left": "统计分析",
+          "right": "Statistical Analysis",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-081",
+          "left": "仓储管理",
+          "right": "库存管理",
+          "gold": false,
+          "relation_type": "相邻物流职能",
+          "difficulty": "easy",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-082",
+          "left": "Business Negotiation",
+          "right": "商务谈判",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "sales_marketing",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-083",
+          "left": "Demand Forecasting",
+          "right": "需求预测",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "hard",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-084",
+          "left": "Git",
+          "right": "Git版本控制",
+          "gold": true,
+          "relation_type": "名称补充",
+          "difficulty": "easy",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:控制"
+          ]
+        },
+        {
+          "case_id": "DEV-085",
+          "left": "React",
+          "right": "React.js",
+          "gold": true,
+          "relation_type": "常用别名",
+          "difficulty": "medium",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:.js"
+          ]
+        },
+        {
+          "case_id": "DEV-086",
+          "left": "应收账款管理",
+          "right": "Accounts Receivable Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "easy",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-087",
+          "left": "反洗钱",
+          "right": "客户身份识别",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "difficulty": "hard",
+          "category": "business_finance",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-088",
+          "left": "报关",
+          "right": "Customs Declaration",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-089",
+          "left": "DCS组态",
+          "right": "PLC编程",
+          "gold": false,
+          "relation_type": "替代系统",
+          "difficulty": "medium",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-090",
+          "left": "自然语言处理",
+          "right": "语音识别",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-091",
+          "left": "Microsoft Power BI",
+          "right": "Power BI",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "data_ai",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [
+            "vendor_ambiguous"
+          ],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-092",
+          "left": "Vendor Management",
+          "right": "供应商管理",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "difficulty": "medium",
+          "category": "operations_supply_chain",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-093",
+          "left": "市场调研",
+          "right": "文献检索",
+          "gold": false,
+          "relation_type": "不同研究任务",
+          "difficulty": "medium",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-094",
+          "left": "统计过程控制",
+          "right": "测量系统分析",
+          "gold": false,
+          "relation_type": "相邻质量方法",
+          "difficulty": "hard",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-095",
+          "left": "可用性测试",
+          "right": "用户研究",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "difficulty": "hard",
+          "category": "design_creative",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-096",
+          "left": "给排水设计",
+          "right": "暖通空调设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "difficulty": "medium",
+          "category": "science_engineering",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-097",
+          "left": "数控编程",
+          "right": "数控机床操作",
+          "gold": false,
+          "relation_type": "操作与编程",
+          "difficulty": "easy",
+          "category": "quality_safety",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-098",
+          "left": "React Native",
+          "right": "React",
+          "gold": false,
+          "relation_type": "同名近似技术",
+          "difficulty": "medium",
+          "category": "software_development",
+          "decision": "RELATED",
+          "pred": false,
+          "rules": [],
+          "blockers": [
+            "scope:meaningful_residual:native"
+          ]
+        },
+        {
+          "case_id": "DEV-099",
+          "left": "社交媒体运营",
+          "right": "社群运营",
+          "gold": false,
+          "relation_type": "相邻运营方向",
+          "difficulty": "medium",
+          "category": "sales_marketing",
+          "decision": "ABSTAIN",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "case_id": "DEV-100",
+          "left": "SPSS",
+          "right": "IBM SPSS Statistics",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "difficulty": "easy",
+          "category": "education_training",
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "rules": [],
+          "blockers": []
+        }
+      ]
+    }
+  }
+}

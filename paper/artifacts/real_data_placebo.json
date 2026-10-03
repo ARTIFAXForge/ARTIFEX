@@ -1,0 +1,213 @@
+{
+  "generated_at": "2026-10-03",
+  "model": "deepseek-v4-flash",
+  "gate": "count-free-1.3（diff_skill_profile 默认参数）",
+  "random_split": {
+    "ecommerce_operations": {
+      "n": 2557,
+      "splits": 200,
+      "mean_skills_evaluated": 5458.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "sales_business_development": {
+      "n": 1587,
+      "splits": 200,
+      "mean_skills_evaluated": 3681.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "marketing": {
+      "n": 1387,
+      "splits": 200,
+      "mean_skills_evaluated": 4400.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "content_operations": {
+      "n": 1248,
+      "splits": 200,
+      "mean_skills_evaluated": 3615.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "data_analytics": {
+      "n": 1024,
+      "splits": 200,
+      "mean_skills_evaluated": 2943.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "human_resources": {
+      "n": 784,
+      "splits": 200,
+      "mean_skills_evaluated": 1796.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "finance_accounting": {
+      "n": 691,
+      "splits": 200,
+      "mean_skills_evaluated": 2044.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "product_management": {
+      "n": 686,
+      "splits": 200,
+      "mean_skills_evaluated": 2902.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "artificial_intelligence": {
+      "n": 614,
+      "splits": 200,
+      "mean_skills_evaluated": 3573.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "procurement_supply_chain": {
+      "n": 536,
+      "splits": 200,
+      "mean_skills_evaluated": 1777.0,
+      "mean_false_changes": 0.005,
+      "share_splits_with_any": 0.005,
+      "max_false_changes": 1
+    },
+    "quality_management": {
+      "n": 505,
+      "splits": 200,
+      "mean_skills_evaluated": 2442.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "hardware_electronics": {
+      "n": 452,
+      "splits": 200,
+      "mean_skills_evaluated": 3400.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "customer_service": {
+      "n": 342,
+      "splits": 200,
+      "mean_skills_evaluated": 1017.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "manufacturing_production": {
+      "n": 342,
+      "splits": 200,
+      "mean_skills_evaluated": 1906.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "administration": {
+      "n": 335,
+      "splits": 200,
+      "mean_skills_evaluated": 971.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "retail_hospitality": {
+      "n": 335,
+      "splits": 200,
+      "mean_skills_evaluated": 1323.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "healthcare_pharma": {
+      "n": 329,
+      "splits": 200,
+      "mean_skills_evaluated": 2024.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "software_development": {
+      "n": 313,
+      "splits": 200,
+      "mean_skills_evaluated": 1977.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "it_operations_support": {
+      "n": 252,
+      "splits": 200,
+      "mean_skills_evaluated": 1869.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "logistics_warehousing": {
+      "n": 220,
+      "splits": 200,
+      "mean_skills_evaluated": 863.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "project_management": {
+      "n": 218,
+      "splits": 200,
+      "mean_skills_evaluated": 1125.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    },
+    "research_consulting": {
+      "n": 205,
+      "splits": 200,
+      "mean_skills_evaluated": 1130.0,
+      "mean_false_changes": 0.0,
+      "share_splits_with_any": 0.0,
+      "max_false_changes": 0
+    }
+  },
+  "overall_share_splits_with_any_false_change": 0.0002,
+  "adjacent_months": {
+    "artificial_intelligence": {
+      "n_may": 169,
+      "n_june": 231,
+      "observed_changes": 0,
+      "skills_evaluated": 2687,
+      "random_split_mean": 0.005,
+      "empirical_p": 1.0,
+      "changed_skills": []
+    },
+    "product_management": {
+      "n_may": 108,
+      "n_june": 107,
+      "observed_changes": 0,
+      "skills_evaluated": 1145,
+      "random_split_mean": 0.0,
+      "empirical_p": 1.0,
+      "changed_skills": []
+    },
+    "software_development": {
+      "n_may": 84,
+      "n_june": 87,
+      "observed_changes": 0,
+      "skills_evaluated": 1233,
+      "random_split_mean": 0.0,
+      "empirical_p": 1.0,
+      "changed_skills": []
+    }
+  }
+}

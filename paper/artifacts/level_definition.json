@@ -1,0 +1,238 @@
+{
+  "generated_at": "2026-10-02",
+  "n_ui_annotations_with_levels": 1622,
+  "changed": 218,
+  "down": 195,
+  "up": 23,
+  "top_moves": [
+    {
+      "from": "intermediate",
+      "to": "junior",
+      "count": 121
+    },
+    {
+      "from": "junior",
+      "to": "intern",
+      "count": 27
+    },
+    {
+      "from": "senior",
+      "to": "intermediate",
+      "count": 20
+    },
+    {
+      "from": "intermediate",
+      "to": "intern",
+      "count": 14
+    },
+    {
+      "from": "intermediate",
+      "to": "senior",
+      "count": 14
+    },
+    {
+      "from": "senior",
+      "to": "junior",
+      "count": 8
+    },
+    {
+      "from": "senior",
+      "to": "expert",
+      "count": 5
+    },
+    {
+      "from": "expert",
+      "to": "senior",
+      "count": 4
+    },
+    {
+      "from": "junior",
+      "to": "intermediate",
+      "count": 3
+    },
+    {
+      "from": "expert",
+      "to": "intermediate",
+      "count": 1
+    }
+  ],
+  "by_bucket": {
+    "实习岗": {
+      "n": 123,
+      "down": 0,
+      "up": 0,
+      "model_dist": {
+        "intern": 123
+      },
+      "human_dist": {
+        "intern": 123
+      },
+      "mapping": "intern",
+      "model_matches_mapping": 1.0,
+      "human_matches_mapping": 1.0,
+      "model_mean": 0.0,
+      "human_mean": 0.0,
+      "model_minus_human": 0.0
+    },
+    "应届/不限": {
+      "n": 104,
+      "down": 11,
+      "up": 1,
+      "model_dist": {
+        "junior": 82,
+        "intermediate": 12,
+        "intern": 8,
+        "senior": 2
+      },
+      "human_dist": {
+        "junior": 79,
+        "intern": 15,
+        "intermediate": 8,
+        "senior": 2
+      },
+      "mapping": "junior",
+      "model_matches_mapping": 0.7885,
+      "human_matches_mapping": 0.7596,
+      "model_mean": 1.077,
+      "human_mean": 0.971,
+      "model_minus_human": 0.106
+    },
+    "1-2年": {
+      "n": 295,
+      "down": 49,
+      "up": 2,
+      "model_dist": {
+        "intermediate": 129,
+        "junior": 123,
+        "senior": 42,
+        "expert": 1
+      },
+      "human_dist": {
+        "junior": 151,
+        "intermediate": 102,
+        "senior": 33,
+        "intern": 8,
+        "expert": 1
+      },
+      "mapping": "junior",
+      "model_matches_mapping": 0.4169,
+      "human_matches_mapping": 0.5119,
+      "model_mean": 1.732,
+      "human_mean": 1.553,
+      "model_minus_human": 0.179
+    },
+    "3-4年": {
+      "n": 192,
+      "down": 11,
+      "up": 3,
+      "model_dist": {
+        "intermediate": 131,
+        "senior": 55,
+        "expert": 4,
+        "junior": 2
+      },
+      "human_dist": {
+        "intermediate": 129,
+        "senior": 50,
+        "junior": 6,
+        "expert": 5,
+        "intern": 2
+      },
+      "mapping": "intermediate",
+      "model_matches_mapping": 0.6823,
+      "human_matches_mapping": 0.6719,
+      "model_mean": 2.318,
+      "human_mean": 2.26,
+      "model_minus_human": 0.058
+    },
+    "5-7年": {
+      "n": 83,
+      "down": 3,
+      "up": 10,
+      "model_dist": {
+        "senior": 59,
+        "intermediate": 21,
+        "expert": 3
+      },
+      "human_dist": {
+        "senior": 62,
+        "intermediate": 16,
+        "expert": 5
+      },
+      "mapping": "senior",
+      "model_matches_mapping": 0.7108,
+      "human_matches_mapping": 0.747,
+      "model_mean": 2.783,
+      "human_mean": 2.867,
+      "model_minus_human": -0.084
+    },
+    "8年+": {
+      "n": 13,
+      "down": 0,
+      "up": 1,
+      "model_dist": {
+        "senior": 6,
+        "expert": 5,
+        "junior": 1,
+        "intermediate": 1
+      },
+      "human_dist": {
+        "expert": 6,
+        "senior": 5,
+        "junior": 1,
+        "intermediate": 1
+      },
+      "mapping": "expert",
+      "model_matches_mapping": 0.3846,
+      "human_matches_mapping": 0.4615,
+      "model_mean": 3.154,
+      "human_mean": 3.231,
+      "model_minus_human": -0.077
+    },
+    "未写年限": {
+      "n": 812,
+      "down": 121,
+      "up": 6,
+      "model_dist": {
+        "intermediate": 410,
+        "junior": 282,
+        "senior": 84,
+        "expert": 20,
+        "intern": 16
+      },
+      "human_dist": {
+        "junior": 353,
+        "intermediate": 323,
+        "senior": 81,
+        "intern": 39,
+        "expert": 16
+      },
+      "mapping": null,
+      "model_matches_mapping": null,
+      "human_matches_mapping": null,
+      "model_mean": 1.766,
+      "human_mean": 1.608,
+      "model_minus_human": 0.158
+    }
+  },
+  "downgrades_in_buckets_with_explicit_signal": 74,
+  "downgrades_moving_to_mapping": 44,
+  "downgrades_in_unstated_bucket": 121,
+  "compression": {
+    "低端（应届/不限、1–2 年）": {
+      "down": 60,
+      "up": 3,
+      "sign_test_p": 9.05e-15
+    },
+    "未写年限": {
+      "down": 121,
+      "up": 6,
+      "sign_test_p": 6.39e-29
+    },
+    "高端（5 年以上）": {
+      "down": 3,
+      "up": 11,
+      "sign_test_p": 0.0574
+    }
+  }
+}

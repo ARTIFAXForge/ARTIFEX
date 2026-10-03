@@ -1,0 +1,243 @@
+<View>
+  <Style>
+    .decision-bar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border: 1px solid #d9e2f2;
+      border-radius: 10px;
+      background: #f7faff;
+    }
+    .review-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .review-card {
+      padding: 12px 16px;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      background: #ffffff;
+    }
+    .hard-case-panel {
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border: 1px solid #f2c46d;
+      border-radius: 10px;
+      background: #fff8e8;
+    }
+    .edit-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+      gap: 16px;
+      align-items: start;
+      margin-top: 16px;
+    }
+    .edit-panel {
+      padding: 12px 16px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      background: #f8fafc;
+    }
+    .confidence-panel {
+      padding: 12px 16px;
+      border: 1px solid #93c5fd;
+      border-radius: 10px;
+      background: #eff6ff;
+    }
+    .evidence-editor {
+      padding: 12px 16px;
+      margin-top: 16px;
+      border: 1px solid #c4b5fd;
+      border-radius: 10px;
+      background: #faf5ff;
+    }
+    .htx-text { white-space: pre-wrap; }
+  </Style>
+  <View className="decision-bar">
+    <Header value="审核结论（快捷键 1 / 2 / 3 / 4）"/>
+    <Choices name="review_status" toName="jd_text" choice="single-radio"
+             showInline="true" required="true"
+             requiredMessage="请选择审核结论">
+      <Choice value="approved" html="直接通过" hotkey="1"/>
+      <Choice value="modified" html="修改后通过" hotkey="2"/>
+      <Choice value="uncertain" html="无法判断" hotkey="3"/>
+      <Choice value="rejected" html="拒绝" hotkey="4"/>
+    </Choices>
+  </View>
+  <View className="review-grid">
+    <View className="review-card">
+      <Header value="JD 原文与 Evidence"/>
+      <Text name="jd_text" value="$annotation_text"/>
+    </View>
+    <View className="review-card">
+      <Header value="模型原始抽取结果（只读参考，不随编辑变化）"/>
+      <Text name="prediction_summary" value="$prediction_summary"/>
+      <Collapse>
+        <Panel value="任务元信息">
+          <Text name="task_summary" value="$task_summary"/>
+        </Panel>
+      </Collapse>
+    </View>
+  </View>
+  <View>
+    <Header value="结构化抽取结果（可编辑区）"/>
+    <Text name="edit_sync_instruction"
+          value="下方字段与 Evidence 已由模型抽取结果自动回填；在此修改即为最终结构化结果，提交时随审核结论一并同步，两者始终一致。"/>
+    <View className="edit-grid">
+      <View className="edit-panel">
+        <Header value="核心结构化字段"/>
+        <Header value="规范岗位名称"/>
+        <TextArea name="normalized_title" toName="jd_text" rows="1"
+                  maxSubmissions="1"/>
+        <Header value="岗位领域"/>
+        <Choices name="field" toName="jd_text" choice="single-radio"
+                 required="true">
+      <Choice value="administration" html="administration"/>
+      <Choice value="artificial_intelligence" html="artificial_intelligence"/>
+      <Choice value="construction_real_estate" html="construction_real_estate"/>
+      <Choice value="content_operations" html="content_operations"/>
+      <Choice value="customer_service" html="customer_service"/>
+      <Choice value="data_analytics" html="data_analytics"/>
+      <Choice value="design_creative" html="design_creative"/>
+      <Choice value="ecommerce_operations" html="ecommerce_operations"/>
+      <Choice value="education_training" html="education_training"/>
+      <Choice value="finance_accounting" html="finance_accounting"/>
+      <Choice value="financial_services" html="financial_services"/>
+      <Choice value="general_management" html="general_management"/>
+      <Choice value="hardware_electronics" html="hardware_electronics"/>
+      <Choice value="healthcare_pharma" html="healthcare_pharma"/>
+      <Choice value="human_resources" html="human_resources"/>
+      <Choice value="it_operations_support" html="it_operations_support"/>
+      <Choice value="legal_compliance" html="legal_compliance"/>
+      <Choice value="logistics_warehousing" html="logistics_warehousing"/>
+      <Choice value="manufacturing_production" html="manufacturing_production"/>
+      <Choice value="marketing" html="marketing"/>
+      <Choice value="mechanical_electrical_engineering" html="mechanical_electrical_engineering"/>
+      <Choice value="other_uncertain" html="other_uncertain"/>
+      <Choice value="procurement_supply_chain" html="procurement_supply_chain"/>
+      <Choice value="product_management" html="product_management"/>
+      <Choice value="project_management" html="project_management"/>
+      <Choice value="quality_management" html="quality_management"/>
+      <Choice value="research_consulting" html="research_consulting"/>
+      <Choice value="retail_hospitality" html="retail_hospitality"/>
+      <Choice value="sales_business_development" html="sales_business_development"/>
+      <Choice value="software_development" html="software_development"/>
+      <Choice value="software_testing" html="software_testing"/>
+        </Choices>
+        <Header value="岗位等级"/>
+        <Choices name="level" toName="jd_text" choice="single-radio"
+                 required="true">
+      <Choice value="intern" html="intern"/>
+      <Choice value="junior" html="junior"/>
+      <Choice value="intermediate" html="intermediate"/>
+      <Choice value="senior" html="senior"/>
+      <Choice value="expert" html="expert"/>
+        </Choices>
+      </View>
+      <View className="confidence-panel">
+        <Header value="全局置信度（均为 0 到 1，可直接修改）"/>
+        <Header value="岗位名称置信度"/>
+        <Number name="normalized_title_confidence" toName="jd_text"
+                min="0" max="1" step="0.01"/>
+        <Header value="岗位领域置信度"/>
+        <Number name="field_confidence" toName="jd_text"
+                min="0" max="1" step="0.01"/>
+        <Header value="岗位等级置信度"/>
+        <Number name="level_confidence" toName="jd_text"
+                min="0" max="1" step="0.01"/>
+        <Header value="整体置信度"/>
+        <Number name="overall_confidence" toName="jd_text"
+                min="0" max="1" step="0.01"/>
+      </View>
+    </View>
+    <View className="evidence-editor">
+      <Header value="Evidence 与逐项参数"/>
+      <Text name="evidence_edit_instruction"
+            value="点击上方 JD 中的彩色 Evidence 片段后编辑。所有条目均可修改置信度；技能条目还可修改名称、类别、必需/优先和权重。"/>
+    </View>
+    <Labels name="evidence" toName="jd_text" allowOverlap="true">
+        <Label value="NORMALIZED_TITLE" html="岗位名称"/>
+        <Label value="FIELD" html="岗位领域"/>
+        <Label value="LEVEL" html="岗位等级"/>
+        <Label value="DEFINITION" html="岗位定义"/>
+        <Label value="RESPONSIBILITY" html="岗位职责"/>
+        <Label value="SKILL_REQUIRED" html="必需技能"/>
+        <Label value="SKILL_PREFERRED" html="优先技能"/>
+        <Label value="APPLICATION_SCENARIO" html="应用场景"/>
+    </Labels>
+    <Header value="所选条目的置信度（0 到 1）"
+            visibleWhen="region-selected" whenTagName="evidence"/>
+    <TextArea name="item_confidence" toName="jd_text" perRegion="true"
+              visibleWhen="region-selected" whenTagName="evidence"
+              placeholder="请输入 0 到 1，例如 0.90"
+              rows="1" maxSubmissions="1"/>
+    <Header value="所选技能的名称"
+            visibleWhen="region-selected" whenTagName="evidence"
+            whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"/>
+    <TextArea name="skill_name" toName="jd_text" perRegion="true"
+              visibleWhen="region-selected" whenTagName="evidence"
+              whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"
+              placeholder="规范技能名称"
+              rows="1" maxSubmissions="1"/>
+    <Header value="所选技能的类别"
+            visibleWhen="region-selected" whenTagName="evidence"
+            whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"/>
+    <Choices name="skill_category" toName="jd_text" perRegion="true"
+             visibleWhen="region-selected" whenTagName="evidence"
+             whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED" choice="single">
+      <Choice value="programming_language" html="programming_language"/>
+      <Choice value="framework" html="framework"/>
+      <Choice value="database" html="database"/>
+      <Choice value="cloud_native" html="cloud_native"/>
+      <Choice value="ai_foundation" html="ai_foundation"/>
+      <Choice value="ai_application" html="ai_application"/>
+      <Choice value="data_engineering" html="data_engineering"/>
+      <Choice value="iot" html="iot"/>
+      <Choice value="engineering_practice" html="engineering_practice"/>
+      <Choice value="soft_skill" html="soft_skill"/>
+    </Choices>
+    <Header value="所选技能的要求类型"
+            visibleWhen="region-selected" whenTagName="evidence"
+            whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"/>
+    <Choices name="skill_requirement" toName="jd_text" perRegion="true"
+             visibleWhen="region-selected" whenTagName="evidence"
+             whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED" choice="single">
+      <Choice value="required" html="required"/>
+      <Choice value="preferred" html="preferred"/>
+    </Choices>
+    <Header value="所选技能的权重（0 到 1）"
+            visibleWhen="region-selected" whenTagName="evidence"
+            whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"/>
+    <TextArea name="skill_weight" toName="jd_text" perRegion="true"
+              visibleWhen="region-selected" whenTagName="evidence"
+              whenLabelValue="SKILL_REQUIRED,SKILL_PREFERRED"
+              placeholder="请输入 0 到 1，例如 0.80"
+              rows="1" maxSubmissions="1"/>
+  </View>
+  <View visibleWhen="choice-selected" whenTagName="review_status"
+        whenChoiceValue="modified,uncertain,rejected">
+    <Header value="问题类型"/>
+    <Choices name="issue_types" toName="jd_text" choice="multiple">
+      <Choice value="skill_missing" html="技能遗漏"/>
+      <Choice value="skill_false_positive" html="技能误抽"/>
+      <Choice value="evidence_range" html="Evidence 范围错误"/>
+      <Choice value="requirement_type" html="Required/Preferred 错误"/>
+      <Choice value="job_title" html="岗位名称错误"/>
+      <Choice value="field" html="岗位领域错误"/>
+      <Choice value="level" html="岗位等级错误"/>
+      <Choice value="responsibility" html="职责错误"/>
+      <Choice value="multiple_jobs" html="多个岗位混杂"/>
+      <Choice value="raw_jd_quality" html="原始 JD 质量问题"/>
+      <Choice value="hallucination" html="远程模型幻觉"/>
+      <Choice value="schema_mismatch" html="Schema 不适用"/>
+      <Choice value="other" html="其他"/>
+    </Choices>
+    <Header value="审核备注"/>
+    <TextArea name="review_notes" toName="jd_text" rows="3"
+              maxSubmissions="1"/>
+  </View>
+</View>

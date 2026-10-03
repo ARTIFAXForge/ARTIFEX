@@ -1,0 +1,184 @@
+{
+  "generated_at": "2026-10-02",
+  "model": "qwen3.7-plus-2026-05-26",
+  "prompt_version": "field-relabel/1.0.0",
+  "temperature": 0.0,
+  "input_tokens_per_record": {
+    "sample": 1773,
+    "batch_sample": 137
+  },
+  "first100_relabeled_in_full": 86,
+  "comparisons": {
+    "retest_same_config": {
+      "label": "同模型、同配置、跑两次（batch-sample vs full）",
+      "n": 86,
+      "agreement": 0.9535,
+      "agreement_ci": [
+        0.907,
+        0.988
+      ],
+      "kappa": 0.9494,
+      "kappa_ci": [
+        0.898,
+        0.987
+      ],
+      "flips": 4,
+      "examples": [
+        {
+          "title": "人事助理(统计)",
+          "a": "human_resources",
+          "b": "administration"
+        },
+        {
+          "title": "运营经理",
+          "a": "ecommerce_operations",
+          "b": "content_operations"
+        },
+        {
+          "title": "HHT专员(双休 五险一金)",
+          "a": "logistics_warehousing",
+          "b": "retail_hospitality"
+        },
+        {
+          "title": "ISO体系培训师",
+          "a": "research_consulting",
+          "b": "education_training"
+        }
+      ]
+    },
+    "batching_context": {
+      "label": "只改一次标几条（逐条 vs 每批 25 条）",
+      "n": 100,
+      "agreement": 0.91,
+      "agreement_ci": [
+        0.85,
+        0.96
+      ],
+      "kappa": 0.9033,
+      "kappa_ci": [
+        0.838,
+        0.957
+      ],
+      "flips": 9,
+      "examples": [
+        {
+          "title": "统计员",
+          "a": "administration",
+          "b": "data_analytics"
+        },
+        {
+          "title": "数据运营专员",
+          "a": "sales_business_development",
+          "b": "data_analytics"
+        },
+        {
+          "title": "生产计划主管",
+          "a": "procurement_supply_chain",
+          "b": "manufacturing_production"
+        },
+        {
+          "title": "客户代表(常州管理培训生)",
+          "a": "general_management",
+          "b": "sales_business_development"
+        },
+        {
+          "title": "产品质量和可靠性专家-Product Quality and Reliabili",
+          "a": "hardware_electronics",
+          "b": "quality_management"
+        },
+        {
+          "title": "东南亚策略中台实习生(直播教育&负向治理)-TikTok直播",
+          "a": "content_operations",
+          "b": "other_uncertain"
+        },
+        {
+          "title": "咨询顾问,1.3万月薪/销售专员/贷款咨询",
+          "a": "administration",
+          "b": "sales_business_development"
+        },
+        {
+          "title": "ISO体系培训师",
+          "a": "education_training",
+          "b": "research_consulting"
+        },
+        {
+          "title": "产品开发专员",
+          "a": "ecommerce_operations",
+          "b": "product_management"
+        }
+      ]
+    },
+    "both_differences": {
+      "label": "两者叠加（逐条 vs full）",
+      "n": 86,
+      "agreement": 0.8721,
+      "agreement_ci": [
+        0.802,
+        0.942
+      ],
+      "kappa": 0.8606,
+      "kappa_ci": [
+        0.777,
+        0.935
+      ],
+      "flips": 11,
+      "examples": [
+        {
+          "title": "统计员",
+          "a": "administration",
+          "b": "data_analytics"
+        },
+        {
+          "title": "数据运营专员",
+          "a": "sales_business_development",
+          "b": "data_analytics"
+        },
+        {
+          "title": "人事助理(统计)",
+          "a": "human_resources",
+          "b": "administration"
+        },
+        {
+          "title": "生产计划主管",
+          "a": "procurement_supply_chain",
+          "b": "manufacturing_production"
+        },
+        {
+          "title": "客户代表(常州管理培训生)",
+          "a": "general_management",
+          "b": "sales_business_development"
+        },
+        {
+          "title": "产品质量和可靠性专家-Product Quality and Reliabili",
+          "a": "hardware_electronics",
+          "b": "quality_management"
+        },
+        {
+          "title": "东南亚策略中台实习生(直播教育&负向治理)-TikTok直播",
+          "a": "content_operations",
+          "b": "other_uncertain"
+        },
+        {
+          "title": "运营经理",
+          "a": "ecommerce_operations",
+          "b": "content_operations"
+        },
+        {
+          "title": "咨询顾问,1.3万月薪/销售专员/贷款咨询",
+          "a": "administration",
+          "b": "sales_business_development"
+        },
+        {
+          "title": "HHT专员(双休 五险一金)",
+          "a": "logistics_warehousing",
+          "b": "retail_hospitality"
+        },
+        {
+          "title": "产品开发专员",
+          "a": "ecommerce_operations",
+          "b": "product_management"
+        }
+      ]
+    }
+  }
+}

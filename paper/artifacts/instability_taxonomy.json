@@ -1,0 +1,176 @@
+{
+  "generated_at": "2026-10-01",
+  "source": "backend/evaluation/job_evolution_real_jd_replay.json",
+  "method": "确定性规则；贪心最大匹配；保守，判不准归入 unresolved",
+  "thresholds": {
+    "dice": 0.5,
+    "regroup_dice": 0.34
+  },
+  "n_examples": 10,
+  "total_disagreement_items": 129,
+  "counts": {
+    "containment": 32,
+    "wrapper": 0,
+    "near_synonym": 16,
+    "regroup": 2,
+    "unresolved_added": 39,
+    "unresolved_removed": 40
+  },
+  "explained_items": 50,
+  "explained_share": 0.3876,
+  "explained_share_ci95_by_example": [
+    0.221,
+    0.469
+  ],
+  "per_example": [
+    {
+      "title": "【Ace顶尖实习生】AI coding agent技术研究与",
+      "added": 9,
+      "removed": 11,
+      "explained": 9,
+      "total": 20,
+      "explained_ratio": 0.45
+    },
+    {
+      "title": "PCB Layout主任工程师-PCB Layout Sta",
+      "added": 13,
+      "removed": 6,
+      "explained": 8,
+      "total": 19,
+      "explained_ratio": 0.4211
+    },
+    {
+      "title": "供应商质量开发工程师-SQD Engineer(J19573",
+      "added": 4,
+      "removed": 8,
+      "explained": 7,
+      "total": 12,
+      "explained_ratio": 0.5833
+    },
+    {
+      "title": "内容运营实习生-组织人事部文化组",
+      "added": 10,
+      "removed": 7,
+      "explained": 6,
+      "total": 17,
+      "explained_ratio": 0.3529
+    },
+    {
+      "title": "北京-商业产品经理(J86221)",
+      "added": 2,
+      "removed": 5,
+      "explained": 0,
+      "total": 7,
+      "explained_ratio": 0.0
+    },
+    {
+      "title": "厂务机械经理-FO MECH Manager(J19275)",
+      "added": 8,
+      "removed": 8,
+      "explained": 4,
+      "total": 16,
+      "explained_ratio": 0.25
+    },
+    {
+      "title": "后道原材料采购经理-Material Procurement",
+      "added": 9,
+      "removed": 4,
+      "explained": 8,
+      "total": 13,
+      "explained_ratio": 0.6154
+    },
+    {
+      "title": "商业分析",
+      "added": 1,
+      "removed": 2,
+      "explained": 0,
+      "total": 3,
+      "explained_ratio": 0.0
+    },
+    {
+      "title": "技术美术",
+      "added": 2,
+      "removed": 2,
+      "explained": 2,
+      "total": 4,
+      "explained_ratio": 0.5
+    },
+    {
+      "title": "项目管理专员(工厂建设)-Project Managemen",
+      "added": 5,
+      "removed": 13,
+      "explained": 6,
+      "total": 18,
+      "explained_ratio": 0.3333
+    }
+  ],
+  "examples": {
+    "containment": [
+      "网络 ↔ 计算机网络",
+      "算法 ↔ 数据结构与算法",
+      "快速学习能力 ↔ 学习能力",
+      "IRDrop仿真 ↔ IRDrop仿真分析",
+      "Gerber文件 ↔ Gerber文件处理",
+      "跨部门沟通 ↔ 跨部门沟通协调能力",
+      "英语 ↔ 英语听说读写能力",
+      "8D ↔ 8D问题解决法"
+    ],
+    "wrapper": [],
+    "near_synonym": [
+      "工程实践能力 ↔ 软件工程实践",
+      "跨团队协作 ↔ 跨团队沟通协作",
+      "PCB设计 ↔ PCB布局设计",
+      "沟通能力 ↔ 沟通协调能力",
+      "暖通动力设施运维 ↔ 暖通动力设施建厂与运维",
+      "供应链管理 ↔ 供应链风险管理",
+      "供应商开发 ↔ 供应商管理",
+      "沟通能力 ↔ 沟通理解能力"
+    ],
+    "regroup": [
+      "数据结构 → 数据结构与算法",
+      "协调能力 → 跨部门沟通协调能力"
+    ]
+  },
+  "unresolved_sample": [
+    "[added] AI 应用开发",
+    "[added] 大模型应用",
+    "[added] 开源贡献",
+    "[added] 技术写作",
+    "[added] 编程语言",
+    "[removed] C++",
+    "[removed] Go",
+    "[removed] Java",
+    "[removed] Python",
+    "[removed] Rust",
+    "[removed] 大语言模型",
+    "[added] PCB堆叠设计",
+    "[added] PCB生产工艺知识",
+    "[added] 存储器模组设计经验",
+    "[added] 服务器主板设计经验",
+    "[added] 电气工程",
+    "[added] 设计评审组织能力",
+    "[added] 问题解决能力",
+    "[added] 阻抗控制",
+    "[added] 高速接口设计",
+    "[removed] 工程变更管理",
+    "[removed] 问题分析能力",
+    "[added] 有害物质风险评估",
+    "[removed] 化学",
+    "[removed] 微电子",
+    "[removed] 材料",
+    "[removed] 物理",
+    "[added] 中文专业知识",
+    "[added] 图像设计",
+    "[added] 市场营销",
+    "[added] 文案写作",
+    "[added] 新媒体账号运营",
+    "[added] 新闻传播专业知识",
+    "[added] 自媒体博主经验",
+    "[removed] 内容运营",
+    "[removed] 图片制作",
+    "[removed] 审美",
+    "[removed] 文字功底",
+    "[added] 客户需求洞察",
+    "[added] 市场调研分析"
+  ]
+}

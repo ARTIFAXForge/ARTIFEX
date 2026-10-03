@@ -1,0 +1,3062 @@
+{
+  "generated_at": "2026-10-02",
+  "configs": {
+    "C1_理想召回": {
+      "metrics_deterministic": {
+        "P": 1.0,
+        "R": 0.02,
+        "F1": 0.0392,
+        "acc": 0.51,
+        "false_merge_rate": 0.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 49,
+        "tn": 50
+      },
+      "metrics_upper_bound_perfect_llm": {
+        "P": 1.0,
+        "R": 0.84,
+        "F1": 0.913,
+        "acc": 0.92,
+        "false_merge_rate": 0.0,
+        "tp": 42,
+        "fp": 0,
+        "fn": 8,
+        "tn": 50
+      },
+      "abstain": 86,
+      "injected": 100,
+      "distribution": {
+        "异→ABSTAIN": 45,
+        "异→DIFFERENT": 3,
+        "异→RELATED": 2,
+        "同→ABSTAIN": 41,
+        "同→EXACT": 1,
+        "同→RELATED": 8
+      },
+      "by_lang": {
+        "异|同语言|ABSTAIN": 43,
+        "异|同语言|DIFFERENT": 3,
+        "异|同语言|RELATED": 1,
+        "异|跨语言|ABSTAIN": 2,
+        "异|跨语言|RELATED": 1,
+        "同|同语言|ABSTAIN": 3,
+        "同|同语言|EXACT": 1,
+        "同|同语言|RELATED": 4,
+        "同|跨语言|ABSTAIN": 38,
+        "同|跨语言|RELATED": 4
+      },
+      "rows": [
+        {
+          "left": "仓库管理系统",
+          "right": "WMS",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Power BI",
+          "right": "Tableau",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "内部审计",
+          "right": "Internal Auditing",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "建筑信息模型",
+          "right": "AutoCAD",
+          "gold": false,
+          "relation_type": "方法与工具",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "销售预测",
+          "right": "需求预测",
+          "gold": false,
+          "relation_type": "相邻预测口径",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "质量保证",
+          "right": "质量检验",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "暖通空调设计",
+          "right": "HVAC Design",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "供应商管理",
+          "right": "采购管理",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SpringBoot",
+          "right": "Spring Boot",
+          "gold": true,
+          "relation_type": "拼写变体",
+          "xling": false,
+          "injected": true,
+          "decision": "EXACT",
+          "pred": true,
+          "pred_ub": true,
+          "rules": [
+            "compact_exact",
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "自然语言处理",
+          "right": "NLP",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "应收账款管理",
+          "right": "应付账款管理",
+          "gold": false,
+          "relation_type": "对向业务流程",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "有限元分析",
+          "right": "FEA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "需求分析",
+          "right": "竞品分析",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "CNC编程",
+          "right": "数控编程",
+          "gold": true,
+          "relation_type": "常用别名",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "药物警戒",
+          "right": "临床试验管理",
+          "gold": false,
+          "relation_type": "相邻临床职能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "急救护理",
+          "right": "心肺复苏",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Spring Cloud",
+          "right": "Spring Boot",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Talent Acquisition",
+          "right": "招聘",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "环境监测",
+          "right": "环境影响评价",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Data Analytics",
+          "right": "数据分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "细胞培养",
+          "right": "Cell Culture",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "气相色谱",
+          "right": "高效液相色谱",
+          "gold": false,
+          "relation_type": "替代分析方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "六西格玛",
+          "right": "精益生产",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "内部控制",
+          "right": "内部审计",
+          "gold": false,
+          "relation_type": "方法与控制体系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SVN",
+          "right": "Git",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": true,
+          "decision": "DIFFERENT",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "left": "客户成功管理",
+          "right": "客户关系管理",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "合同管理",
+          "right": "商务谈判",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "电话客服",
+          "right": "电话销售",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "AML",
+          "right": "反洗钱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "门店运营",
+          "right": "电商运营",
+          "gold": false,
+          "relation_type": "不同业务场景",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "English Interpretation",
+          "right": "英语口译",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Curriculum Design",
+          "right": "课程设计",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SPC",
+          "right": "统计过程控制",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "统计分析",
+          "right": "数据分析",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Requirements Analysis",
+          "right": "需求分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SAS",
+          "right": "SPSS",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": true,
+          "decision": "DIFFERENT",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "left": "社交媒体运营",
+          "right": "Social Media Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "临床试验管理",
+          "right": "Clinical Trial Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "招聘",
+          "right": "人才盘点",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "心肺复苏",
+          "right": "CPR",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Python数据分析",
+          "right": "Python",
+          "gold": false,
+          "relation_type": "应用方向",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:数据分析"
+          ]
+        },
+        {
+          "left": "灭菌",
+          "right": "无菌操作",
+          "gold": false,
+          "relation_type": "操作与处理方式",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "PLC Programming",
+          "right": "PLC编程",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Lean Manufacturing",
+          "right": "精益生产",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "深度学习",
+          "right": "机器学习",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "文献检索",
+          "right": "Literature Search",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Figma",
+          "right": "Sketch",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": true,
+          "decision": "DIFFERENT",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "left": "Financial Analysis",
+          "right": "财务分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "电商运营",
+          "right": "E-commerce Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "计算流体力学",
+          "right": "有限元分析",
+          "gold": false,
+          "relation_type": "相邻仿真方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "交互设计",
+          "right": "Interaction Design",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Aseptic Technique",
+          "right": "无菌操作",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "AutoCAD",
+          "right": "SolidWorks",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "搜索引擎营销",
+          "right": "搜索引擎优化",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "User Research",
+          "right": "用户研究",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Extract, Transform and Load",
+          "right": "ETL",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "atomic_composite_conflict"
+          ]
+        },
+        {
+          "left": "微生物培养",
+          "right": "细胞培养",
+          "gold": false,
+          "relation_type": "不同对象/任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Figma设计工具",
+          "right": "Figma",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:设计"
+          ]
+        },
+        {
+          "left": "Python",
+          "right": "Python语言",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:语言",
+            "scope:specialization:语言"
+          ]
+        },
+        {
+          "left": "客户关系管理",
+          "right": "CRM管理",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "财务分析",
+          "right": "财务会计",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "数据清洗",
+          "right": "ETL",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "机器学习",
+          "right": "Machine Learning",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "环境影响评价",
+          "right": "EIA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "课程设计",
+          "right": "教案编写",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "BIM",
+          "right": "建筑信息模型",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "质量检验",
+          "right": "Quality Inspection",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "库存管理",
+          "right": "Inventory Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Docker",
+          "right": "Docker容器技术",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:容器技术"
+          ]
+        },
+        {
+          "left": "Autodesk AutoCAD",
+          "right": "AutoCAD",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:autodesk"
+          ]
+        },
+        {
+          "left": "数据分析",
+          "right": "数据挖掘",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "英语口译",
+          "right": "英语笔译",
+          "gold": false,
+          "relation_type": "相邻语言技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "电话销售",
+          "right": "Telesales",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SEO",
+          "right": "搜索引擎优化",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "HPLC",
+          "right": "高效液相色谱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "交互设计",
+          "right": "UI设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "仓库管理系统",
+          "right": "运输管理系统",
+          "gold": false,
+          "relation_type": "不同业务系统",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Docker",
+          "right": "Kubernetes",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "货运代理",
+          "right": "报关",
+          "gold": false,
+          "relation_type": "同一流程不同角色",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "统计分析",
+          "right": "Statistical Analysis",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "仓储管理",
+          "right": "库存管理",
+          "gold": false,
+          "relation_type": "相邻物流职能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Business Negotiation",
+          "right": "商务谈判",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Demand Forecasting",
+          "right": "需求预测",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Git",
+          "right": "Git版本控制",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:控制"
+          ]
+        },
+        {
+          "left": "React",
+          "right": "React.js",
+          "gold": true,
+          "relation_type": "常用别名",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:.js"
+          ]
+        },
+        {
+          "left": "应收账款管理",
+          "right": "Accounts Receivable Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "反洗钱",
+          "right": "客户身份识别",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "报关",
+          "right": "Customs Declaration",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "DCS组态",
+          "right": "PLC编程",
+          "gold": false,
+          "relation_type": "替代系统",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "自然语言处理",
+          "right": "语音识别",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Microsoft Power BI",
+          "right": "Power BI",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall",
+            "vendor_ambiguous"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Vendor Management",
+          "right": "供应商管理",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "市场调研",
+          "right": "文献检索",
+          "gold": false,
+          "relation_type": "不同研究任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "统计过程控制",
+          "right": "测量系统分析",
+          "gold": false,
+          "relation_type": "相邻质量方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "可用性测试",
+          "right": "用户研究",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "给排水设计",
+          "right": "暖通空调设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "数控编程",
+          "right": "数控机床操作",
+          "gold": false,
+          "relation_type": "操作与编程",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "React Native",
+          "right": "React",
+          "gold": false,
+          "relation_type": "同名近似技术",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:native"
+          ]
+        },
+        {
+          "left": "社交媒体运营",
+          "right": "社群运营",
+          "gold": false,
+          "relation_type": "相邻运营方向",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SPSS",
+          "right": "IBM SPSS Statistics",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:ibmstatistics"
+          ]
+        }
+      ]
+    },
+    "C2_bge-m3≥0.70召回": {
+      "metrics_deterministic": {
+        "P": 1.0,
+        "R": 0.02,
+        "F1": 0.0392,
+        "acc": 0.51,
+        "false_merge_rate": 0.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 49,
+        "tn": 50
+      },
+      "metrics_upper_bound_perfect_llm": {
+        "P": 1.0,
+        "R": 0.4,
+        "F1": 0.5714,
+        "acc": 0.7,
+        "false_merge_rate": 0.0,
+        "tp": 20,
+        "fp": 0,
+        "fn": 30,
+        "tn": 50
+      },
+      "abstain": 43,
+      "injected": 52,
+      "distribution": {
+        "异→ABSTAIN": 24,
+        "异→DIFFERENT": 1,
+        "异→NO_CANDIDATE": 23,
+        "异→RELATED": 2,
+        "同→ABSTAIN": 19,
+        "同→EXACT": 1,
+        "同→NO_CANDIDATE": 23,
+        "同→RELATED": 7
+      },
+      "by_lang": {
+        "异|同语言|ABSTAIN": 24,
+        "异|同语言|DIFFERENT": 1,
+        "异|同语言|NO_CANDIDATE": 21,
+        "异|同语言|RELATED": 1,
+        "异|跨语言|NO_CANDIDATE": 2,
+        "异|跨语言|RELATED": 1,
+        "同|同语言|ABSTAIN": 3,
+        "同|同语言|EXACT": 1,
+        "同|同语言|NO_CANDIDATE": 1,
+        "同|同语言|RELATED": 3,
+        "同|跨语言|ABSTAIN": 16,
+        "同|跨语言|NO_CANDIDATE": 22,
+        "同|跨语言|RELATED": 4
+      },
+      "rows": [
+        {
+          "left": "仓库管理系统",
+          "right": "WMS",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Power BI",
+          "right": "Tableau",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "内部审计",
+          "right": "Internal Auditing",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "建筑信息模型",
+          "right": "AutoCAD",
+          "gold": false,
+          "relation_type": "方法与工具",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "销售预测",
+          "right": "需求预测",
+          "gold": false,
+          "relation_type": "相邻预测口径",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "质量保证",
+          "right": "质量检验",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "暖通空调设计",
+          "right": "HVAC Design",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "供应商管理",
+          "right": "采购管理",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SpringBoot",
+          "right": "Spring Boot",
+          "gold": true,
+          "relation_type": "拼写变体",
+          "xling": false,
+          "injected": true,
+          "decision": "EXACT",
+          "pred": true,
+          "pred_ub": true,
+          "rules": [
+            "compact_exact",
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "自然语言处理",
+          "right": "NLP",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "应收账款管理",
+          "right": "应付账款管理",
+          "gold": false,
+          "relation_type": "对向业务流程",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "有限元分析",
+          "right": "FEA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "需求分析",
+          "right": "竞品分析",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "CNC编程",
+          "right": "数控编程",
+          "gold": true,
+          "relation_type": "常用别名",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "药物警戒",
+          "right": "临床试验管理",
+          "gold": false,
+          "relation_type": "相邻临床职能",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "急救护理",
+          "right": "心肺复苏",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Spring Cloud",
+          "right": "Spring Boot",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "xling": false,
+          "injected": false,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Talent Acquisition",
+          "right": "招聘",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "环境监测",
+          "right": "环境影响评价",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Data Analytics",
+          "right": "数据分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "细胞培养",
+          "right": "Cell Culture",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "气相色谱",
+          "right": "高效液相色谱",
+          "gold": false,
+          "relation_type": "替代分析方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "六西格玛",
+          "right": "精益生产",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "内部控制",
+          "right": "内部审计",
+          "gold": false,
+          "relation_type": "方法与控制体系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SVN",
+          "right": "Git",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "客户成功管理",
+          "right": "客户关系管理",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "合同管理",
+          "right": "商务谈判",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "电话客服",
+          "right": "电话销售",
+          "gold": false,
+          "relation_type": "同领域不同任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "AML",
+          "right": "反洗钱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "门店运营",
+          "right": "电商运营",
+          "gold": false,
+          "relation_type": "不同业务场景",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "English Interpretation",
+          "right": "英语口译",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Curriculum Design",
+          "right": "课程设计",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SPC",
+          "right": "统计过程控制",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "统计分析",
+          "right": "数据分析",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Requirements Analysis",
+          "right": "需求分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SAS",
+          "right": "SPSS",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": false,
+          "decision": "DIFFERENT",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": [
+            "technical_entity_conflict"
+          ]
+        },
+        {
+          "left": "社交媒体运营",
+          "right": "Social Media Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "临床试验管理",
+          "right": "Clinical Trial Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "招聘",
+          "right": "人才盘点",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "心肺复苏",
+          "right": "CPR",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Python数据分析",
+          "right": "Python",
+          "gold": false,
+          "relation_type": "应用方向",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:数据分析"
+          ]
+        },
+        {
+          "left": "灭菌",
+          "right": "无菌操作",
+          "gold": false,
+          "relation_type": "操作与处理方式",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "PLC Programming",
+          "right": "PLC编程",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Lean Manufacturing",
+          "right": "精益生产",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "深度学习",
+          "right": "机器学习",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "文献检索",
+          "right": "Literature Search",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Figma",
+          "right": "Sketch",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Financial Analysis",
+          "right": "财务分析",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "电商运营",
+          "right": "E-commerce Operations",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "计算流体力学",
+          "right": "有限元分析",
+          "gold": false,
+          "relation_type": "相邻仿真方法",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "交互设计",
+          "right": "Interaction Design",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Aseptic Technique",
+          "right": "无菌操作",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "AutoCAD",
+          "right": "SolidWorks",
+          "gold": false,
+          "relation_type": "替代工具",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "搜索引擎营销",
+          "right": "搜索引擎优化",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "User Research",
+          "right": "用户研究",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Extract, Transform and Load",
+          "right": "ETL",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "微生物培养",
+          "right": "细胞培养",
+          "gold": false,
+          "relation_type": "不同对象/任务",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Figma设计工具",
+          "right": "Figma",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:设计"
+          ]
+        },
+        {
+          "left": "Python",
+          "right": "Python语言",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:语言",
+            "scope:specialization:语言"
+          ]
+        },
+        {
+          "left": "客户关系管理",
+          "right": "CRM管理",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "财务分析",
+          "right": "财务会计",
+          "gold": false,
+          "relation_type": "相邻岗位技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "数据清洗",
+          "right": "ETL",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "机器学习",
+          "right": "Machine Learning",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "环境影响评价",
+          "right": "EIA",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "课程设计",
+          "right": "教案编写",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "BIM",
+          "right": "建筑信息模型",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "质量检验",
+          "right": "Quality Inspection",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "库存管理",
+          "right": "Inventory Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Docker",
+          "right": "Docker容器技术",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:容器技术"
+          ]
+        },
+        {
+          "left": "Autodesk AutoCAD",
+          "right": "AutoCAD",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:autodesk"
+          ]
+        },
+        {
+          "left": "数据分析",
+          "right": "数据挖掘",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "英语口译",
+          "right": "英语笔译",
+          "gold": false,
+          "relation_type": "相邻语言技能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "电话销售",
+          "right": "Telesales",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "SEO",
+          "right": "搜索引擎优化",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "HPLC",
+          "right": "高效液相色谱",
+          "gold": true,
+          "relation_type": "缩写-全称",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "交互设计",
+          "right": "UI设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "仓库管理系统",
+          "right": "运输管理系统",
+          "gold": false,
+          "relation_type": "不同业务系统",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Docker",
+          "right": "Kubernetes",
+          "gold": false,
+          "relation_type": "相邻框架/技术",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "货运代理",
+          "right": "报关",
+          "gold": false,
+          "relation_type": "同一流程不同角色",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "统计分析",
+          "right": "Statistical Analysis",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "仓储管理",
+          "right": "库存管理",
+          "gold": false,
+          "relation_type": "相邻物流职能",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Business Negotiation",
+          "right": "商务谈判",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Demand Forecasting",
+          "right": "需求预测",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Git",
+          "right": "Git版本控制",
+          "gold": true,
+          "relation_type": "名称补充",
+          "xling": true,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:控制"
+          ]
+        },
+        {
+          "left": "React",
+          "right": "React.js",
+          "gold": true,
+          "relation_type": "常用别名",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:.js"
+          ]
+        },
+        {
+          "left": "应收账款管理",
+          "right": "Accounts Receivable Management",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "反洗钱",
+          "right": "客户身份识别",
+          "gold": false,
+          "relation_type": "上下位关系",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "报关",
+          "right": "Customs Declaration",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "DCS组态",
+          "right": "PLC编程",
+          "gold": false,
+          "relation_type": "替代系统",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "自然语言处理",
+          "right": "语音识别",
+          "gold": false,
+          "relation_type": "相邻方法",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "Microsoft Power BI",
+          "right": "Power BI",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": true,
+          "rules": [
+            "semantic_recall",
+            "vendor_ambiguous"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "Vendor Management",
+          "right": "供应商管理",
+          "gold": true,
+          "relation_type": "中英文同义",
+          "xling": true,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "市场调研",
+          "right": "文献检索",
+          "gold": false,
+          "relation_type": "不同研究任务",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "统计过程控制",
+          "right": "测量系统分析",
+          "gold": false,
+          "relation_type": "相邻质量方法",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "可用性测试",
+          "right": "用户研究",
+          "gold": false,
+          "relation_type": "同一流程不同环节",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "给排水设计",
+          "right": "暖通空调设计",
+          "gold": false,
+          "relation_type": "相邻专业方向",
+          "xling": false,
+          "injected": false,
+          "decision": "NO_CANDIDATE",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [],
+          "blockers": []
+        },
+        {
+          "left": "数控编程",
+          "right": "数控机床操作",
+          "gold": false,
+          "relation_type": "操作与编程",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "React Native",
+          "right": "React",
+          "gold": false,
+          "relation_type": "同名近似技术",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:native"
+          ]
+        },
+        {
+          "left": "社交媒体运营",
+          "right": "社群运营",
+          "gold": false,
+          "relation_type": "相邻运营方向",
+          "xling": false,
+          "injected": true,
+          "decision": "ABSTAIN",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": []
+        },
+        {
+          "left": "SPSS",
+          "right": "IBM SPSS Statistics",
+          "gold": true,
+          "relation_type": "品牌全称",
+          "xling": false,
+          "injected": true,
+          "decision": "RELATED",
+          "pred": false,
+          "pred_ub": false,
+          "rules": [
+            "semantic_recall"
+          ],
+          "blockers": [
+            "scope:meaningful_residual:ibmstatistics"
+          ]
+        }
+      ]
+    }
+  }
+}

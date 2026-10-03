@@ -1,0 +1,107 @@
+{
+  "generated_at": "2026-10-02",
+  "annotations_with_origin": 1651,
+  "excluded": 414,
+  "per_field": [
+    {
+      "field": "overall_confidence",
+      "group": "估计/判断",
+      "touched": 321,
+      "total": 1651,
+      "rate": 0.19443,
+      "ci95": [
+        0.17606,
+        0.21422
+      ]
+    },
+    {
+      "field": "level_confidence",
+      "group": "估计/判断",
+      "touched": 304,
+      "total": 1651,
+      "rate": 0.18413,
+      "ci95": [
+        0.16618,
+        0.20355
+      ]
+    },
+    {
+      "field": "level",
+      "group": "估计/判断",
+      "touched": 247,
+      "total": 1651,
+      "rate": 0.14961,
+      "ci95": [
+        0.13321,
+        0.16762
+      ]
+    },
+    {
+      "field": "normalized_title_confidence",
+      "group": "估计/判断",
+      "touched": 191,
+      "total": 1651,
+      "rate": 0.11569,
+      "ci95": [
+        0.10114,
+        0.13202
+      ]
+    },
+    {
+      "field": "field",
+      "group": "归类/抄写",
+      "touched": 84,
+      "total": 1651,
+      "rate": 0.05088,
+      "ci95": [
+        0.04128,
+        0.06256
+      ]
+    },
+    {
+      "field": "normalized_title",
+      "group": "归类/抄写",
+      "touched": 73,
+      "total": 1649,
+      "rate": 0.04427,
+      "ci95": [
+        0.03536,
+        0.0553
+      ]
+    },
+    {
+      "field": "field_confidence",
+      "group": "估计/判断",
+      "touched": 69,
+      "total": 1651,
+      "rate": 0.04179,
+      "ci95": [
+        0.03316,
+        0.05256
+      ]
+    }
+  ],
+  "group_test": {
+    "estimation": {
+      "touched": 1132,
+      "total": 8255,
+      "rate": 0.13713,
+      "ci95": [
+        0.12988,
+        0.14472
+      ]
+    },
+    "assignment": {
+      "touched": 157,
+      "total": 3300,
+      "rate": 0.04758,
+      "ci95": [
+        0.04082,
+        0.05538
+      ]
+    },
+    "ratio": 2.88,
+    "z": 13.812,
+    "p_value": "2.159e-43"
+  }
+}

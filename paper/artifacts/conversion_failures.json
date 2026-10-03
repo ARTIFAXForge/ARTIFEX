@@ -1,0 +1,181 @@
+{
+  "generated_at": "2026-10-02",
+  "selected": 1524,
+  "excluded": 444,
+  "exclusion_rate": 0.2256,
+  "features": {
+    "user": {
+      "label": "标注员",
+      "selected": {
+        "n": 1524,
+        "mean": 8.47,
+        "median": 9.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 8.59,
+        "median": 8.0
+      }
+    },
+    "project": {
+      "label": "项目",
+      "selected": {
+        "n": 1524,
+        "mean": 6.51,
+        "median": 7.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 6.45,
+        "median": 6.0
+      }
+    },
+    "status": {
+      "label": "审核结论",
+      "selected": {
+        "modified": 1018,
+        "approved": 506
+      },
+      "excluded": {
+        "modified": 438,
+        "approved": 6
+      }
+    },
+    "date": {
+      "label": "标注日期",
+      "selected": {
+        "2026-07-30": 334,
+        "2026-08-01": 267,
+        "2026-07-29": 228,
+        "2026-08-02": 216,
+        "2026-07-28": 189,
+        "2026-07-27": 160,
+        "2026-07-26": 122,
+        "2026-07-25": 8
+      },
+      "excluded": {
+        "2026-08-01": 132,
+        "2026-07-30": 104,
+        "2026-08-02": 78,
+        "2026-07-27": 66,
+        "2026-07-26": 27,
+        "2026-07-29": 16,
+        "2026-07-25": 13,
+        "2026-07-28": 8
+      }
+    },
+    "origin_tagged": {
+      "label": "有 origin 标记",
+      "selected": {
+        "n": 1524,
+        "mean": 0.73,
+        "median": 1.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 0.99,
+        "median": 1.0
+      }
+    },
+    "lead_time": {
+      "label": "耗时(秒)",
+      "selected": {
+        "n": 1524,
+        "mean": 121.09,
+        "median": 53.42
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 248.24,
+        "median": 34.63
+      }
+    },
+    "result_count": {
+      "label": "result 条目数",
+      "selected": {
+        "n": 1524,
+        "mean": 99.22,
+        "median": 93.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 100.75,
+        "median": 95.0
+      }
+    },
+    "n_skills": {
+      "label": "技能数",
+      "selected": {
+        "n": 1524,
+        "mean": 12.01,
+        "median": 11.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 12.2,
+        "median": 11.0
+      }
+    },
+    "n_evidence": {
+      "label": "证据数",
+      "selected": {
+        "n": 1524,
+        "mean": 27.47,
+        "median": 26.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 28.11,
+        "median": 27.0
+      }
+    },
+    "n_touched": {
+      "label": "人工触碰数",
+      "selected": {
+        "n": 1524,
+        "mean": 1.83,
+        "median": 1.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 5.09,
+        "median": 4.0
+      }
+    },
+    "n_issues": {
+      "label": "问题标记数",
+      "selected": {
+        "n": 1524,
+        "mean": 0.19,
+        "median": 0.0
+      },
+      "excluded": {
+        "n": 444,
+        "mean": 0.17,
+        "median": 0.0
+      }
+    }
+  },
+  "origin_tagged_test": {
+    "excluded_rate": 0.991,
+    "selected_rate": 0.7349,
+    "z": 11.713,
+    "p_value": "1.088e-31"
+  },
+  "manifest_based_rates": {
+    "approved": {
+      "total": 505,
+      "selected": 505,
+      "failed": 0,
+      "failure_rate": 0.0
+    },
+    "modified": {
+      "total": 1398,
+      "selected": 1017,
+      "failed": 381,
+      "failure_rate": 0.2725
+    },
+    "manifest_conversion_errors": 381,
+    "naive_rate_over_all_annotations": 0.1845
+  }
+}

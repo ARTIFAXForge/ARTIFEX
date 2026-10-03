@@ -1,0 +1,43 @@
+{
+  "generated_at": "2026-10-02",
+  "original_lines": 12159,
+  "reclassified_lines": 12142,
+  "matched": 12142,
+  "unmatched": 0,
+  "key_collisions": 0,
+  "original_review_status": {
+    "unreviewed": 10637,
+    "modified": 1017,
+    "approved": 505
+  },
+  "recovered_review_status": {
+    "unreviewed": 10624,
+    "modified": 1015,
+    "approved": 503
+  },
+  "dropped_in_reclassification": 17,
+  "dropped_review_status": {
+    "unreviewed": 13,
+    "modified": 2,
+    "approved": 2
+  },
+  "dropped_record_ids": [
+    "job_0c6fbc63b500498041da",
+    "job_1107b5e139d48f63f668",
+    "job_27be53c36ed02a0c6d48",
+    "job_522645bf97cd03aa1c66",
+    "job_71f5aa241975d388731b",
+    "job_778fb4c869012491a9f4",
+    "job_805be8c1d81f608b2599",
+    "job_868ccaab94414f8a7309",
+    "job_a1a9d8f76b870c0b7955",
+    "job_a4d8ab46f9207be88b5d",
+    "job_a7791ee13c84b1269d04",
+    "job_ac2ba8b9dc2722fe51f2",
+    "job_c22067ecdc76d0bd29fa",
+    "job_dbfba6fcfe7270fee412",
+    "job_ec04f456b8d28585500f",
+    "job_fb3444fc6b267dd613c0",
+    "job_fee5abfe32be8969bed2"
+  ]
+}

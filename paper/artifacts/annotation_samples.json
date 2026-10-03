@@ -1,0 +1,89 @@
+{
+  "seed": 20261003,
+  "t5": {
+    "pool_all": 1000,
+    "leakage": {
+      "未出现": 1000
+    },
+    "pool_clean": 1000,
+    "sample": 300,
+    "by_industry": {
+      "专业与商务服务": [
+        491,
+        147
+      ],
+      "信息技术与互联网": [
+        251,
+        75
+      ],
+      "交通运输与物流": [
+        115,
+        34
+      ],
+      "医疗健康与生物医药": [
+        17,
+        5
+      ],
+      "其他/综合": [
+        53,
+        16
+      ],
+      "建筑与房地产": [
+        23,
+        7
+      ],
+      "制造业与工业": [
+        36,
+        11
+      ],
+      "教育与科研": [
+        6,
+        1
+      ],
+      "电子/半导体与通信": [
+        2,
+        1
+      ],
+      "商贸与跨境": [
+        3,
+        1
+      ],
+      "消费品与零售": [
+        2,
+        1
+      ],
+      "金融": [
+        1,
+        1
+      ]
+    },
+    "jd_length_quartiles": {
+      "pool": [
+        281,
+        391,
+        549
+      ],
+      "sample": [
+        274,
+        390,
+        598
+      ]
+    }
+  },
+  "t6": {
+    "sample": 200,
+    "arms": {
+      "JD-Gold-Review|A_show_prediction": 52,
+      "JD-Gold-Review|B_blind": 53,
+      "JD-Hard-Cases-Review|A_show_prediction": 47,
+      "JD-Hard-Cases-Review|B_blind": 48
+    },
+    "first_annotator": {
+      "9": 70,
+      "8": 58,
+      "10": 58,
+      "7": 14
+    },
+    "tasks_excluded_api_first_annotation": 414
+  }
+}

@@ -1,0 +1,240 @@
+{
+  "config": {
+    "q": 0.05,
+    "skills": 200,
+    "trials": 400,
+    "eps1": 0.1,
+    "delta": 0.01,
+    "seed": 20261001
+  },
+  "results": {
+    "n100": {
+      "curve": [
+        {
+          "asymmetry": 0.0,
+          "fdp": 0.00019
+        },
+        {
+          "asymmetry": 0.02,
+          "fdp": 0.0003
+        },
+        {
+          "asymmetry": 0.04,
+          "fdp": 0.00038
+        },
+        {
+          "asymmetry": 0.06,
+          "fdp": 0.00032
+        },
+        {
+          "asymmetry": 0.08,
+          "fdp": 0.00093
+        },
+        {
+          "asymmetry": 0.1,
+          "fdp": 0.00106
+        },
+        {
+          "asymmetry": 0.12,
+          "fdp": 0.00213
+        },
+        {
+          "asymmetry": 0.14,
+          "fdp": 0.00345
+        },
+        {
+          "asymmetry": 0.16,
+          "fdp": 0.00606
+        },
+        {
+          "asymmetry": 0.18,
+          "fdp": 0.01082
+        },
+        {
+          "asymmetry": 0.2,
+          "fdp": 0.02114
+        },
+        {
+          "asymmetry": 0.22,
+          "fdp": 0.03585
+        },
+        {
+          "asymmetry": 0.24,
+          "fdp": 0.06123
+        }
+      ],
+      "critical_asymmetry": 0.24
+    },
+    "n200": {
+      "curve": [
+        {
+          "asymmetry": 0.0,
+          "fdp": 0.00032
+        },
+        {
+          "asymmetry": 0.02,
+          "fdp": 0.00025
+        },
+        {
+          "asymmetry": 0.04,
+          "fdp": 0.00038
+        },
+        {
+          "asymmetry": 0.06,
+          "fdp": 0.00079
+        },
+        {
+          "asymmetry": 0.08,
+          "fdp": 0.00158
+        },
+        {
+          "asymmetry": 0.1,
+          "fdp": 0.00444
+        },
+        {
+          "asymmetry": 0.12,
+          "fdp": 0.00827
+        },
+        {
+          "asymmetry": 0.14,
+          "fdp": 0.01943
+        },
+        {
+          "asymmetry": 0.16,
+          "fdp": 0.04235
+        },
+        {
+          "asymmetry": 0.18,
+          "fdp": 0.08114
+        },
+        {
+          "asymmetry": 0.2,
+          "fdp": 0.1396
+        },
+        {
+          "asymmetry": 0.22,
+          "fdp": 0.2125
+        },
+        {
+          "asymmetry": 0.24,
+          "fdp": 0.29028
+        }
+      ],
+      "critical_asymmetry": 0.18
+    },
+    "n500": {
+      "curve": [
+        {
+          "asymmetry": 0.0,
+          "fdp": 0.00024
+        },
+        {
+          "asymmetry": 0.02,
+          "fdp": 0.00049
+        },
+        {
+          "asymmetry": 0.04,
+          "fdp": 0.00109
+        },
+        {
+          "asymmetry": 0.06,
+          "fdp": 0.00339
+        },
+        {
+          "asymmetry": 0.08,
+          "fdp": 0.00991
+        },
+        {
+          "asymmetry": 0.1,
+          "fdp": 0.03785
+        },
+        {
+          "asymmetry": 0.12,
+          "fdp": 0.10979
+        },
+        {
+          "asymmetry": 0.14,
+          "fdp": 0.21164
+        },
+        {
+          "asymmetry": 0.16,
+          "fdp": 0.32564
+        },
+        {
+          "asymmetry": 0.18,
+          "fdp": 0.44146
+        },
+        {
+          "asymmetry": 0.2,
+          "fdp": 0.53901
+        },
+        {
+          "asymmetry": 0.22,
+          "fdp": 0.61926
+        },
+        {
+          "asymmetry": 0.24,
+          "fdp": 0.69258
+        }
+      ],
+      "critical_asymmetry": 0.12
+    },
+    "n1000": {
+      "curve": [
+        {
+          "asymmetry": 0.0,
+          "fdp": 0.00025
+        },
+        {
+          "asymmetry": 0.02,
+          "fdp": 0.00044
+        },
+        {
+          "asymmetry": 0.04,
+          "fdp": 0.00275
+        },
+        {
+          "asymmetry": 0.06,
+          "fdp": 0.01584
+        },
+        {
+          "asymmetry": 0.08,
+          "fdp": 0.07486
+        },
+        {
+          "asymmetry": 0.1,
+          "fdp": 0.2173
+        },
+        {
+          "asymmetry": 0.12,
+          "fdp": 0.37856
+        },
+        {
+          "asymmetry": 0.14,
+          "fdp": 0.52411
+        },
+        {
+          "asymmetry": 0.16,
+          "fdp": 0.63724
+        },
+        {
+          "asymmetry": 0.18,
+          "fdp": 0.7218
+        },
+        {
+          "asymmetry": 0.2,
+          "fdp": 0.7884
+        },
+        {
+          "asymmetry": 0.22,
+          "fdp": 0.83552
+        },
+        {
+          "asymmetry": 0.24,
+          "fdp": 0.87346
+        }
+      ],
+      "critical_asymmetry": 0.08
+    }
+  }
+}

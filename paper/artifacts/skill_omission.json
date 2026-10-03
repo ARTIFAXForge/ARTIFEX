@@ -1,0 +1,138 @@
+{
+  "annotations_compared": 2059,
+  "skill_mentions_in_prediction": 21259,
+  "kept": 21218,
+  "added_by_human": 107,
+  "removed_by_human": 41,
+  "omission_rate": 0.005,
+  "deletion_rate": 0.0019,
+  "add_to_delete_ratio": 2.61,
+  "annotations_with_additions_only": 69,
+  "annotations_with_deletions_only": 24,
+  "annotations_with_both": 4,
+  "annotations_unchanged": 1962,
+  "top_added": [
+    {
+      "name": "英语",
+      "count": 3
+    },
+    {
+      "name": "市场数据分析",
+      "count": 2
+    },
+    {
+      "name": "市场调研",
+      "count": 2
+    },
+    {
+      "name": "数据分析",
+      "count": 2
+    },
+    {
+      "name": "科研经验",
+      "count": 2
+    },
+    {
+      "name": "Ai coding",
+      "count": 1
+    },
+    {
+      "name": "DSR管理",
+      "count": 1
+    },
+    {
+      "name": "Hadoop、Spark开发",
+      "count": 1
+    },
+    {
+      "name": "ICT解决方案",
+      "count": 1
+    },
+    {
+      "name": "Java I/O",
+      "count": 1
+    },
+    {
+      "name": "M&A案件相关的投资分析",
+      "count": 1
+    },
+    {
+      "name": "aicoding作品",
+      "count": 1
+    },
+    {
+      "name": "ai前沿感知力",
+      "count": 1
+    },
+    {
+      "name": "java开发",
+      "count": 1
+    },
+    {
+      "name": "ui作品集",
+      "count": 1
+    }
+  ],
+  "top_removed": [
+    {
+      "name": "EXCEL",
+      "count": 1
+    },
+    {
+      "name": "ISO体系",
+      "count": 1
+    },
+    {
+      "name": "Office办公软件",
+      "count": 1
+    },
+    {
+      "name": "Project",
+      "count": 1
+    },
+    {
+      "name": "Ray",
+      "count": 1
+    },
+    {
+      "name": "Transformer",
+      "count": 1
+    },
+    {
+      "name": "curiosity and passion for technology",
+      "count": 1
+    },
+    {
+      "name": "reading English papers",
+      "count": 1
+    },
+    {
+      "name": "top conference paper publication",
+      "count": 1
+    },
+    {
+      "name": "信息安全",
+      "count": 1
+    },
+    {
+      "name": "创业",
+      "count": 1
+    },
+    {
+      "name": "培训",
+      "count": 1
+    },
+    {
+      "name": "工作态度",
+      "count": 1
+    },
+    {
+      "name": "工作认真细心主动积极负责",
+      "count": 1
+    },
+    {
+      "name": "市场营销",
+      "count": 1
+    }
+  ]
+}

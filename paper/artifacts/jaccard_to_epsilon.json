@@ -1,0 +1,32 @@
+{
+  "rows": [
+    {
+      "variant": "仅归一化",
+      "n1": 348,
+      "n2": 305,
+      "shared": 142,
+      "implied_true_size": 747.5,
+      "eps1": 0.5344,
+      "eps2": 0.592,
+      "asymmetry": 0.0575,
+      "jaccard": 0.2779
+    },
+    {
+      "variant": "归一化 + OpenFuse",
+      "n1": 348,
+      "n2": 305,
+      "shared": 148,
+      "implied_true_size": 717.2,
+      "eps1": 0.5148,
+      "eps2": 0.5747,
+      "asymmetry": 0.06,
+      "jaccard": 0.2931
+    }
+  ],
+  "critical": {
+    "100": 0.24,
+    "200": 0.18,
+    "500": 0.12,
+    "1000": 0.08
+  }
+}

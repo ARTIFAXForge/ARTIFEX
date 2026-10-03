@@ -1,0 +1,119 @@
+{
+  "generated_at": "2026-10-02",
+  "annotations_scanned": 2065,
+  "skill_category_pairs_compared": 17144,
+  "unmatched_skill_names": 31,
+  "agree": 17121,
+  "disagree": 23,
+  "agreement": 0.9987,
+  "annotations_with_any_category_change": 17,
+  "by_model_category": {
+    "soft_skill": {
+      "agree": 7340,
+      "total": 7350,
+      "agreement": 0.9986
+    },
+    "engineering_practice": {
+      "agree": 6797,
+      "total": 6802,
+      "agreement": 0.9993
+    },
+    "data_engineering": {
+      "agree": 1280,
+      "total": 1282,
+      "agreement": 0.9984
+    },
+    "ai_foundation": {
+      "agree": 391,
+      "total": 392,
+      "agreement": 0.9974
+    },
+    "framework": {
+      "agree": 369,
+      "total": 372,
+      "agreement": 0.9919
+    },
+    "programming_language": {
+      "agree": 361,
+      "total": 363,
+      "agreement": 0.9945
+    },
+    "ai_application": {
+      "agree": 335,
+      "total": 335,
+      "agreement": 1.0
+    },
+    "database": {
+      "agree": 135,
+      "total": 135,
+      "agreement": 1.0
+    },
+    "iot": {
+      "agree": 64,
+      "total": 64,
+      "agreement": 1.0
+    },
+    "cloud_native": {
+      "agree": 49,
+      "total": 49,
+      "agreement": 1.0
+    }
+  },
+  "top_confusions": [
+    {
+      "model": "soft_skill",
+      "human": "engineering_practice",
+      "count": 9
+    },
+    {
+      "model": "framework",
+      "human": "engineering_practice",
+      "count": 3
+    },
+    {
+      "model": "engineering_practice",
+      "human": "programming_language",
+      "count": 2
+    },
+    {
+      "model": "data_engineering",
+      "human": "engineering_practice",
+      "count": 2
+    },
+    {
+      "model": "soft_skill",
+      "human": "data_engineering",
+      "count": 1
+    },
+    {
+      "model": "ai_foundation",
+      "human": "engineering_practice",
+      "count": 1
+    },
+    {
+      "model": "programming_language",
+      "human": "database",
+      "count": 1
+    },
+    {
+      "model": "programming_language",
+      "human": "data_engineering",
+      "count": 1
+    },
+    {
+      "model": "engineering_practice",
+      "human": "framework",
+      "count": 1
+    },
+    {
+      "model": "engineering_practice",
+      "human": "ai_application",
+      "count": 1
+    },
+    {
+      "model": "engineering_practice",
+      "human": "data_engineering",
+      "count": 1
+    }
+  ]
+}
