@@ -147,23 +147,45 @@ def load_spec() -> tuple[dict, list]:
 
 # ——— Label Studio 接口 ———
 
+def normalize_token(raw: str) -> tuple[str, str]:
+    """去掉粘贴时常带进来的空白、换行、控制字符、引号和 Bearer/Token 前缀，并判断令牌类型。"""
+    t = "".join(ch for ch in raw if ch.isprintable() and not ch.isspace()).strip("'\"")
+    t = re.sub(r"^(?:Bearer|Token)(?=eyJ|[0-9a-fA-F]{40}$)", "", t, flags=re.I)
+    if re.fullmatch(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", t):
+        return t, "pat"
+    if re.fullmatch(r"[0-9a-fA-F]{40}", t):
+        return t, "legacy"
+    return t, "unknown"
+
+
 class LabelStudio:
     def __init__(self, url: str, token: str):
         self.url = url.rstrip("/")
         self.s = requests.Session()
         self.s.trust_env = False                  # 不走环境变量里的代理，直连服务器
-        self._token = token
-        self.pat = token.count(".") == 2 and token.startswith("eyJ")
+        self._token, kind = normalize_token(token)
+        if kind == "unknown":                     # 只报长度，不显示内容
+            raise SystemExit(f"读到的内容不像 Label Studio 令牌（{len(self._token)} 个字符），多半是没粘贴上："
+                             "Windows 控制台的隐藏输入框里按 Ctrl+V 常常粘不进去，请改用鼠标右键粘贴；"
+                             "或者先运行 $env:LABEL_STUDIO_API_KEY = Get-Clipboard 再运行本脚本。")
+        self.pat = kind == "pat"
+        print(f"令牌类型：{'Personal Access Token' if self.pat else '旧式 Access Token'}")
         if self.pat:
             self._refresh()
         else:
-            self.s.headers["Authorization"] = f"Token {token}"
+            self.s.headers["Authorization"] = f"Token {self._token}"
 
     def _refresh(self):
         r = self._send("POST", "/api/token/refresh", json={"refresh": self._token}, auth=False)
-        if r.status_code != 200 or "access" not in r.json():
-            raise SystemExit(f"Personal Access Token 换取 access token 失败（HTTP {r.status_code}）：令牌可能已失效")
-        self.s.headers["Authorization"] = f"Bearer {r.json()['access']}"
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        if r.status_code != 200 or "access" not in body:
+            detail = body.get("detail") if isinstance(body, dict) else ""
+            raise SystemExit(f"Personal Access Token 换取 access token 失败（HTTP {r.status_code}"
+                             f"{'：' + detail if detail else ''}）：令牌可能已作废，或者没复制完整")
+        self.s.headers["Authorization"] = f"Bearer {body['access']}"
 
     def _send(self, method, path, auth=True, **kw):
         kw.setdefault("timeout", 60)
@@ -313,7 +335,7 @@ class _Fake(BaseHTTPRequestHandler):
 
     def _authed(self):
         st, h = self.state, self.headers.get("Authorization", "")
-        if h == "Token legacy-ok":
+        if h == "Token 0123456789abcdef0123456789abcdef01234567":
             return True
         if h == f"Bearer {st['access']}":
             if st.get("expire_next"):             # 模拟 access token 过期一次
@@ -381,6 +403,9 @@ class _Fake(BaseHTTPRequestHandler):
         self._reply(404)
 
 
+LEGACY_SAMPLE = "0123456789abcdef0123456789abcdef01234567"
+
+
 def self_test() -> int:
     import tempfile
     payload, _ = load_spec()
@@ -390,7 +415,7 @@ def self_test() -> int:
     url = f"http://127.0.0.1:{srv.server_address[1]}"
     rec = os.path.join(tempfile.mkdtemp(prefix="t5_deploy_selftest_"), "record.json")
     try:
-        for token in ("legacy-ok", "eyJfake.pat.token"):
+        for token in ("0123456789abcdef0123456789abcdef01234567", "eyJfake.pat.token"):
             _Fake.state = {"projects": {}, "tasks": {}, "access": None, "expire_next": token.startswith("eyJ")}
             assert deploy(url, token, dry_run=True, record=rec) == 0 and not _Fake.state["projects"], "预演不该建项目"
             assert deploy(url, token, assume_yes=True, record=rec) == 0, "正式部署失败"
@@ -400,22 +425,30 @@ def self_test() -> int:
             assert deploy(url, token, assume_yes=True, record=rec) == 1 and len(_Fake.state["projects"]) == 1, "同名项目必须拒绝"
             print(f"  [{'PAT' if token.startswith('eyJ') else '旧式令牌'}] 预演不建项目、正式部署与核对、同名拒绝 —— 通过")
         _Fake.state = {"projects": {}, "tasks": {}, "access": None, "fail_import": True}
-        assert deploy(url, "legacy-ok", assume_yes=True, record=rec) == 1 and _Fake.state["projects"][1]["task_number"] == 0
-        assert deploy(url, "legacy-ok", assume_yes=True, record=rec) == 1, "空项目不加 --resume 也必须拒绝"
-        assert deploy(url, "legacy-ok", resume=True, assume_yes=True, record=rec) == 0
+        assert deploy(url, "0123456789abcdef0123456789abcdef01234567", assume_yes=True, record=rec) == 1 and _Fake.state["projects"][1]["task_number"] == 0
+        assert deploy(url, "0123456789abcdef0123456789abcdef01234567", assume_yes=True, record=rec) == 1, "空项目不加 --resume 也必须拒绝"
+        assert deploy(url, "0123456789abcdef0123456789abcdef01234567", resume=True, assume_yes=True, record=rec) == 0
         assert len(_Fake.state["projects"]) == 1 and _Fake.state["projects"][1]["task_number"] == EXPECTED_TASKS
         print("  [导入失败] 不重复建项目，--resume 续传 —— 通过")
         _Fake.state = {"projects": {}, "tasks": {}, "access": None, "drop_import": True}
-        assert deploy(url, "legacy-ok", assume_yes=True, record=rec) == 1 and _Fake.state["projects"][1]["task_number"] == 0
-        assert deploy(url, "legacy-ok", resume=True, assume_yes=True, record=rec) == 0
+        assert deploy(url, "0123456789abcdef0123456789abcdef01234567", assume_yes=True, record=rec) == 1 and _Fake.state["projects"][1]["task_number"] == 0
+        assert deploy(url, "0123456789abcdef0123456789abcdef01234567", resume=True, assume_yes=True, record=rec) == 0
         assert _Fake.state["projects"][1]["task_number"] == EXPECTED_TASKS
         print("  [导入时断线] 给出续传提示而不是报错退出，--resume 续传 —— 通过")
         try:
-            LabelStudio(url, "wrong").whoami()
+            LabelStudio(url, "f" * 40).whoami()
             raise AssertionError("错误令牌没有被拒绝")
         except SystemExit as e:
             assert "401" in str(e)
         print("  [错误令牌] 明确报错 —— 通过")
+        assert normalize_token("  Bearer eyJa.b-c.d_e \n")[1] == "pat" and normalize_token("'eyJa.b.c'")[0] == "eyJa.b.c"
+        assert normalize_token(LEGACY_SAMPLE)[1] == "legacy" and normalize_token("\x16")[1] == "unknown"
+        try:
+            LabelStudio(url, "\x16")
+            raise AssertionError("没粘上的令牌没有被识别出来")
+        except SystemExit as e:
+            assert "不像 Label Studio 令牌（0 个字符）" in str(e)
+        print("  [粘贴异常] 去掉前缀、引号、空白；没粘上时给出粘贴方法而不显示内容 —— 通过")
     finally:
         srv.shutdown()
     print("自检通过：只新建不改动、设置核对、两种令牌、断点续传都正常（只用了本机模拟接口，临时文件在系统临时目录）。")
