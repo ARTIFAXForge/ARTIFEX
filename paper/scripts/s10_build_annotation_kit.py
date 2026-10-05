@@ -45,61 +45,72 @@ def fields():
 def build_config(with_insufficient: bool) -> str:
     fs = fields()
     field_choices = "\n".join(
-        f'      <Choice value="{escape(c)}" html="{escape(n)}" hint="{escape(d)}"/>' for c, n, d in fs)
+        f'          <Choice value="{escape(c)}" html="{escape(n)}" hint="{escape(d)}"/>' for c, n, d in fs)
     levels = [lv.value for lv in JobLevel]
     level_choices = "\n".join(
-        f'      <Choice value="{v}" html="{escape(LEVEL_ZH[v])}（{v}）" hint="{escape(LEVEL_HINT[v])}"/>'
+        f'          <Choice value="{v}" html="{escape(LEVEL_ZH[v])}（{v}）" hint="{escape(LEVEL_HINT[v])}"/>'
         for v in levels)
     if with_insufficient:
-        level_choices += ('\n      <Choice value="insufficient_evidence" html="证据不足" '
+        level_choices += ('\n          <Choice value="insufficient_evidence" html="证据不足" '
                           'hint="没写年限、名称里也没有资历词时选这个"/>')
+    # 左右两栏：左边岗位名称和 JD 原文，右边全部输入项；两栏各自滚动，标注时不用上下来回翻。
+    # 只改版式，控件的 name / toName / 取值都不变，已有的标注不受影响。
     return f"""<View>
   <Style>
     .card {{ padding: 12px 16px; margin-bottom: 12px; border: 1px solid #e5e7eb; border-radius: 10px; background: #ffffff; }}
     .rule {{ padding: 8px 12px; margin-bottom: 12px; border-left: 4px solid #2a78d6; background: #f5f9ff; }}
     .htx-text {{ white-space: pre-wrap; }}
+    .cols {{ display: flex; flex-wrap: nowrap; gap: 16px; align-items: flex-start; }}
+    .col-text {{ flex: 0 0 55%; min-width: 0; max-height: 78vh; overflow-y: auto; }}
+    .col-form {{ flex: 1 1 45%; min-width: 0; max-height: 78vh; overflow-y: auto; padding-right: 4px; }}
   </Style>
   <View className="rule">
-    <Header value="盲标：只根据下面的岗位名称和 JD 原文独立作答。看不到、也不要去查任何模型结果。"/>
+    <Header value="盲标：只根据左边的岗位名称和 JD 原文独立作答。看不到、也不要去查任何模型结果。"/>
   </View>
-  <View className="card">
-    <Header value="岗位名称"/>
-    <Text name="title" value="$title"/>
-    <Header value="JD 原文"/>
-    <Text name="jd_text" value="$jd_text"/>
-  </View>
-  <View className="card">
-    <Header value="① 岗位领域（按职能选，不按公司行业选；鼠标悬停看判定说明）"/>
-    <Choices name="field" toName="jd_text" choice="single-radio" required="true"
-             requiredMessage="请选择岗位领域">
+  <View className="cols">
+    <View className="col-text">
+      <View className="card">
+        <Header value="岗位名称"/>
+        <Text name="title" value="$title"/>
+        <Header value="JD 原文"/>
+        <Text name="jd_text" value="$jd_text"/>
+      </View>
+    </View>
+    <View className="col-form">
+      <View className="card">
+        <Header value="① 岗位领域（按职能选，不按公司行业选；鼠标悬停看判定说明）"/>
+        <Choices name="field" toName="jd_text" choice="single-radio" showInline="true" required="true"
+                 requiredMessage="请选择岗位领域">
 {field_choices}
-    </Choices>
-  </View>
-  <View className="card">
-    <Header value="② 岗位等级（规则见标注规程第三节）"/>
-    <Choices name="level" toName="jd_text" choice="single-radio" showInline="true" required="true"
-             requiredMessage="请选择岗位等级">
+        </Choices>
+      </View>
+      <View className="card">
+        <Header value="② 岗位等级（规则见标注规程第三节）"/>
+        <Choices name="level" toName="jd_text" choice="single-radio" showInline="true" required="true"
+                 requiredMessage="请选择岗位等级">
 {level_choices}
-    </Choices>
-  </View>
-  <View className="card">
-    <Header value="③ 必需技能：每输入一个按回车，单独成一条"/>
-    <TextArea name="skills_required" toName="jd_text" rows="1" editable="true"
-              placeholder="例如：Python（输入后按回车）"/>
-    <Header value="④ 优先/加分技能：JD 写了「优先、加分、者优先」的；没有就留空"/>
-    <TextArea name="skills_preferred" toName="jd_text" rows="1" editable="true"
-              placeholder="例如：CPA（输入后按回车）"/>
-  </View>
-  <View className="card">
-    <Header value="⑤ 整体把握程度"/>
-    <Choices name="annotator_confidence" toName="jd_text" choice="single-radio" showInline="true"
-             required="true" requiredMessage="请选择把握程度">
-      <Choice value="high" html="高"/>
-      <Choice value="medium" html="中"/>
-      <Choice value="low" html="低"/>
-    </Choices>
-    <Header value="备注（可选：JD 有问题、多个岗位混在一起、拿不准的地方）"/>
-    <TextArea name="notes" toName="jd_text" rows="2" maxSubmissions="1"/>
+        </Choices>
+      </View>
+      <View className="card">
+        <Header value="③ 必需技能：每个技能单独一条按回车；也可以一次输入多个，用顿号「、」隔开（不要用斜杠）"/>
+        <TextArea name="skills_required" toName="jd_text" rows="1" editable="true"
+                  placeholder="例如：Python，或 Java、Go、Python（按回车）"/>
+        <Header value="④ 优先/加分技能：JD 写了「优先、加分、者优先」的；输入方法同上；没有就留空"/>
+        <TextArea name="skills_preferred" toName="jd_text" rows="1" editable="true"
+                  placeholder="例如：CPA（按回车）"/>
+      </View>
+      <View className="card">
+        <Header value="⑤ 整体把握程度"/>
+        <Choices name="annotator_confidence" toName="jd_text" choice="single-radio" showInline="true"
+                 required="true" requiredMessage="请选择把握程度">
+          <Choice value="high" html="高"/>
+          <Choice value="medium" html="中"/>
+          <Choice value="low" html="低"/>
+        </Choices>
+        <Header value="备注（可选：JD 有问题、多个岗位混在一起、拿不准的地方）"/>
+        <TextArea name="notes" toName="jd_text" rows="2" maxSubmissions="1"/>
+      </View>
+    </View>
   </View>
 </View>
 """
