@@ -8,6 +8,7 @@
   - 领域目录：语料每条记录存着当时传给模型的 field_catalog，原样用
   - 输入：T8_docs.jsonl 的清洗结果，与语料逐字相同
   - 解码：与语料里的 DeepSeek 一致，贪心（智谱用 do_sample=false；temperature=0.0 照传）、不开思考；
+    GLM-5.3 系列不能关思考，只能开着并把强度设为 low（reasoning_effort），这一点与语料不同，论文里要写明；
     输出走 pydantic-ai 的工具调用 final_result，语料里的 DeepSeek 也是；智谱只接受 tool_choice=auto；
     GLM 读不懂工具 schema 里的 $ref，所以把 $defs 原样展开成内联写法（等价，自检核对）
   - 重试：校验失败重试 2 次（当时的设置）；限流、超时、连不上、服务端 5xx 另外等待重试，不算抽取失败；
@@ -53,12 +54,20 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.3.0"
+RUNNER_VERSION = "t8-legacy/1.4.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
-DEFAULT_MODEL = "glm-4.7-flash"
+DEFAULT_MODEL = "glm-5.3-flash"                      # 新用户送了它 1500 万 token；免费的 glm-4.7-flash 高峰期一直 1305 排队
 EXTRA_BODY = {"do_sample": False, "thinking": {"type": "disabled"}}
+
+
+def extra_body(model_name: str) -> dict:
+    """GLM-5.3 系列只能开思考（传 disabled 会报错），强度用最低的 low；其余模型关思考。"""
+    if model_name.startswith("glm-5.3"):
+        return {"do_sample": False, "thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+    return EXTRA_BODY
 TEMPERATURE, VALIDATION_RETRIES = 0.0, 2           # 当时 Settings 的默认值（llm_temperature、llm_max_retries）
-TIMEOUT_SECONDS = 180                               # 当时是 60 秒；免费版慢，放宽只影响等多久，不影响抽取内容
+TIMEOUT_SECONDS = 600                               # 当时是 60 秒；高峰期和开着思考都慢，放宽只影响等多久，不影响抽取内容
+                                                    # （太短反而有害：我们放弃了，智谱那边还在算，下一次就撞上 1302 速率限制）
 TRANSIENT_WAITS = (15, 30, 60, 120, 240, 300, 300, 300)   # 限流、超时、5xx：等这么多秒再试（免费版高峰常报 1305 访问量过大，合计等约 23 分钟）
 
 
@@ -161,7 +170,7 @@ def zhipu_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog
     # 原请求没有，所以关掉，请求的其余部分与不展开时逐字相同
     profile = merge_profile(provider.model_profile(model_name),
                             OpenAIModelProfile(openai_supports_tool_choice_required=False, **extra))
-    return OpenAIChatModel(model_name, provider=provider, profile=profile, settings={"extra_body": EXTRA_BODY})
+    return OpenAIChatModel(model_name, provider=provider, profile=profile, settings={"extra_body": extra_body(model_name)})
 
 
 def resolve_refs(schema):
@@ -245,6 +254,8 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
             except JobExtractionError as error:
                 if http_status(error) in (401, 403):
                     raise SystemExit(f"智谱拒绝了请求（HTTP {http_status(error)}）：密钥无效或没有这个模型的权限") from None
+                if http_status(error) == 400 and " 1301 " not in describe(error) + " ":   # 1301 是内容审核，只关这一条
+                    raise SystemExit(f"智谱说请求参数不对（{describe(error)}），后面的也会一样：先停下") from None
                 if transient(error):
                     if not waits:                     # 网络或额度的问题，后面的也会一样：停下，不记失败
                         raise SystemExit(f"{doc['record_id']} 等了 {len(TRANSIENT_WAITS)} 次仍不行（{describe(error)}），先停下。"
@@ -279,7 +290,7 @@ def fingerprint(label, model_name, subset, docs, catalogs) -> dict:
         "extractor_version": EXTRACTOR_VERSION, "prompt_version": PROMPT_VERSION, "schema_version": SCHEMA_VERSION,
         "prompt_sha256": sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS),
         "field_catalog_sha256": sha("\n".join(cats)), "field_catalogs_distinct": len(cats),
-        "request": {"temperature": TEMPERATURE, "extra_body": EXTRA_BODY, "tool_choice": "auto",
+        "request": {"temperature": TEMPERATURE, "extra_body": extra_body(model_name), "tool_choice": "auto",
                     "output": "tool final_result", "tool_schema": "$defs inlined", "validation_retries": VALIDATION_RETRIES,
                     "timeout_seconds": TIMEOUT_SECONDS, "concurrency": 1},
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
@@ -372,6 +383,15 @@ async def self_test() -> int:
         except SystemExit:
             pass
         assert waited == list(TRANSIENT_WAITS) and not os.path.exists(busy_out), waited
+        def bad_request(messages, info):
+            raise ModelHTTPError(status_code=400, model_name="fake", body={"error": {"code": "1210", "message": "参数有误"}})
+        try:
+            await run_docs(make_extractor(FunctionModel(bad_request), "fake"), docs, catalogs,
+                           os.path.join(tmp, "400.jsonl"), sleep=no_sleep)
+            raise AssertionError("参数被拒应当停下")
+        except SystemExit:
+            pass
+        assert not os.path.exists(os.path.join(tmp, "400.jsonl")), "参数被拒不应逐条记失败"
         assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"code": "1302", "message": "并发过高"})) == "HTTP 429 1302 并发过高"
         assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305"}})) == "HTTP 429 1305"
 
@@ -412,7 +432,9 @@ async def self_test() -> int:
         sent_plain[0]["tools"][0]["function"]["parameters"] = inlined
         assert sent_plain[0] == body, "除了 schema 的写法，请求的其余部分应完全相同"
         assert o.result.model_dump(mode="json") == records[rid]["annotation"]
-        assert body["model"] == DEFAULT_MODEL and body.get("do_sample") is False and body.get("thinking") == {"type": "disabled"}
+        assert body["model"] == DEFAULT_MODEL and body.get("do_sample") is False
+        assert {k: body.get(k) for k in extra_body(DEFAULT_MODEL)} == extra_body(DEFAULT_MODEL), {k: body.get(k) for k in ("thinking", "reasoning_effort")}
+        assert extra_body("glm-4.7-flash")["thinking"] == {"type": "disabled"} and extra_body("glm-5.3-flash")["thinking"] == {"type": "enabled"}
         assert body.get("temperature") == 0.0 and body.get("tool_choice", "auto") == "auto", {k: body.get(k) for k in ("temperature", "tool_choice")}
         assert [t["function"]["name"] for t in body["tools"]] == ["final_result"]
         assert body["messages"][0]["content"] == JOB_POSTING_EXTRACTION_INSTRUCTIONS
@@ -425,7 +447,7 @@ async def self_test() -> int:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"自检通过（未联网）：导入的是 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）；语料里 DeepSeek 的 5 条输出回放后与语料逐字相同；"
           f"限流会等待重试、一直不行就停下不记失败、续跑跳过已完成、密钥无效立即停下；直连智谱，不带后端 .env 的代理；"
-          f"发给智谱的请求：do_sample=false、thinking=disabled、"
+          f"发给智谱的请求（{DEFAULT_MODEL}）：{json.dumps(extra_body(DEFAULT_MODEL), ensure_ascii=False)}、"
           f"temperature=0.0、tool_choice={body.get('tool_choice', '（不传，默认 auto）')}、工具 final_result（strict={strict}，"
           f"schema 的 $ref 已展开、与原 schema 等价）、"
           f"系统提示为当时的 prompt。")
