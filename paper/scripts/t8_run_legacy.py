@@ -158,10 +158,13 @@ def transient(error) -> bool:
 
 
 def describe(error) -> str:
-    """打印用：HTTP 状态码，或最底层的异常（例如 ConnectionRefusedError）。"""
-    status = http_status(error)
-    if status is not None:
-        return f"HTTP {status}"
+    """打印用：HTTP 状态码加智谱的错误码和说明（429 有好几种：并发、频率、当日额度、欠费……），或最底层的异常。"""
+    from pydantic_ai.exceptions import ModelHTTPError
+    http = next((e for e in _causes(error) if isinstance(e, ModelHTTPError)), None)
+    if http is not None:
+        body = http.body if isinstance(http.body, dict) else {}
+        body = body["error"] if isinstance(body.get("error"), dict) else body
+        return " ".join([f"HTTP {http.status_code}"] + [str(body[k]) for k in ("code", "message") if body.get(k)])[:200]
     root = list(_causes(error))[-1]
     return f"{type(root).__name__}: {root}"[:160]
 
@@ -315,6 +318,8 @@ async def self_test() -> int:
         except SystemExit:
             pass
         assert waited == list(TRANSIENT_WAITS) and not os.path.exists(busy_out), waited
+        assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"code": "1302", "message": "并发过高"})) == "HTTP 429 1302 并发过高"
+        assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305"}})) == "HTTP 429 1305"
 
         # 4. 线上请求的样子：用真实的智谱模型对象，换成本地假接口，核对发出去的参数
         sent = []
