@@ -34,6 +34,7 @@ import io
 import json
 import math
 import os
+import statistics
 import sys
 
 import numpy as np
@@ -57,8 +58,10 @@ SENS_SD = 0.12                           # 检出率在技能之间的离散
 PRECISION = {"A": 0.65, "B": 0.80}
 METHODS = ("naive", "remeasure", "bridge_only", "bridge_ppi", "bridge_reg", "ratio", "gold_ppi")
 BRIDGE_METHODS = ("bridge_only", "bridge_ppi", "bridge_reg", "ratio")
-# 重抽样本里 A、B 各至少抽到这么多次，才对这个技能做桥接检验；不够的标为「这次没法检验」（不报变化）。
-# 原因：稀有技能在小样本里只出现一两次，PPI 类估计量的分布离散、尾巴重，正态近似失效（λ=1 时 z 的标准差可到 2）
+# 重抽样本里 A、B 各至少抽到这么多次，才对这个技能用桥接估计量的 z 检验。
+# 原因：稀有技能在小样本里只出现一两次，PPI 类估计量的分布离散、尾巴重，正态近似失效（λ=1 时 z 的标准差可到 2）。
+# 次数不够的技能（包括旧窗口里根本没有的新技能）改用 Fisher 精确检验：B 在重抽样本里的计数 vs B 在窗 2 的计数。
+# 只比 B 自己，不依赖正态近似，新技能从 0 涨上来也能检出（10-29 冒烟测试发现，只标「没法检验」会让新技能永远测不出）
 MIN_BRIDGE_EVENTS = 10
 
 
@@ -109,6 +112,27 @@ def pvalues(z):
 
 def bh(p):
     return benjamini_hochberg_rejections({f"s{i:03d}": float(v) for i, v in enumerate(p)}, false_discovery_rate=FDR_Q)
+
+
+def fisher_two_sided(c1: int, n1: int, c2: int, n2: int) -> float:
+    """2×2 表的 Fisher 精确检验（双侧）：第一组 n1 中 c1 个、第二组 n2 中 c2 个。对数空间里算超几何分布。"""
+    k, n = c1 + c2, n1 + n2
+    if k == 0 or k == n:
+        return 1.0
+    lo, hi = max(0, k - n2), min(k, n1)
+    def logp(x):
+        return (math.lgamma(n1 + 1) - math.lgamma(x + 1) - math.lgamma(n1 - x + 1)
+                + math.lgamma(n2 + 1) - math.lgamma(k - x + 1) - math.lgamma(n2 - k + x + 1)
+                - math.lgamma(n + 1) + math.lgamma(k + 1) + math.lgamma(n - k + 1))
+    obs = logp(c1)
+    return min(1.0, sum(math.exp(logp(x)) for x in range(lo, hi + 1) if logp(x) <= obs + 1e-9))
+
+
+def z_from_p(p: float, sign: float) -> float:
+    """把双侧 p 值换成同样显著程度的 z（带方向），好和其他技能一起走同一套 p 值与 BH。"""
+    if p >= 1.0 or sign == 0:
+        return 0.0
+    return math.copysign(statistics.NormalDist().inv_cdf(1 - max(p, 1e-300) / 2), sign)
 
 
 def wald(diff, var):
@@ -181,9 +205,12 @@ def method_z(rng, A1, B1, B2, Y1, Y2, frac, m_gold):
     s2 = pbar * (1 - pbar)
     z["gold_ppi"] = wald(th[1] - th[0], sum(s2 * ((1 - r2) / m_gold + r2 / X_n) for r2, X_n in zip(vs, (N1, N2))))
     testable = (a_s.sum(0) >= MIN_BRIDGE_EVENTS) & (b_s.sum(0) >= MIN_BRIDGE_EVENTS)
+    cb_s = b_s.sum(0)
+    exact = np.array([0.0 if t else z_from_p(fisher_two_sided(int(cb_s[j]), n, int(c_b2[j]), N2), c_b2[j] / N2 - cb_s[j] / n)
+                      for j, t in enumerate(testable)])
     for mth in BRIDGE_METHODS:
-        z[mth] = np.where(testable, z[mth], 0.0)
-    z["_testable_share"] = float(testable.mean())
+        z[mth] = np.where(testable, z[mth], exact)
+    z["_testable_share"] = float(testable.mean())        # 用桥接估计量的技能比例；其余用精确检验
     return z, n
 
 
@@ -327,6 +354,11 @@ def latent_class_bias(rng, n=3000, trials=60, couplings=(0.0, 0.5, 0.8), p_true=
 
 def self_test() -> int:
     rng = np.random.default_rng(1)
+    # 0. Fisher 精确检验与已知值相符；p 与 z 的换算可逆
+    # 3/10 vs 7/10：P(X=x) = C(10,x)C(10,10−x)/C(20,10)，不大于 P(X=3) 的是 x ∈ {0,1,2,3,7,8,9,10}，合计 0.1789
+    assert abs(fisher_two_sided(3, 10, 7, 10) - 0.17890) < 1e-4
+    assert fisher_two_sided(0, 100, 0, 500) == 1.0 and fisher_two_sided(0, 150, 25, 500) < 0.01
+    assert abs(two_sided_p_value(z_from_p(0.05, 1)) - 0.05) < 1e-9 and z_from_p(1.0, 1) == 0.0
     # 1. 向量版 z 与仓库实现逐值相同
     for _ in range(300):
         n1, n2 = int(rng.integers(5, 500)), int(rng.integers(5, 500))
@@ -369,8 +401,9 @@ def write_md(o: dict, path: str) -> None:
     w("**办法**：naive = A(窗 1) vs B(窗 2)；remeasure = B 重抽整个窗 1；bridge_only = B 只重抽窗 1 的随机样本；"
       "bridge_ppi = 样本 + A 的存档读数，PPI（λ=1）；**bridge_reg = 样本 + A 的存档读数，回归估计（PPI++）**；"
       "ratio = 比例换算；gold_ppi = 两窗各标 150 条人工金标准。\n")
-    w(f"桥接类办法（bridge_*、ratio）只检验重抽样本里 A、B 各至少出现 {o['config']['min_bridge_events']} 次的技能，其余标为「这次没法检验」；"
-      "「可检验」一列是这类技能所占比例。\n")
+    w(f"桥接类办法（bridge_*、ratio）对重抽样本里 A、B 各至少出现 {o['config']['min_bridge_events']} 次的技能用各自的估计量做 z 检验；"
+      "其余技能（包括旧窗口里没有的新技能）改用 Fisher 精确检验比较 B 在重抽样本和窗 2 里的计数。"
+      "「可检验」一列是用估计量检验的技能所占比例。\n")
     w("## 一、安慰剂（全部技能都没有真实变化）：报出的都是假变化\n")
     w("表中是 FDR（报出的变化里假的占多少，名义上限 5%）；括号里是「至少报出一处假变化」的轮次比例。\n")
     for sc in o["placebo"]:

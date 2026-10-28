@@ -13,6 +13,9 @@
 用法（在 paper/ 下，用后端的 Python）：
   python scripts/t36_planted_change.py --build       生成改过的窗 2 岗位与清单（data/t36/，不进库）
   python scripts/t36_planted_change.py --self-test   检验插入不破坏格式、比例与清单一致
+  python scripts/t36_planted_change.py --analyze     按 artifacts/t36_analysis_plan.md 分析（默认 B = 4B：窗 1 取 pool_r1，窗 2 取 planted_r1）
+  python scripts/t36_planted_change.py --analyze --b-w1 data/t33/glm_pool/glm53flash_pool.jsonl \
+         --b-w2 data/t33/glm_pool/glm53flash_planted.jsonl --tag t36_results_glm      B′ = GLM
 """
 from __future__ import annotations
 
@@ -117,6 +120,99 @@ def build() -> int:
     return 0
 
 
+def analyze(b_w1_path: str, b_w2_path: str, tag: str, r: int = 200, seed: int = 20261101) -> int:
+    """按 t36 分析计划：窗 1 用 B 的原文读数，窗 2 用 B 在改过的岗位上的读数；naive 用 A 在窗 1 的存档读数。"""
+    import numpy as np
+    spec = importlib.util.spec_from_file_location("t34", os.path.join(W, "scripts", "t34_pool_placebo.py"))
+    t34 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t34)               # 复用：读数解析（4B/GLM 两种格式）、规范化、读数矩阵、t32 的估计与检验
+    t32 = t34.t32
+    man = json.load(io.open(os.path.join(OUT, "planted_manifest.json"), encoding="utf-8"))
+    w1, w2 = man["window1"], man["window2"]
+    planted_keys = {p["key"]: p for p in man["skills"]}
+    frozen = json.load(io.open(t34.SKILLS, encoding="utf-8"))["skills"]
+    family = frozen + [k for k in planted_keys if k not in frozen]
+    a_sets = t34.archived_a(w1)
+    b1, b2 = t34.b_readings(b_w1_path), t34.b_readings(b_w2_path)
+    miss = [i for i in w1 if i not in b1] + [i for i in w2 if i not in b2]
+    if miss:
+        raise SystemExit(f"还有 {len(miss)} 条岗位没有 B 的读数（窗 1 要 pool 跑到前 1,000 条，窗 2 要 planted 跑完）")
+    A1 = t34.matrix([a_sets.get(i, set()) for i in w1], family)
+    B1 = t34.matrix([b1[i] for i in w1], family)
+    B2 = t34.matrix([b2[i] for i in w2], family)
+    docs2 = {json.loads(l)["record_id"]: json.loads(l) for l in io.open(os.path.join(OUT, "planted_w2_docs.jsonl"), encoding="utf-8")}
+    # B 在植入句上的检出率：植入了该技能的岗位里，B 抽出它的比例
+    detect = {}
+    for k in planted_keys:
+        hit = [k in b2[i] for i in w2 if any(p["key"] == k for p in docs2[i]["planted"])]
+        detect[k] = {"n": len(hit), "rate": round(sum(hit) / len(hit), 4) if hit else None}
+    t32.K = len(family)
+    rng = np.random.default_rng(seed)
+    col = {s: j for j, s in enumerate(family)}
+    is_planted = np.array([s in planted_keys for s in family])
+    cells = {f: {m: {"hits": collections.Counter(), "false": []} for m in t34.METHODS} for f in t34.FRACS}
+    est = {f: {k: [] for k in planted_keys} for f in t34.FRACS}
+    for _ in range(r):
+        for f in t34.FRACS:
+            z, n = t32.method_z(rng, A1, B1, B2, A1 * 0, B2 * 0, f, m_gold=2)
+            for m in t34.METHODS:
+                rej = {int(s[1:]) for s in t32.bh(t32.pvalues(z[m]))}
+                cells[f][m]["false"].append(sum(1 for j in rej if not is_planted[j]))
+                for k in planted_keys:
+                    j = col[k]
+                    if j in rej and z[m][j] > 0:
+                        cells[f][m]["hits"][k] += 1
+            idx = rng.choice(len(w1), n, replace=False)          # 回归估计的点估计（另抽一次桥接样本，只用来看估得准不准）
+            theta, _ = t32.regression_estimate(A1, A1[idx], B1[idx])
+            for k in planted_keys:
+                est[f][k].append(float(B2[:, col[k]].mean() - theta[col[k]]))
+    remeasure = {k: float(B2[:, col[k]].mean() - B1[:, col[k]].mean()) for k in planted_keys}
+    out = {"tag": tag, "b_w1": os.path.relpath(b_w1_path, W), "b_w2": os.path.relpath(b_w2_path, W), "R": r,
+           "family_size": len(family), "detect_rate_on_planted": detect, "remeasure_change": remeasure, "by_frac": {}}
+    for f in t34.FRACS:
+        row = {}
+        for m in t34.METHODS:
+            h = cells[f][m]["hits"]
+            for group, flag in (("seen", True), ("unseen", False)):
+                ks = [k for k, p in planted_keys.items() if p["seen_by_4b"] == flag]
+                row.setdefault(m, {})[f"power_{group}"] = round(sum(h[k] for k in ks) / (r * len(ks)), 4)
+            row[m]["false_changes_mean"] = round(float(np.mean(cells[f][m]["false"])), 3)
+        row["bridge_reg_estimate"] = {}
+        for k, p in planted_keys.items():
+            expected = p["true_change_share"] * (detect[k]["rate"] or 0)
+            row["bridge_reg_estimate"][k] = {"expected": round(expected, 4), "bridge_reg_mean": round(float(np.mean(est[f][k])), 4),
+                                             "remeasure": round(remeasure[k], 4)}
+        out["by_frac"][str(f)] = row
+    seen = [detect[k] for k, p in planted_keys.items() if p["seen_by_4b"] and detect[k]["n"]]
+    unseen = [detect[k] for k, p in planted_keys.items() if not p["seen_by_4b"] and detect[k]["n"]]
+    hs, ns = sum(d["rate"] * d["n"] for d in seen), sum(d["n"] for d in seen)
+    hu, nu = sum(d["rate"] * d["n"] for d in unseen), sum(d["n"] for d in unseen)
+    zval = t32.two_proportion_z(int(round(hu)), nu, int(round(hs)), ns)       # 正值 = 见过的检出率更高
+    out["H6_seen_vs_unseen_detection"] = {"seen": round(hs / ns, 4), "unseen": round(hu / nu, 4), "z": round(zval, 3),
+                                          "one_sided_p": round(t32.two_sided_p_value(zval) / 2 if zval > 0 else 1 - t32.two_sided_p_value(zval) / 2, 5)}
+    json.dump(out, io.open(os.path.join(paths.ARTIFACTS, f"{tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    L = [f"# T36 · 植入变化：各办法能不能测出真实的变化（{tag}）\n",
+         f"> 由 `scripts/t36_planted_change.py --analyze` 按 `artifacts/t36_analysis_plan.md` 生成。窗 1、窗 2 各 500 条；"
+         f"检验家族 {len(family)} 个技能；桥接样本重抽 {r} 次。\n",
+         "## B 在植入句上的检出率\n", "| 技能 | 4B 见过 | 植入条数 | 检出率 |", "|---|---|---:|---:|"]
+    for k, p in planted_keys.items():
+        L.append(f"| {p['skill']} | {'是' if p['seen_by_4b'] else '否'} | {detect[k]['n']} | {detect[k]['rate']} |")
+    h6 = out["H6_seen_vs_unseen_detection"]
+    L += [f"\n见过的 {h6['seen']:.1%}，没见过的 {h6['unseen']:.1%}（单侧 p = {h6['one_sided_p']}）。\n",
+          "## 检出率（植入技能被报为上升的比例）与误报（非植入技能平均每次报出的变化数）\n",
+          "| 重抽比例 | 办法 | 检出率：见过 | 检出率：没见过 | 误报 |", "|---|---|---:|---:|---:|"]
+    for f, row in out["by_frac"].items():
+        for m in t34.METHODS:
+            L.append(f"| {float(f):.0%} | {m} | {row[m]['power_seen']:.2f} | {row[m]['power_unseen']:.2f} | {row[m]['false_changes_mean']:.2f} |")
+    L += ["\n## 估得准不准（B 尺度上的变化）\n", "| 重抽比例 | 技能 | 期望 | 全量重测 | 回归估计（均值） |", "|---|---|---:|---:|---:|"]
+    for f, row in out["by_frac"].items():
+        for k, v in row["bridge_reg_estimate"].items():
+            L.append(f"| {float(f):.0%} | {planted_keys[k]['skill']} | {v['expected']:.3f} | {v['remeasure']:.3f} | {v['bridge_reg_mean']:.3f} |")
+    io.open(os.path.join(paths.ARTIFACTS, f"{tag}.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+    print(f"已写出 artifacts/{tag}.{{md,json}}；H6：{h6}")
+    return 0
+
+
 def self_test() -> int:
     doc = {"record_id": "job_x", "cleaning_result": {"normalized_text": "岗位职责\n做账", "content_hash": "h", "segments": [
         {"segment_id": "seg_title", "kind": "title", "text": "会计", "source_text": "会计", "source_order": 0},
@@ -139,11 +235,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--analyze", action="store_true")
+    ap.add_argument("--b-w1", default=os.path.join(W, "data", "model_runs", "4b_ckpt2100", "pool_r1.jsonl"))
+    ap.add_argument("--b-w2", default=os.path.join(W, "data", "model_runs", "4b_ckpt2100", "planted_r1.jsonl"))
+    ap.add_argument("--tag", default="t36_results")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
     if a.build:
         return build()
+    if a.analyze:
+        return analyze(a.b_w1, a.b_w2, a.tag)
     ap.print_help()
     return 0
 
