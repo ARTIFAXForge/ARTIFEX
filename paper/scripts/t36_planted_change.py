@@ -141,6 +141,13 @@ def analyze(b_w1_path: str, b_w2_path: str, tag: str, r: int = 200, seed: int = 
     B1 = t34.matrix([b1[i] for i in w1], family)
     B2 = t34.matrix([b2[i] for i in w2], family)
     docs2 = {json.loads(l)["record_id"]: json.loads(l) for l in io.open(os.path.join(OUT, "planted_w2_docs.jsonl"), encoding="utf-8")}
+    # 分批效应：窗 2 里没植入任何句子的岗位，在两次运行（窗 1 那次的全池运行、植入那次）里内容相同、分批不同，读数应当一样
+    b_pool = t34.b_readings(b_w1_path)
+    untouched = [i for i in w2 if not docs2[i]["planted"] and i in b_pool]
+    same = sum(b_pool[i] == b2[i] for i in untouched)
+    jac = [len(b_pool[i] & b2[i]) / len(b_pool[i] | b2[i]) if b_pool[i] | b2[i] else 1.0 for i in untouched]
+    batching = {"untouched_docs": len(untouched), "identical_skill_sets": same,
+                "mean_jaccard": round(sum(jac) / len(jac), 4) if jac else None}
     # B 在植入句上的检出率：植入了该技能的岗位里，B 抽出它的比例
     detect = {}
     for k in planted_keys:
@@ -168,7 +175,8 @@ def analyze(b_w1_path: str, b_w2_path: str, tag: str, r: int = 200, seed: int = 
                 est[f][k].append(float(B2[:, col[k]].mean() - theta[col[k]]))
     remeasure = {k: float(B2[:, col[k]].mean() - B1[:, col[k]].mean()) for k in planted_keys}
     out = {"tag": tag, "b_w1": os.path.relpath(b_w1_path, W), "b_w2": os.path.relpath(b_w2_path, W), "R": r,
-           "family_size": len(family), "detect_rate_on_planted": detect, "remeasure_change": remeasure, "by_frac": {}}
+           "family_size": len(family), "batching_check": batching, "detect_rate_on_planted": detect,
+           "remeasure_change": remeasure, "by_frac": {}}
     for f in t34.FRACS:
         row = {}
         for m in t34.METHODS:
@@ -194,6 +202,9 @@ def analyze(b_w1_path: str, b_w2_path: str, tag: str, r: int = 200, seed: int = 
     L = [f"# T36 · 植入变化：各办法能不能测出真实的变化（{tag}）\n",
          f"> 由 `scripts/t36_planted_change.py --analyze` 按 `artifacts/t36_analysis_plan.md` 生成。窗 1、窗 2 各 500 条；"
          f"检验家族 {len(family)} 个技能；桥接样本重抽 {r} 次。\n",
+         f"**分批效应检查**：窗 2 里没植入句子的 {batching['untouched_docs']} 条，两次运行（分批不同）读数完全相同的 "
+         f"{batching['identical_skill_sets']} 条，平均 Jaccard {batching['mean_jaccard']}。不同则说明窗 1、窗 2 的读数之间多了一层分批带来的差异，"
+         "解读误报时要考虑。\n",
          "## B 在植入句上的检出率\n", "| 技能 | 4B 见过 | 植入条数 | 检出率 |", "|---|---|---:|---:|"]
     for k, p in planted_keys.items():
         L.append(f"| {p['skill']} | {'是' if p['seen_by_4b'] else '否'} | {detect[k]['n']} | {detect[k]['rate']} |")
