@@ -138,6 +138,22 @@ def paired_prevalence(x: dict, y: dict, ids, min_total=MIN_EVENTS, q=0.05) -> di
             "top": [{**r, "p": float(f"{r['p']:.3g}")} for r in rows[:10]]}
 
 
+LOOSE_SUFFIXES = ("能力", "意识", "精神", "素养", "素质")
+
+
+def loose(skills: set) -> set:
+    """更宽松的归一（检验「差异是不是只是叫法不同」）：去掉一层「能力/意识/精神/素养/素质」后缀，「协作」统一为「合作」。
+    规则是通用的，不针对任何具体技能挑选；去掉后缀后少于 2 个字的保留原样。"""
+    out = set()
+    for s in skills:
+        for suf in LOOSE_SUFFIXES:
+            if s.endswith(suf) and len(s) - len(suf) >= 2:
+                s = s[: -len(suf)]
+                break
+        out.add(s.replace("协作", "合作"))
+    return out
+
+
 def verbatim(skills: set, text: str) -> set:
     t = norm_text(text)
     return {s for s in skills if norm_text(s) and norm_text(s) in t}
@@ -230,13 +246,16 @@ def analyze(gold: dict, preds: dict, meta: dict) -> dict:
     o["recall_vs_primary"] = {n: {k: r[k] for k in ("precision", "recall", "f1", "omission_rate", "extra_rate")} for n, r in rec.items()}
     o["omission_asymmetry"] = asym
 
-    # 五、同一批岗位上逐技能比较抽取率（换尺子 = 假变化）；同模型重跑作对照
-    paired = {}
+    # 五、同一批岗位上逐技能比较抽取率（换尺子 = 假变化）；同模型重跑作对照。另用更宽松的归一重算，看差异是不是只是叫法不同
+    paired, paired_loose = {}, {}
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             ids = sorted(set(inst[a]) & set(inst[b]))
             paired[f"{a} vs {b}"] = paired_prevalence(sk(inst[a]), sk(inst[b]), ids)
-    o["paired_prevalence"] = paired
+            la = {r: loose(v) for r, v in sk(inst[a]).items()}
+            lb = {r: loose(v) for r, v in sk(inst[b]).items()}
+            paired_loose[f"{a} vs {b}"] = paired_prevalence(la, lb, ids)
+    o["paired_prevalence"], o["paired_prevalence_loose"] = paired, paired_loose
     return o
 
 
@@ -303,6 +322,18 @@ def write_md(o: dict, path: str) -> None:
         if v["significant"]:
             cells = "；".join(f"{r['skill']}（{r['rate_a']:.0%} vs {r['rate_b']:.0%}）" for r in v["top"][:6])
             w(f"\n- **{k}** 差得最显著的：{cells}")
+    w("\n### 换一套更宽松的归一：差异是不是只是叫法不同\n")
+    w(f"再去掉一层「{'/'.join(LOOSE_SUFFIXES)}」后缀、把「协作」统一为「合作」后重算（规则通用，不针对具体技能）。"
+      "如果显著个数大幅下降，说明换模型的差异主要是叫法；归一后仍然显著的，是对「哪些技能值得列、拆多细」的实质判断不同。\n")
+    w("| 比较 | 原归一：显著 / 检验 | 宽松归一：显著 / 检验 |")
+    w("|---|---|---|")
+    for k, v in o["paired_prevalence"].items():
+        lv = o["paired_prevalence_loose"][k]
+        w(f"| {k} | {v['significant']} / {v['skills_tested']} | {lv['significant']} / {lv['skills_tested']} |")
+    for k, v in o["paired_prevalence_loose"].items():
+        if v["significant"] and "GLM" in k:
+            cells = "；".join(f"{r['skill']}（{r['rate_a']:.0%} vs {r['rate_b']:.0%}）" for r in v["top"][:8])
+            w(f"\n- **{k}**（宽松归一后）仍然显著的：{cells}")
     io.open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
 
 
@@ -320,6 +351,8 @@ def self_test() -> int:
     assert same["skills_tested"] == 1 and same["significant"] == 0
     y = {i: ({"k"} if i < 30 else set()) for i in range(40)}
     assert paired_prevalence({i: set() for i in range(40)}, y, list(range(40)))["significant"] == 1
+    assert loose({"沟通能力", "团队协作", "逻辑思维能力", "c++", "英语", "敬业精神", "学习能力"}) == {"沟通", "团队合作", "逻辑思维", "c++", "英语", "敬业", "学习"}
+    assert loose({"能力"}) == {"能力"}            # 去掉后缀后不足 2 个字的保留原样
     print("自检通过：Jaccard、原文逐字匹配、逐技能相关、重抽比例公式、运行名识别、McNemar 精确检验与逐技能配对比较都对。")
     return 0
 
