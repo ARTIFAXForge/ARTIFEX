@@ -16,6 +16,8 @@
 只换了「怎么连上模型」这一层；prompt、schema、校验和规范化都是当时的代码。
 
 结果写 data/t8/runs/<label>.jsonl，格式与 t8_run_extraction.py 相同（T17 自动读取）；配置写 <label>.meta.json，续跑时核对。
+每次请求和智谱的原始回复另记在 data/t8/runs/_raw/<label>/<record_id>.jsonl（不含请求头，所以没有密钥；已在 .gitignore），
+抽取失败时可以查模型到底回了什么（被截断、没调工具、字段不合 schema……）。
 密钥：环境变量 ZHIPU_API_KEY，或运行时从隐藏输入框粘贴（不回显、不写盘、不打印）。发给智谱的只有清洗后的 JD 文本和领域目录。
 
 用法（在 paper/ 下，用后端的 Python）：
@@ -50,13 +52,13 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.1.0"
+RUNNER_VERSION = "t8-legacy/1.2.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEFAULT_MODEL = "glm-4.7-flash"
 EXTRA_BODY = {"do_sample": False, "thinking": {"type": "disabled"}}
 TEMPERATURE, VALIDATION_RETRIES = 0.0, 2           # 当时 Settings 的默认值（llm_temperature、llm_max_retries）
 TIMEOUT_SECONDS = 180                               # 当时是 60 秒；免费版慢，放宽只影响等多久，不影响抽取内容
-TRANSIENT_WAITS = (15, 30, 60, 120, 240)            # 限流、超时、5xx：等这么多秒再试，最多 5 次
+TRANSIENT_WAITS = (15, 30, 60, 120, 240, 300, 300, 300)   # 限流、超时、5xx：等这么多秒再试（免费版高峰常报 1305 访问量过大，合计等约 23 分钟）
 
 
 def legacy_src() -> str:
@@ -115,15 +117,37 @@ def field_catalogs(records: dict) -> dict:
             for rid, r in records.items()}
 
 
-def zhipu_model(model_name: str, api_key: str, http_client=None):
+class RawLog:
+    """httpx 的 response 钩子：把请求体和智谱的原始回复追加到 <目录>/<当前 record_id>.jsonl。请求头不记，所以没有密钥。"""
+
+    def __init__(self, directory: str):
+        self.directory, self.record_id = directory, "_unknown"
+        os.makedirs(directory, exist_ok=True)
+
+    async def __call__(self, response) -> None:
+        await response.aread()
+
+        def load(raw: bytes):
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return raw.decode("utf-8", "replace")
+        row = {"at": now(), "status": response.status_code, "request": load(response.request.content),
+               "response": load(response.content)}
+        with io.open(os.path.join(self.directory, f"{self.record_id}.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def zhipu_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog | None = None):
     from openai import AsyncOpenAI, DefaultAsyncHttpxClient
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.profiles import merge_profile
     from pydantic_ai.profiles.openai import OpenAIModelProfile
     from pydantic_ai.providers.zai import ZaiProvider
 
+    hooks = {"response": [raw_log]} if raw_log else {}
     client = AsyncOpenAI(base_url=ZHIPU_BASE_URL, api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0,
-                         http_client=http_client or DefaultAsyncHttpxClient(trust_env=False))   # 直连，不读环境变量里的代理
+                         http_client=http_client or DefaultAsyncHttpxClient(trust_env=False, event_hooks=hooks))   # 直连，不读环境变量里的代理
     provider = ZaiProvider(openai_client=client)       # pydantic-ai 自带的智谱配置；地址换成国内站
     profile = merge_profile(provider.model_profile(model_name),
                             OpenAIModelProfile(openai_supports_tool_choice_required=False))   # 智谱只接受 tool_choice=auto
@@ -173,7 +197,7 @@ def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep) -> dict:
+async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw_log: RawLog | None = None) -> dict:
     done = set()
     if os.path.exists(out_path):
         for line in io.open(out_path, encoding="utf-8"):
@@ -185,6 +209,8 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep) -> 
     stats = {"skipped_already_done": len(done), "succeeded": 0, "failed": 0, "transient_retries": 0}
     for i, doc in enumerate(todo, 1):                 # 免费版一次只能一条：顺序跑
         waits = list(TRANSIENT_WAITS)
+        if raw_log:
+            raw_log.record_id = doc["record_id"]
         while True:
             try:
                 o = await extractor.extract(doc["cleaning_result"], fields=catalogs[doc["record_id"]])
@@ -204,6 +230,8 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep) -> 
                     await sleep(wait)
                     continue
                 row = {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
+                print(f"  {doc['record_id']} 抽取失败：{str(error)[:200]}"
+                      + (f"（原始回复见 {os.path.join(raw_log.directory, doc['record_id'] + '.jsonl')}）" if raw_log else ""), flush=True)
                 break
         row["finished_at"] = now()
         with io.open(out_path, "a", encoding="utf-8") as f:
@@ -251,8 +279,9 @@ async def run(a, key: str) -> int:
     else:
         json.dump(fp, io.open(meta_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl", flush=True)
-    stats = await run_docs(make_extractor(zhipu_model(a.model, key), a.model), docs, catalogs,
-                           os.path.join(RUNS, f"{a.label}.jsonl"))
+    raw_log = RawLog(os.path.join(RUNS, "_raw", a.label))
+    stats = await run_docs(make_extractor(zhipu_model(a.model, key, raw_log=raw_log), a.model), docs, catalogs,
+                           os.path.join(RUNS, f"{a.label}.jsonl"), raw_log=raw_log)
     print("完成：", stats)
     return 0
 
@@ -334,9 +363,15 @@ async def self_test() -> int:
                     "role": "assistant", "content": "",
                     "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": args}}]}}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
-        model = zhipu_model(DEFAULT_MODEL, "not-a-real-key", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        raw_log = RawLog(os.path.join(tmp, "_raw"))
+        raw_log.record_id = rid
+        model = zhipu_model(DEFAULT_MODEL, "not-a-real-key", http_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), event_hooks={"response": [raw_log]}))
         o = await make_extractor(model, DEFAULT_MODEL).extract(docs[0]["cleaning_result"], fields=catalogs[rid])
         body = sent[0]
+        raw = [json.loads(l) for l in io.open(os.path.join(tmp, "_raw", f"{rid}.jsonl"), encoding="utf-8")]
+        assert len(raw) == 1 and raw[0]["request"] == body and raw[0]["response"]["choices"][0]["finish_reason"] == "tool_calls"
+        assert "not-a-real-key" not in json.dumps(raw), "原始记录里不能有密钥"
         assert o.result.model_dump(mode="json") == records[rid]["annotation"]
         assert body["model"] == DEFAULT_MODEL and body.get("do_sample") is False and body.get("thinking") == {"type": "disabled"}
         assert body.get("temperature") == 0.0 and body.get("tool_choice", "auto") == "auto", {k: body.get(k) for k in ("temperature", "tool_choice")}

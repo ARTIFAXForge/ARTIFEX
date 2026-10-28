@@ -23,3 +23,5 @@
 
 # T8 用的旧版抽取器代码（git archive 取出，可随时重建）
 /data/t8/_legacy_backend/
+# T8 各次运行时智谱的原始请求和回复（排查用）
+/data/t8/runs/_raw/
