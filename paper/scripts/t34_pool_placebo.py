@@ -15,6 +15,8 @@
   python scripts/t34_pool_placebo.py                   正式分析（B = 4B），写 artifacts/t33_results.{md,json}
   python scripts/t34_pool_placebo.py --b-run data/t33/glm_pool/glm53flash_pool.jsonl --tag t33_results_glm
                                                        第二对尺子（B′ = GLM），写 artifacts/t33_results_glm.{md,json}
+  python scripts/t34_pool_placebo.py --t8-preview      探索性预览（不在预先登记的计划里）：T5/T8 那 300 条上，A = DeepSeek 存档、
+                                                       B = GLM（data/t8/runs/glm53flash_r1.jsonl），同样的分析，写 artifacts/t33_t8_preview.{md,json}
 """
 from __future__ import annotations
 
@@ -198,8 +200,11 @@ def write_md(o: dict, path: str) -> None:
     L = []
     w = L.append
     w("# T33 · 真实数据上的跨模型安慰剂与桥接验证\n")
-    w(f"> 由 `scripts/t34_pool_placebo.py` 按 `artifacts/t33_analysis_plan.md` 生成。A = 语料里的 DeepSeek 存档，"
-      f"B = 本机 4B（pool_r1）。分析用 B 已跑完的 {o['n_done']:,} 条；检验 {o['n_skills']} 个技能（在 B 跑之前用 A 的读数定下）；"
+    if o.get("exploratory"):
+        w("> ⚠️ **探索性预览，不在预先登记的分析计划里**：T5/T8 那 300 条上 A = DeepSeek 存档、B = GLM-5.3-Flash（r1），"
+          "每窗约 150 条。正式结论以文档池上的分析为准。\n")
+    w(f"> 由 `scripts/t34_pool_placebo.py` 按 `artifacts/t33_analysis_plan.md` 的口径生成。A = 语料里的 DeepSeek 存档，"
+      f"B = `{o['b_run']}`。分析用 B 已跑完的 {o['n_done']:,} 条；检验 {o['n_skills']} 个技能（在 B 跑文档池之前用 A 的读数定下）；"
       f"每格 {o['R']} 次随机对半分割（真实变化为零）。\n")
     w("表中是「至少报出一处假变化」的分割比例（名义上限 5%；受控判定线 "
       f"{o['verdicts']['controlled_threshold']}）；括号里是平均每次报出的假变化数。\n")
@@ -211,9 +216,10 @@ def write_md(o: dict, path: str) -> None:
             w(f"| {float(f):.0%} | {r['testable_share']:.0%} | "
               + " | ".join(f"{r[m]['share_splits_any']:.3f} ({r[m]['mean_false_changes']:.2f})" for m in METHODS) + " |")
         w("")
-    w("## 判定（分析计划第四节）\n")
-    for k, v in o["verdicts"].items():
-        w(f"- {k}：{v}")
+    if not o.get("exploratory"):                  # 判定只对文档池的正式分析有意义（预览只有一种窗口大小）
+        w("## 判定（分析计划第四节）\n")
+        for k, v in o["verdicts"].items():
+            w(f"- {k}：{v}")
     pr = o.get("paired")
     if pr:
         w("\n## 同一批岗位上逐技能比较（分析计划改动 1 · 追加分析 A）\n")
@@ -254,6 +260,7 @@ def main() -> int:
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--b-run", default=B_RUN, help="新尺子在文档池上的结果（默认 4B 的 pool_r1）")
     ap.add_argument("--tag", default="t33_results", help="输出文件名（artifacts/<tag>.{md,json}）")
+    ap.add_argument("--t8-preview", action="store_true", help="探索性预览：T5/T8 的 300 条，A = DeepSeek，B = GLM r1")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -261,14 +268,21 @@ def main() -> int:
         return freeze_skills()
     frozen = json.load(io.open(SKILLS, encoding="utf-8"))
     skills = frozen["skills"]
+    if a.t8_preview:
+        a.b_run = os.path.join(W, "data", "t8", "runs", "glm53flash_r1.jsonl")
+        a.tag = "t33_t8_preview"
+        doc_ids = [json.loads(l)["record_id"] for l in io.open(os.path.join(W, "data", "t8", "T8_docs.jsonl"), encoding="utf-8") if l.strip()]
+    else:
+        doc_ids = pool_ids()
     b = b_readings(a.b_run)
-    ids = [i for i in pool_ids() if i in b]
+    ids = [i for i in doc_ids if i in b]
     a_sets = archived_a(ids)
     A = matrix([a_sets.get(i, set()) for i in ids], skills)
     B = matrix([b[i] for i in ids], skills)
     sizes = tuple(s for s in SIZES if s is None or s <= len(ids))
     res = analyze(A, B, sizes=sizes)
     o = {"b_run": os.path.relpath(a.b_run, W), "n_done": len(ids), "n_skills": len(skills), "R": R, "seed": SEED,
+         "exploratory": bool(a.t8_preview),
          "skills_sha256": frozen["sha256"], "results": res, "verdicts": verdicts(res), "paired": paired(A, B, skills)}
     json.dump(o, io.open(os.path.join(OUT, f"{a.tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     write_md(o, os.path.join(OUT, f"{a.tag}.md"))
