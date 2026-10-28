@@ -8,7 +8,8 @@
   - 领域目录：语料每条记录存着当时传给模型的 field_catalog，原样用
   - 输入：T8_docs.jsonl 的清洗结果，与语料逐字相同
   - 解码：与语料里的 DeepSeek 一致，贪心（智谱用 do_sample=false；temperature=0.0 照传）、不开思考；
-    输出走 pydantic-ai 的工具调用 final_result，语料里的 DeepSeek 也是；智谱只接受 tool_choice=auto
+    输出走 pydantic-ai 的工具调用 final_result，语料里的 DeepSeek 也是；智谱只接受 tool_choice=auto；
+    GLM 读不懂工具 schema 里的 $ref，所以把 $defs 原样展开成内联写法（等价，自检核对）
   - 重试：校验失败重试 2 次（当时的设置）；限流、超时、连不上、服务端 5xx 另外等待重试，不算抽取失败；
     连等 5 次仍不行就停下（这条不记失败），恢复后用同样的命令续跑
   - 连接：直连 open.bigmodel.cn，不走代理。导入旧代码时 magika（markitdown 的依赖）会 load_dotenv()，把后端
@@ -52,7 +53,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.2.0"
+RUNNER_VERSION = "t8-legacy/1.3.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEFAULT_MODEL = "glm-4.7-flash"
 EXTRA_BODY = {"do_sample": False, "thinking": {"type": "disabled"}}
@@ -138,20 +139,44 @@ class RawLog:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def zhipu_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog | None = None):
+def zhipu_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog | None = None, inline_defs: bool = True):
     from openai import AsyncOpenAI, DefaultAsyncHttpxClient
     from pydantic_ai.models.openai import OpenAIChatModel
-    from pydantic_ai.profiles import merge_profile
+    from pydantic_ai.profiles import InlineDefsJsonSchemaTransformer, merge_profile
     from pydantic_ai.profiles.openai import OpenAIModelProfile
     from pydantic_ai.providers.zai import ZaiProvider
 
     hooks = {"response": [raw_log]} if raw_log else {}
     client = AsyncOpenAI(base_url=ZHIPU_BASE_URL, api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0,
                          http_client=http_client or DefaultAsyncHttpxClient(trust_env=False, event_hooks=hooks))   # 直连，不读环境变量里的代理
+    class InlineDefsNoTitles(InlineDefsJsonSchemaTransformer):
+        def transform(self, schema):                    # 原请求里没有 title（类型名），展开时也不带进来
+            schema.pop("title", None)
+            return schema
+
     provider = ZaiProvider(openai_client=client)       # pydantic-ai 自带的智谱配置；地址换成国内站
+    extra = {"json_schema_transformer": InlineDefsNoTitles, "openai_supports_strict_tool_definition": False} if inline_defs else {}
+    # 智谱只接受 tool_choice=auto；GLM 读不懂工具 schema 里的 $ref（10-28 试跑：引用类型的字段被填成字符串，连错 3 次），
+    # 所以把 $defs 原样展开成内联写法，字段、类型、约束都不变（自检核对）。展开后 pydantic-ai 会给工具加 strict=true，
+    # 原请求没有，所以关掉，请求的其余部分与不展开时逐字相同
     profile = merge_profile(provider.model_profile(model_name),
-                            OpenAIModelProfile(openai_supports_tool_choice_required=False))   # 智谱只接受 tool_choice=auto
+                            OpenAIModelProfile(openai_supports_tool_choice_required=False, **extra))
     return OpenAIChatModel(model_name, provider=provider, profile=profile, settings={"extra_body": EXTRA_BODY})
+
+
+def resolve_refs(schema):
+    """把 JSON Schema 里的 $ref 换成 $defs 里对应的定义（自检用：展开后的 schema 必须与此相同）。"""
+    defs = schema.get("$defs", {})
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return walk({**defs[node["$ref"].split("/")[-1]], **{k: v for k, v in node.items() if k != "$ref"}})
+            return {k: walk(v) for k, v in node.items() if k != "$defs"}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+    return walk(schema)
 
 
 def make_extractor(model, model_name: str):
@@ -255,7 +280,7 @@ def fingerprint(label, model_name, subset, docs, catalogs) -> dict:
         "prompt_sha256": sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS),
         "field_catalog_sha256": sha("\n".join(cats)), "field_catalogs_distinct": len(cats),
         "request": {"temperature": TEMPERATURE, "extra_body": EXTRA_BODY, "tool_choice": "auto",
-                    "output": "tool final_result", "validation_retries": VALIDATION_RETRIES,
+                    "output": "tool final_result", "tool_schema": "$defs inlined", "validation_retries": VALIDATION_RETRIES,
                     "timeout_seconds": TIMEOUT_SECONDS, "concurrency": 1},
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
                      "python": platform.python_version()},
@@ -372,6 +397,20 @@ async def self_test() -> int:
         raw = [json.loads(l) for l in io.open(os.path.join(tmp, "_raw", f"{rid}.jsonl"), encoding="utf-8")]
         assert len(raw) == 1 and raw[0]["request"] == body and raw[0]["response"]["choices"][0]["finish_reason"] == "tool_calls"
         assert "not-a-real-key" not in json.dumps(raw), "原始记录里不能有密钥"
+        # 工具 schema：展开 $ref 后必须与不展开时（把引用代回去）完全相同，只是写法变了
+        sent_plain = []
+
+        def handler_plain(request: httpx.Request) -> httpx.Response:
+            sent_plain.append(json.loads(request.content))
+            return handler(request)
+        plain = zhipu_model(DEFAULT_MODEL, "not-a-real-key", inline_defs=False,
+                            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler_plain)))
+        await make_extractor(plain, DEFAULT_MODEL).extract(docs[0]["cleaning_result"], fields=catalogs[rid])
+        inlined, original = body["tools"][0]["function"]["parameters"], sent_plain[0]["tools"][0]["function"]["parameters"]
+        assert "$ref" in json.dumps(original) and "$ref" not in json.dumps(inlined) and "$defs" not in inlined
+        assert inlined == resolve_refs(original), "展开后的 schema 与原 schema 不等价"
+        sent_plain[0]["tools"][0]["function"]["parameters"] = inlined
+        assert sent_plain[0] == body, "除了 schema 的写法，请求的其余部分应完全相同"
         assert o.result.model_dump(mode="json") == records[rid]["annotation"]
         assert body["model"] == DEFAULT_MODEL and body.get("do_sample") is False and body.get("thinking") == {"type": "disabled"}
         assert body.get("temperature") == 0.0 and body.get("tool_choice", "auto") == "auto", {k: body.get(k) for k in ("temperature", "tool_choice")}
@@ -387,7 +426,8 @@ async def self_test() -> int:
     print(f"自检通过（未联网）：导入的是 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）；语料里 DeepSeek 的 5 条输出回放后与语料逐字相同；"
           f"限流会等待重试、一直不行就停下不记失败、续跑跳过已完成、密钥无效立即停下；直连智谱，不带后端 .env 的代理；"
           f"发给智谱的请求：do_sample=false、thinking=disabled、"
-          f"temperature=0.0、tool_choice={body.get('tool_choice', '（不传，默认 auto）')}、工具 final_result（strict={strict}）、"
+          f"temperature=0.0、tool_choice={body.get('tool_choice', '（不传，默认 auto）')}、工具 final_result（strict={strict}，"
+          f"schema 的 $ref 已展开、与原 schema 等价）、"
           f"系统提示为当时的 prompt。")
     return 0
 
