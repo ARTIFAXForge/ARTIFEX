@@ -34,6 +34,7 @@ EXTERNAL = {
     "split_4b_dir": "4B 模型训练数据的上级目录（其下有以「归」开头的子目录，内含 train/dev/test.jsonl）",
     "bge_m3_hub": "HuggingFace 缓存目录（其下有 models--BAAI--bge-m3）",
     "backend_env": "后端 .env（只在 T8 真跑时用；留空则用 <仓库>/backend/.env）",
+    "model_4b_root": "4B 模型目录（其下有 hf_cache/ 里的 Qwen3.5-4B 基座和 qwen35-4b-lora/checkpoint-*）",
 }
 
 

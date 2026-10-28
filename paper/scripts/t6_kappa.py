@@ -8,7 +8,7 @@
 指标：每臂的领域 κ、等级 κ（bootstrap 区间）、技能的标注员间 F1；A 臂 − B 臂的 κ 差与区间（= 锚定效应的估计）。
 功效提醒：每臂约 100 条时，κ 差要到约 0.2 才有八成把握测出（artifacts/annotation_power.md）——测不出不等于没有。
 
-用法：python t6_kappa.py --arm-a <A臂导出1.json> [<A臂导出2.json>] --arm-b <B臂导出.json>
+用法：python t6_kappa.py --arm-a <A臂导出1.json> [<A臂导出2.json> ...] --arm-b <B臂导出1.json> [<B臂导出2.json> ...]
      python t6_kappa.py --self-test        （合成数据，不写 artifacts）
 """
 from __future__ import annotations
@@ -35,20 +35,19 @@ B_REPS, SEED = 2000, 20261009
 
 _spec = importlib.util.spec_from_file_location("t17", os.path.join(W, "scripts", "t17_eval_t5.py"))
 t17 = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(t17)                  # 复用：norm_skill、parse_export（盲标配置）、kappa、prf
+_spec.loader.exec_module(t17)                  # 复用：skill_keys、parse_export（盲标配置）、kappa、prf
 
 
 def parse_review_result(result):
     """原复核配置（看得到预测的那套）的 result → {field, level, skills}"""
-    g = {"skills": set()}
+    g, texts = {}, []
     for x in result or []:
         fn, v = x.get("from_name"), x.get("value") or {}
         if fn in ("field", "level") and v.get("choices"):
             g[fn] = v["choices"][0]
         elif fn == "skill_name":
-            for t in v.get("text") or []:
-                if str(t).strip():
-                    g["skills"].add(t17.norm_skill(str(t)))
+            texts += [str(t) for t in v.get("text") or [] if str(t).strip()]
+    g["skills"] = t17.skill_keys(texts)          # 与 T17、B 臂同一套技能名规范化
     return g
 
 
@@ -167,7 +166,7 @@ def self_test():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arm-a", nargs="*", default=[])
-    ap.add_argument("--arm-b")
+    ap.add_argument("--arm-b", nargs="*", default=[])     # 按人分项目时有多份导出
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -183,7 +182,9 @@ def main():
         for p in a.arm_a:
             second["A"].update(parse_review_export(p))
     if a.arm_b:
-        second["B"] = t17.parse_export_primary(a.arm_b)
+        second["B"] = {}
+        for p in a.arm_b:
+            second["B"].update(t17.parse_export_primary(p))
     if not second:
         raise SystemExit("至少给一个臂的导出：--arm-a ... / --arm-b ...")
     o = analyze(first, second, arm_of)

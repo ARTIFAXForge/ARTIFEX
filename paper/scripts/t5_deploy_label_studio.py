@@ -111,7 +111,7 @@ def guide_html(md: str) -> str:
                 out.append(f"<{tag}><li>")
                 lists.append(tag)
             out.append(inline(item.group(3)))
-        elif not line.strip():
+        elif not line.strip() or line.strip() == "---":
             flush_para(); close_lists()
         else:
             close_lists(); para.append(line)

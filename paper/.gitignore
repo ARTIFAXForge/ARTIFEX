@@ -16,3 +16,7 @@
 /artifacts/annotation_time.md
 /artifacts/annotation_time.json
 /artifacts/audit_tables.json
+/artifacts/t17_annotator_speed.json
+
+# 本机 4B 等模型在 T5 文档上的运行结果：T5 盲标结束前不能让标注员看到
+/data/model_runs/
