@@ -27,6 +27,8 @@
   python scripts/t8_run_legacy.py --label glm47flash_r1 --limit 3  先跑 3 条确认
   python scripts/t8_run_legacy.py --label glm47flash_r1            300 条（免费版一次只能一条，约几小时）
   python scripts/t8_run_legacy.py --label glm47flash_r2            同模型重跑：r1 vs r2
+  python scripts/t8_run_legacy.py --label glm53flash_pool --docs data/t33/pool_docs.jsonl --runs-dir data/t33/glm_pool --limit 1000
+                                                                   T33 文档池的前 1,000 条（第二对尺子，见 t33 分析计划改动 1）
 """
 from __future__ import annotations
 
@@ -105,9 +107,9 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def load_docs(subset: str) -> list[dict]:
-    docs = [json.loads(l) for l in io.open(DOCS, encoding="utf-8") if l.strip()]
-    return [d for d in docs if d["within_subset"]] if subset == "within" else docs
+def load_docs(subset: str, path: str = DOCS) -> list[dict]:
+    docs = [json.loads(l) for l in io.open(path, encoding="utf-8") if l.strip()]
+    return [d for d in docs if d.get("within_subset")] if subset == "within" else docs
 
 
 def corpus_records(record_ids) -> dict:
@@ -279,7 +281,7 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
     return stats
 
 
-def fingerprint(label, model_name, subset, docs, catalogs) -> dict:
+def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS) -> dict:
     import openai
     import pydantic_ai
     cats = sorted({json.dumps([[f.code, f.display_name, f.description] for f in c], ensure_ascii=False)
@@ -295,18 +297,19 @@ def fingerprint(label, model_name, subset, docs, catalogs) -> dict:
                     "timeout_seconds": TIMEOUT_SECONDS, "concurrency": 1},
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
                      "python": platform.python_version()},
-        "subset": subset, "docs": len(docs), "docs_sha256": hashlib.sha256(open(DOCS, "rb").read()).hexdigest(),
+        "subset": subset, "docs": len(docs), "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest(),
         "started_at": now(),
     }
 
 
 async def run(a, key: str) -> int:
-    all_docs = load_docs(a.subset)
+    runs = a.runs_dir
+    all_docs = load_docs(a.subset, a.docs)
     catalogs = field_catalogs(corpus_records(d["record_id"] for d in all_docs))
-    fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs)      # 指纹按全部文档算，--limit 试跑后可以接着跑
+    fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs, a.docs)   # 指纹按全部文档算，--limit 试跑后可以接着跑
     docs = all_docs[: a.limit] if a.limit else all_docs
-    os.makedirs(RUNS, exist_ok=True)
-    meta_path = os.path.join(RUNS, f"{a.label}.meta.json")
+    os.makedirs(runs, exist_ok=True)
+    meta_path = os.path.join(runs, f"{a.label}.meta.json")
     if os.path.exists(meta_path):
         old = json.load(io.open(meta_path, encoding="utf-8"))
         diff = [k for k in fp if k != "started_at" and old.get(k) != fp[k]]
@@ -315,9 +318,9 @@ async def run(a, key: str) -> int:
     else:
         json.dump(fp, io.open(meta_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl", flush=True)
-    raw_log = RawLog(os.path.join(RUNS, "_raw", a.label))
+    raw_log = RawLog(os.path.join(runs, "_raw", a.label))
     stats = await run_docs(make_extractor(zhipu_model(a.model, key, raw_log=raw_log), a.model), docs, catalogs,
-                           os.path.join(RUNS, f"{a.label}.jsonl"), raw_log=raw_log)
+                           os.path.join(runs, f"{a.label}.jsonl"), raw_log=raw_log)
     print("完成：", stats)
     return 0
 
@@ -460,6 +463,9 @@ def main() -> int:
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--subset", choices=("all", "within"), default="all", help="all=300 条；within=100 条子集")
     p.add_argument("--limit", type=int, help="只跑前 N 条（先用 3 条确认）")
+    p.add_argument("--docs", default=DOCS, help="要抽的岗位（默认 T8 的 300 条）；例如 T33 的文档池 data/t33/pool_docs.jsonl")
+    p.add_argument("--runs-dir", default=RUNS,
+                   help="结果目录（默认 data/t8/runs，T17 会自动读）；跑别的文档时放到别处，例如 data/t33/glm_pool")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:

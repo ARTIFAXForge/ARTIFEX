@@ -6,10 +6,15 @@
   naive（A 窗 1 vs B 窗 2）、remeasure（B vs B）、bridge_only / bridge_ppi / bridge_reg / ratio（窗 1 抽 10%/30%/50% 用 B 的读数）。
 估计与检验直接复用 scripts/t32_bridge_sim.py（与仿真同一实现）；z 检验与 BH 是仓库的实现。
 
+另按分析计划改动 1：同一批岗位上逐技能做 A 与 B 的配对 McNemar 精确检验（BH），量出换尺子让多少技能的抽取率显著变化；
+并支持第二对尺子 B′ = GLM（t8_run_legacy.py 跑在文档池上的结果）。
+
 用法（在 paper/ 下，用后端的 Python）：
   python scripts/t34_pool_placebo.py --freeze-skills   在 B 跑之前，只用 A 的存档读数定下检验的 200 个技能（写 data/t33/skills_top200.json）
   python scripts/t34_pool_placebo.py --self-test       用合成读数检验本脚本
-  python scripts/t34_pool_placebo.py                   正式分析，写 artifacts/t33_results.{md,json}
+  python scripts/t34_pool_placebo.py                   正式分析（B = 4B），写 artifacts/t33_results.{md,json}
+  python scripts/t34_pool_placebo.py --b-run data/t33/glm_pool/glm53flash_pool.jsonl --tag t33_results_glm
+                                                       第二对尺子（B′ = GLM），写 artifacts/t33_results_glm.{md,json}
 """
 from __future__ import annotations
 
@@ -19,6 +24,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 import sys
 
@@ -79,9 +85,10 @@ def freeze_skills() -> int:
     return 0
 
 
-def b_readings() -> dict:
+def b_readings(path: str = B_RUN) -> dict:
+    """4B 的行（t31）技能在 parsed 里；GLM 的行（t8_run_legacy）在 annotation 里。解析或抽取失败 = 没抽到技能，不剔除。"""
     out = {}
-    for line in io.open(B_RUN, encoding="utf-8"):
+    for line in io.open(path, encoding="utf-8"):
         line = line.strip()
         if not line:
             continue
@@ -89,8 +96,40 @@ def b_readings() -> dict:
             r = json.loads(line)
         except json.JSONDecodeError:
             break
-        out[r["record_id"]] = names((r.get("parsed") or {}).get("skills"))     # 解析失败 = 没抽到技能，不剔除
+        ann = r.get("parsed") if "parsed" in r else (r.get("annotation") if r.get("status") == "succeeded" else None)
+        out[r["record_id"]] = names((ann or {}).get("skills"))
     return out
+
+
+def binom_two_sided(k: int, n: int) -> float:
+    """X ~ Bin(n, 1/2) 时 P(X ≤ k) 的两倍（McNemar 精确检验，k = 两种不一致里较少的那种），对数空间里算，n 上千也稳。"""
+    if n == 0:
+        return 1.0
+    logs = [math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) - n * math.log(2) for i in range(k + 1)]
+    top = max(logs)
+    return min(1.0, 2 * math.exp(top) * sum(math.exp(v - top) for v in logs))
+
+
+def paired(A: np.ndarray, B: np.ndarray, skills: list, min_total=10, q=0.05) -> dict:
+    """同一批岗位上逐技能比较 A、B 的抽取率（配对 McNemar 精确检验，BH）：真实出现率相同，显著差异全来自换尺子。"""
+    pv, rows = {}, []
+    n = A.shape[0]
+    for j, s in enumerate(skills):
+        a, b = int(A[:, j].sum()), int(B[:, j].sum())
+        if max(a, b) < min_total:
+            continue
+        only_a = int(((A[:, j] == 1) & (B[:, j] == 0)).sum())
+        only_b = int(((A[:, j] == 0) & (B[:, j] == 1)).sum())
+        p = binom_two_sided(min(only_a, only_b), only_a + only_b)
+        pv[s] = p
+        rows.append({"skill": s, "rate_A": round(a / n, 4), "rate_B": round(b / n, 4), "diff": round((b - a) / n, 4), "p": p})
+    rej = t32.benjamini_hochberg_rejections(pv, false_discovery_rate=q)
+    d = np.abs([r["diff"] for r in rows]) if rows else np.array([0.0])
+    rows.sort(key=lambda r: r["p"])
+    return {"n_docs": n, "skills_tested": len(rows), "significant": len(rej),
+            "share_significant": round(len(rej) / len(rows), 3) if rows else None,
+            "abs_diff_median": round(float(np.median(d)), 4), "abs_diff_p90": round(float(np.quantile(d, 0.9)), 4),
+            "top": [{**r, "p": float(f"{r['p']:.3g}")} for r in rows[:12]]}
 
 
 def matrix(sets: list, skills: list) -> np.ndarray:
@@ -175,6 +214,16 @@ def write_md(o: dict, path: str) -> None:
     w("## 判定（分析计划第四节）\n")
     for k, v in o["verdicts"].items():
         w(f"- {k}：{v}")
+    pr = o.get("paired")
+    if pr:
+        w("\n## 同一批岗位上逐技能比较（分析计划改动 1 · 追加分析 A）\n")
+        w(f"{pr['n_docs']:,} 条岗位、{pr['skills_tested']} 个技能（任一尺子至少出现 10 次）：**{pr['significant']} 个**的抽取率"
+          f"显著不同（{pr['share_significant']:.0%}，配对 McNemar 精确检验，BH 5%）。抽取率之差的绝对值：中位数 "
+          f"{pr['abs_diff_median']:.3f}，90 分位 {pr['abs_diff_p90']:.3f}。\n")
+        w("| 技能 | A 的抽取率 | B 的抽取率 | 差 | p |")
+        w("|---|---:|---:|---:|---:|")
+        for r in pr["top"]:
+            w(f"| {r['skill']} | {r['rate_A']:.1%} | {r['rate_B']:.1%} | {r['diff']:+.1%} | {r['p']} |")
     io.open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
 
 
@@ -191,7 +240,11 @@ def self_test() -> int:
     assert res["0.5"]["bridge_reg"]["share_splits_any"] <= 0.15, res["0.5"]["bridge_reg"]
     m = matrix([{"a", "b"}, {"c"}], ["a", "c"])
     assert m.tolist() == [[1, 0], [0, 1]]
-    print("自检通过：合成数据上直接比失控，同一把尺子与回归桥接受控；读数矩阵构造正确。")
+    assert abs(binom_two_sided(0, 10) - 2 / 1024) < 1e-12 and binom_two_sided(5, 10) == 1.0 and binom_two_sided(0, 0) == 1.0
+    pr = paired(A, B, [f"s{j}" for j in range(k)])
+    assert pr["significant"] > k / 2, pr["significant"]                      # B 漏得多：同一批岗位上大多数技能都显著不同
+    assert paired(A, A.copy(), [f"s{j}" for j in range(k)])["significant"] == 0
+    print("自检通过：合成数据上直接比失控，同一把尺子与回归桥接受控；读数矩阵构造正确；配对精确检验对同一把尺子不报、对漏抽不同的尺子报。")
     return 0
 
 
@@ -199,6 +252,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--freeze-skills", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--b-run", default=B_RUN, help="新尺子在文档池上的结果（默认 4B 的 pool_r1）")
+    ap.add_argument("--tag", default="t33_results", help="输出文件名（artifacts/<tag>.{md,json}）")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -206,17 +261,18 @@ def main() -> int:
         return freeze_skills()
     frozen = json.load(io.open(SKILLS, encoding="utf-8"))
     skills = frozen["skills"]
-    b = b_readings()
+    b = b_readings(a.b_run)
     ids = [i for i in pool_ids() if i in b]
     a_sets = archived_a(ids)
     A = matrix([a_sets.get(i, set()) for i in ids], skills)
     B = matrix([b[i] for i in ids], skills)
-    res = analyze(A, B)
-    o = {"n_done": len(ids), "n_skills": len(skills), "R": R, "seed": SEED, "skills_sha256": frozen["sha256"],
-         "results": res, "verdicts": verdicts(res)}
-    json.dump(o, io.open(os.path.join(OUT, "t33_results.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    write_md(o, os.path.join(OUT, "t33_results.md"))
-    print(json.dumps(o["verdicts"], ensure_ascii=False))
+    sizes = tuple(s for s in SIZES if s is None or s <= len(ids))
+    res = analyze(A, B, sizes=sizes)
+    o = {"b_run": os.path.relpath(a.b_run, W), "n_done": len(ids), "n_skills": len(skills), "R": R, "seed": SEED,
+         "skills_sha256": frozen["sha256"], "results": res, "verdicts": verdicts(res), "paired": paired(A, B, skills)}
+    json.dump(o, io.open(os.path.join(OUT, f"{a.tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    write_md(o, os.path.join(OUT, f"{a.tag}.md"))
+    print(json.dumps(o["verdicts"], ensure_ascii=False), "| paired significant:", o["paired"]["significant"])
     return 0
 
 
