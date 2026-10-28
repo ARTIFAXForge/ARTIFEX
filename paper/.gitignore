@@ -20,3 +20,6 @@
 
 # 本机 4B 等模型在 T5 文档上的运行结果：T5 盲标结束前不能让标注员看到
 /data/model_runs/
+
+# T8 用的旧版抽取器代码（git archive 取出，可随时重建）
+/data/t8/_legacy_backend/
