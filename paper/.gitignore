@@ -25,3 +25,5 @@
 /data/t8/_legacy_backend/
 # T8 各次运行时智谱的原始请求和回复（排查用）
 /data/t8/runs/_raw/
+# T8 智谱的试跑结果（排查记录；T17 只读 runs/ 下一层，不会读到这里）
+/data/t8/runs/_trials/
