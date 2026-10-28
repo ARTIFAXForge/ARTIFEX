@@ -247,7 +247,7 @@ def analyze(gold: dict, preds: dict, meta: dict) -> dict:
     o["omission_asymmetry"] = asym
 
     # 五、同一批岗位上逐技能比较抽取率（换尺子 = 假变化）；同模型重跑作对照。另用更宽松的归一重算，看差异是不是只是叫法不同
-    paired, paired_loose = {}, {}
+    paired, paired_loose, paired_verbatim = {}, {}, {}
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             ids = sorted(set(inst[a]) & set(inst[b]))
@@ -255,7 +255,12 @@ def analyze(gold: dict, preds: dict, meta: dict) -> dict:
             la = {r: loose(v) for r, v in sk(inst[a]).items()}
             lb = {r: loose(v) for r, v in sk(inst[b]).items()}
             paired_loose[f"{a} vs {b}"] = paired_prevalence(la, lb, ids)
+            ids_m = [r for r in ids if r in meta]        # 只保留原文里逐字出现的技能（「原文有据」）
+            va = {r: verbatim(inst[a][r]["skills"], meta[r]["jd_text"]) for r in ids_m}
+            vb_ = {r: verbatim(inst[b][r]["skills"], meta[r]["jd_text"]) for r in ids_m}
+            paired_verbatim[f"{a} vs {b}"] = paired_prevalence(va, vb_, ids_m)
     o["paired_prevalence"], o["paired_prevalence_loose"] = paired, paired_loose
+    o["paired_prevalence_verbatim"] = paired_verbatim
     return o
 
 
@@ -325,11 +330,14 @@ def write_md(o: dict, path: str) -> None:
     w("\n### 换一套更宽松的归一：差异是不是只是叫法不同\n")
     w(f"再去掉一层「{'/'.join(LOOSE_SUFFIXES)}」后缀、把「协作」统一为「合作」后重算（规则通用，不针对具体技能）。"
       "如果显著个数大幅下降，说明换模型的差异主要是叫法；归一后仍然显著的，是对「哪些技能值得列、拆多细」的实质判断不同。\n")
-    w("| 比较 | 原归一：显著 / 检验 | 宽松归一：显著 / 检验 |")
-    w("|---|---|---|")
+    w("最后一列是另一种做法：只统计原文里逐字出现的技能（「原文有据」），看换模型的影响会不会变小。\n")
+    w("| 比较 | 原归一：显著 / 检验 | 宽松归一：显著 / 检验 | 只留原文有据：显著 / 检验 |")
+    w("|---|---|---|---|")
     for k, v in o["paired_prevalence"].items():
         lv = o["paired_prevalence_loose"][k]
-        w(f"| {k} | {v['significant']} / {v['skills_tested']} | {lv['significant']} / {lv['skills_tested']} |")
+        vv = o["paired_prevalence_verbatim"][k]
+        w(f"| {k} | {v['significant']} / {v['skills_tested']} | {lv['significant']} / {lv['skills_tested']} | "
+          f"{vv['significant']} / {vv['skills_tested']} |")
     for k, v in o["paired_prevalence_loose"].items():
         if v["significant"] and "GLM" in k:
             cells = "；".join(f"{r['skill']}（{r['rate_a']:.0%} vs {r['rate_b']:.0%}）" for r in v["top"][:8])
