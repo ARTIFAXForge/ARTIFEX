@@ -137,6 +137,34 @@ def prepare_skillspan() -> int:
     return 0
 
 
+NYC_CSV = os.path.join(EN, "nycjobs_dl", "Jobs_NYC_Postings_20261029.csv")
+NYC_DOCS = os.path.join(EN, "nycjobs_docs.jsonl")
+MAX_CHARS = 8000          # 每份岗位文本最多取这么多字符（先定好，控制 token）
+
+
+def prepare_nycjobs() -> int:
+    """NYC Jobs（纽约市开放数据 kpav-sd4t，2026-10-29 下载）：只取对外发布的（同一职位的对内版本是重复的），
+    文本 = 职位名 + 职位描述 + 最低资格 + 偏好技能，超过 MAX_CHARS 截断；记下发布日期供真实月份比较。"""
+    import pandas as pd
+    d = pd.read_csv(NYC_CSV, dtype=str).fillna("")
+    d = d[d["Posting Type"] == "External"].drop_duplicates("Job ID")
+    d["posting_iso"] = pd.to_datetime(d["Posting Date"], format="%m/%d/%Y").dt.strftime("%Y-%m-%d")
+    rows = []
+    for _, r in d.sort_values("Job ID").iterrows():
+        parts = [f"Title: {r['Business Title'].strip()}", f"Job description:\n{r['Job Description'].strip()}",
+                 f"Minimum qualifications:\n{r['Minimum Qual Requirements'].strip()}",
+                 f"Preferred skills:\n{r['Preferred Skills'].strip()}"]
+        rows.append({"record_id": f"nyc_{r['Job ID']}", "posting_date": r["posting_iso"],
+                     "job_category": r["Job Category"], "text": "\n\n".join(parts)[:MAX_CHARS]})
+    with io.open(NYC_DOCS, "w", encoding="utf-8", newline="\n") as f:
+        for x in rows:
+            f.write(json.dumps(x, ensure_ascii=False) + "\n")
+    digest = hashlib.sha256(open(NYC_DOCS, "rb").read()).hexdigest()
+    months = collections.Counter(x["posting_date"][:7] for x in rows)
+    print(f"已写出 {os.path.relpath(NYC_DOCS, W)}：{len(rows)} 份，sha256 {digest}；发布月份 {dict(sorted(months.items()))}")
+    return 0
+
+
 # ─── 二、抽取 ───────────────────────────────────────────────────────
 
 def output_type():
@@ -310,6 +338,7 @@ async def self_test() -> int:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--prepare-skillspan", action="store_true")
+    p.add_argument("--prepare-nycjobs", action="store_true")
     p.add_argument("--label")
     p.add_argument("--model", default="glm-5.3-flash")
     p.add_argument("--docs", default=SKILLSPAN_DOCS)
@@ -321,6 +350,8 @@ def main() -> int:
         return asyncio.run(self_test())
     if a.prepare_skillspan:
         return prepare_skillspan()
+    if a.prepare_nycjobs:
+        return prepare_nycjobs()
     if not a.label:
         raise SystemExit("需要 --label")
     key = os.environ.get("ZHIPU_API_KEY") or getpass.getpass("粘贴智谱开放平台的 API Key（不会显示）：").strip()
