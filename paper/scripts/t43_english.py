@@ -151,9 +151,14 @@ def output_type():
     return SkillList
 
 
+def prompt_text() -> str:
+    """提示按 LF 换行读：git 在 Windows 上可能把文件改成 CRLF，内容和哈希都不应因此改变。"""
+    return io.open(PROMPT, encoding="utf-8", newline="").read().replace("\r\n", "\n")
+
+
 def make_agent(model, t8):
     from pydantic_ai import Agent
-    return Agent(model, output_type=output_type(), instructions=io.open(PROMPT, encoding="utf-8").read(),
+    return Agent(model, output_type=output_type(), instructions=prompt_text(),
                  retries=t8.VALIDATION_RETRIES, model_settings={"temperature": t8.TEMPERATURE})
 
 
@@ -222,7 +227,7 @@ def fingerprint(label: str, model_name: str, docs_path: str, t8) -> dict:
     return {"label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
             "endpoint_hostname": "open.bigmodel.cn",
             "prompt_file": os.path.relpath(PROMPT, W).replace("\\", "/"),
-            "prompt_sha256": hashlib.sha256(open(PROMPT, "rb").read()).hexdigest(),
+            "prompt_sha256": hashlib.sha256(prompt_text().encode("utf-8")).hexdigest(),
             "request": {"temperature": t8.TEMPERATURE, "extra_body": t8.extra_body(model_name), "tool_choice": "auto",
                         "output": "tool final_result", "validation_retries": t8.VALIDATION_RETRIES,
                         "timeout_seconds": t8.TIMEOUT_SECONDS, "concurrency": 1},
