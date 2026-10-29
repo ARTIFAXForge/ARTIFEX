@@ -51,9 +51,9 @@ _spec.loader.exec_module(t17)                         # 复用读入、技能规
 def short_name(name: str) -> str | None:
     if name.startswith("teacher_deepseek"):
         return "DeepSeek"
-    m = re.match(r"4b_ckpt\d+_T5_(r\d+)$", name)
-    if m:
-        return f"4B_{m.group(1)}"
+    m = re.match(r"4b_ckpt(\d+)_T5_(r\d+)$", name)
+    if m:                                       # 2100 是论文用的那个；其他检查点（T45）带上步数，免得互相覆盖
+        return f"4B_{m.group(2)}" if m.group(1) == "2100" else f"4B{m.group(1)}_{m.group(2)}"
     m = re.match(r"T8_glm53flash_(r\d+)$", name)
     if m:
         return f"GLM_{m.group(1)}"
@@ -354,6 +354,7 @@ def self_test() -> int:
     assert len(ph) == 1 and abs(ph[0][1] - 1) < 1e-9
     assert abs(bridge_share(0.0, 0.5) - 2 / 3) < 1e-9
     assert short_name("4b_ckpt2100_T5_r2") == "4B_r2" and short_name("T8_glm53flash_r1") == "GLM_r1"
+    assert short_name("4b_ckpt600_T5_r1") == "4B600_r1", "别的检查点不能和 2100 抢同一个名字"
     assert mcnemar_exact(0, 0) == 1.0 and abs(mcnemar_exact(0, 10) - 2 / 1024) < 1e-12 and mcnemar_exact(5, 5) == 1.0
     same = paired_prevalence(x, x, list(range(40)))
     assert same["skills_tested"] == 1 and same["significant"] == 0
