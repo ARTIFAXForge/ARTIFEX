@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.1.2"
+RUNNER_VERSION = "t43-english/1.1.3"
 
 
 def _t8():
@@ -230,7 +230,7 @@ def load_docs(path: str) -> list:
     return [json.loads(l) for l in io.open(path, encoding="utf-8") if l.strip()]
 
 
-async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: int = 1) -> dict:
+async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: int = 1, patient: bool = False) -> dict:
     """与 t8_run_legacy.run_docs 同一套规则：限流、超时、5xx 等一会儿再试，等够了就停下（不记失败）；
     401/403 和参数错误（400，除了 1301 内容审核）立即停下；其余错误记为这一条抽取失败。并发也用 t8 的 run_pool。"""
     from pydantic_ai.exceptions import UnexpectedModelBehavior
@@ -245,7 +245,7 @@ async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: 
     stats = {"skipped_already_done": len(done), "succeeded": 0, "failed": 0, "transient_retries": 0}
 
     async def one(doc):
-        waits = list(t8.TRANSIENT_WAITS)
+        waits = t8.wait_schedule(patient)
         while True:
             try:
                 res = await agent.run(doc["text"])
@@ -258,10 +258,10 @@ async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: 
                 if status is not None and t8.quota_stop(error):        # 额度用完、当天次数到上限：等也没用
                     raise t8.StopRun(t8.quota_stop(error)) from None
                 if t8.transient(error):
-                    if not waits:
+                    wait = next(waits, None)
+                    if wait is None:
                         raise t8.StopRun(f"{doc['record_id']} 等了 {len(t8.TRANSIENT_WAITS)} 次仍不行（{t8.describe(error)}），"
                                          "先停下。恢复后用同样的命令续跑，已成功的会跳过。") from None
-                    wait = waits.pop(0)
                     stats["transient_retries"] += 1
                     print(f"  {doc['record_id']}：{t8.describe(error)}，{wait} 秒后重试", flush=True)
                     await sleep(wait)
@@ -309,11 +309,13 @@ async def run(a, key: str) -> int:
         json.dump({**fp, "started_at": t8.now()}, io.open(meta, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     os.makedirs(os.path.join(a.runs_dir, "_sessions"), exist_ok=True)   # 与 t8 相同，放子目录
     with io.open(os.path.join(a.runs_dir, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"started_at": t8.now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency}) + "\n")
+        f.write(json.dumps({"started_at": t8.now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
+                            "patient": a.patient}) + "\n")
     raw_log = t8.RawLog(os.path.join(a.runs_dir, "_raw", a.label))
     agent = make_agent(t8.zhipu_model(a.model, key, raw_log=raw_log), t8)   # 嵌套的 Skill 会生成 $ref：照 T8 展开
     print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {a.label}.jsonl · 并发 {a.concurrency}", flush=True)
-    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, concurrency=a.concurrency)
+    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, concurrency=a.concurrency,
+                           patient=a.patient)
     print("完成：", stats)
     return 0
 
@@ -382,6 +384,7 @@ def main() -> int:
     p.add_argument("--runs-dir", default=RUNS)
     p.add_argument("--limit", type=int)
     p.add_argument("--concurrency", type=int, default=1, help="同时跑几条（默认 1）；只改同时发几条请求，不改请求内容")
+    p.add_argument("--patient", action="store_true", help="排队、限流（如免费模型的 1305）时一直等下去，不放弃")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:

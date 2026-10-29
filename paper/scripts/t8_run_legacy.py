@@ -67,7 +67,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.5.2"
+RUNNER_VERSION = "t8-legacy/1.5.3"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
 DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
@@ -274,6 +274,13 @@ def describe(error) -> str:
     return f"{type(root).__name__}: {root}"[:160]
 
 
+def wait_schedule(patient: bool = False):
+    """限流、超时、5xx 时每次等多久。免费模型常年排队（1305），patient 时一直等下去（之后每次 5 分钟），不放弃。"""
+    yield from TRANSIENT_WAITS
+    while patient:
+        yield TRANSIENT_WAITS[-1]
+
+
 def quota_stop(error) -> str | None:
     """智谱的 429 里有两种等也没用：1113 账号额度用完（欠费），1304 当天调用次数到上限。直接停下，换号或改天续跑。"""
     text = describe(error) + " "
@@ -329,7 +336,8 @@ def cost_yuan(o) -> float:
 
 
 async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw_log: RawLog | None = None,
-                   concurrency: int = 1, provider: str = "zhipu", budget_yuan: float | None = None) -> dict:
+                   concurrency: int = 1, provider: str = "zhipu", budget_yuan: float | None = None,
+                   patient: bool = False) -> dict:
     done = set()
     if os.path.exists(out_path):
         for line in io.open(out_path, encoding="utf-8"):
@@ -344,7 +352,7 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
     name = PROVIDER_NAME[provider]
 
     async def one(doc):
-        waits = list(TRANSIENT_WAITS)
+        waits = wait_schedule(patient)
         while True:
             try:
                 o = await extractor.extract(doc["cleaning_result"], fields=catalogs[doc["record_id"]])
@@ -362,10 +370,10 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
                                      and not (provider == "deepseek" and stats["succeeded"])):
                     raise StopRun(f"{name}说请求参数不对（{describe(error)}），后面的也会一样：先停下") from None
                 if transient(error):
-                    if not waits:                     # 网络或额度的问题，后面的也会一样：停下，不记失败
+                    wait = next(waits, None)
+                    if wait is None:                  # 网络或额度的问题，后面的也会一样：停下，不记失败
                         raise StopRun(f"{doc['record_id']} 等了 {len(TRANSIENT_WAITS)} 次仍不行（{describe(error)}），先停下。"
                                       "恢复后用同样的命令续跑，已成功的会跳过。") from None
-                    wait = waits.pop(0)
                     stats["transient_retries"] += 1
                     print(f"  {doc['record_id']}：{describe(error)}，{wait} 秒后重试", flush=True)
                     await sleep(wait)
@@ -494,7 +502,7 @@ async def run(a, key: str) -> int:
     os.makedirs(os.path.join(runs, "_sessions"), exist_ok=True)   # 放子目录：T17 会读 runs 下所有的 *.jsonl
     with io.open(os.path.join(runs, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
-                            "budget_yuan": budget}, ensure_ascii=False) + "\n")
+                            "budget_yuan": budget, "patient": a.patient}, ensure_ascii=False) + "\n")
     print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl · "
           f"并发 {a.concurrency}" + (f" · 预算 {budget:g} 元（按高峰价估）" if budget is not None else ""), flush=True)
     raw_log = RawLog(os.path.join(runs, "_raw", a.label))
@@ -502,7 +510,8 @@ async def run(a, key: str) -> int:
              else zhipu_model(a.model, key, raw_log=raw_log))
     try:
         stats = await run_docs(make_extractor(model, a.model), docs, catalogs, os.path.join(runs, f"{a.label}.jsonl"),
-                               raw_log=raw_log, concurrency=a.concurrency, provider=provider, budget_yuan=budget)
+                               raw_log=raw_log, concurrency=a.concurrency, provider=provider, budget_yuan=budget,
+                               patient=a.patient)
         print("完成：", stats)
     finally:
         if raw_log.served:
@@ -571,6 +580,17 @@ async def self_test() -> int:
         except SystemExit:
             pass
         assert waited == list(TRANSIENT_WAITS) and not os.path.exists(busy_out), waited
+        flaky = {"n": 0}
+
+        def busy_then_ok(messages, info):                      # 耐心模式：一直排队也不放弃，等到恢复为止
+            flaky["n"] += 1
+            if flaky["n"] <= 12:
+                raise ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305"}})
+            return replay(messages, info)
+        waited.clear()
+        stats_p = await run_docs(make_extractor(FunctionModel(busy_then_ok), "fake"), docs[:1], catalogs,
+                                 os.path.join(tmp, "patient.jsonl"), sleep=no_sleep, patient=True)
+        assert stats_p["succeeded"] == 1 and waited == list(TRANSIENT_WAITS) + [TRANSIENT_WAITS[-1]] * 4, waited
         def bad_request(messages, info):
             raise ModelHTTPError(status_code=400, model_name="fake", body={"error": {"code": "1210", "message": "参数有误"}})
         try:
@@ -806,6 +826,7 @@ def main() -> int:
     p.add_argument("--concurrency", type=int, default=1, help="同时跑几条（默认 1）；只改同时发几条请求，不改请求内容")
     p.add_argument("--no-thinking", action="store_true", help="只用于 DeepSeek：多传 thinking: disabled（T43 改动 2 的附带一轮）")
     p.add_argument("--budget-yuan", type=float, default=40.0, help="只用于 DeepSeek：按高峰价估算的花费到了就停（默认 40 元）")
+    p.add_argument("--patient", action="store_true", help="排队、限流（如免费模型的 1305）时一直等下去，不放弃")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:
