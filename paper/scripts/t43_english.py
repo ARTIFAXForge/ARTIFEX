@@ -1,0 +1,328 @@
+# -*- coding: utf-8 -*-
+"""T43 · 英文复现：把公开的英文招聘启事整理成统一格式，用同一段英文提示让不同模型抽技能
+
+分析计划见 artifacts/t43_generality_plan.md（先定后跑）。这里只做两件事：
+  一、--prepare-skillspan：SkillSpan（Zhang et al., NAACL 2022，MIT）公开的两个子集共 263 份，
+      按 (split, source, idx) 把句子拼回原文（句内词用空格连，句与句换行），专家标注的技能、知识片段一起存下
+      → data/english/skillspan_docs.jsonl（record_id = ss_<split>_<source>_<idx>）
+  二、--label：用 prompts/english_skills_v1.md 的提示，通过智谱官方接口抽技能（只输出技能名和原文证据），
+      结果写 <runs-dir>/<label>.jsonl；同名即续跑；配置记在 <label>.meta.json，续跑时核对。
+      接口、直连、原始回复日志、限流等待、出错停下的规则都直接用 t8_run_legacy.py 的实现（同一套），
+      模型设置也一样：glm-5.3 开低强度思考，其余模型关思考，温度 0、do_sample false。
+
+用法（在 paper/ 下，用后端的 Python）：
+  python scripts/t43_english.py --prepare-skillspan
+  python scripts/t43_english.py --label ss_glm53_r1 --model glm-5.3-flash --docs data/english/skillspan_docs.jsonl
+  python scripts/t43_english.py --label ss_glm47_r1 --model glm-4.7-flash --docs data/english/skillspan_docs.jsonl
+  python scripts/t43_english.py --self-test
+读下载数据的那一步用的是数据文件本身，不运行包里的任何代码。
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import collections
+import getpass
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+
+import paths  # 同目录的 paths.py：论文脚本共用路径
+
+sys.stdout.reconfigure(encoding="utf-8")
+W = paths.PAPER
+EN = os.path.join(W, "data", "english")
+SKILLSPAN_DIR = os.path.join(EN, "skillspan")
+SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
+RUNS = os.path.join(EN, "runs")
+PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
+RUNNER_VERSION = "t43-english/1.0.0"
+
+
+def _t8():
+    """t8_run_legacy 导入时会接上当时的后端（并还原环境变量），只在真跑或自检时才导入。"""
+    spec = importlib.util.spec_from_file_location("t8_run_legacy", os.path.join(W, "scripts", "t8_run_legacy.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ─── 英文技能类别（Deming & Kahn 2018 的十类关键词，加外语；先匹配到的为准，顺序与中文规则 t40 相同） ───
+
+import re  # noqa: E402
+
+EN_RULES = [  # 每组是若干正则片段；整组两侧要求不是字母数字（c++、c#、.net 这类以符号结尾的词也能匹配）
+    ("software", r"python|java|javascript|typescript|c\+\+|c#|\.net|sql|mysql|postgres\w*|nosql|mongodb|oracle|sas|stata|"
+                 r"spss|matlab|scala|golang|ruby|php|swift|kotlin|rust|perl|html|css|react|angular|vue|node\.?js|django|"
+                 r"spring boot|aws|azure|gcp|docker|kubernetes|linux|unix|git|github|jenkins|terraform|ansible|spark|hadoop|"
+                 r"kafka|tableau|power ?bi|sap|salesforce|erp|autocad|cad|photoshop|illustrator|tensorflow|pytorch|"
+                 r"machine learning|deep learning|apis?|rest(ful)? apis?|restful|graphql|devops|ci/cd|microservices|selenium|"
+                 r"shell script\w*|bash|(?<![&])r(?![&])"),
+    ("computer", r"computers?|microsoft office|ms office|excel|microsoft word|ms word|word processing|powerpoint|outlook|"
+                 r"spreadsheets?|office suite|google (workspace|sheets|docs)|data entry|typing"),
+    ("language", r"english|spanish|french|german|chinese|mandarin|japanese|korean|arabic|portuguese|russian|bilingual|"
+                 r"foreign languages?"),
+    ("writing", r"writing|written|documentation"),
+    ("project_management", r"project management"),
+    ("people_management", r"supervis\w*|leadership|leading teams?|team lead\w*|people management|staff management|"
+                          r"mentor\w*|coaching|managing (staff|people|teams?)"),
+    ("financial", r"budget\w*|accounting|financ\w*|costs?|costing"),
+    ("customer_service", r"customers?|clients?|sales|patients?"),
+    ("social", r"communicat\w*|teamwork|team work|team player|collaborat\w*|negotiat\w*|presentations?|presenting|"
+               r"interpersonal|relationship building|listening|stakeholders?"),
+    ("cognitive", r"problem[- ]solving|research|analytical|analysis|analy[sz]e|critical thinking|math\w*|statistic\w*|"
+                  r"quantitative|troubleshoot\w*|decision[- ]making|logical|reasoning"),
+    ("character", r"organi[sz]ed|organi[sz]ational|detail[- ]oriented|attention to detail|multi-?task\w*|time management|"
+                  r"deadlines?|energetic|self[- ]motivated|motivated|initiative|reliab\w*|dependab\w*|flexib\w*|adaptab\w*|"
+                  r"independent\w*|proactive|integrity|punctual\w*|hard[- ]?working|responsib\w*|accountab\w*|ownership|"
+                  r"resilien\w*|work ethic|self[- ]starter"),
+]
+EN_RULES = [(c, re.compile(rf"(?<![a-z0-9])(?:{p})(?![a-z0-9])", re.IGNORECASE)) for c, p in EN_RULES]
+
+
+def category_en(skill: str) -> str:
+    """英文技能名 → 类别；规则覆盖不到的归 domain（行业职能技能）。"""
+    for cat, pat in EN_RULES:
+        if pat.search(skill):
+            return cat
+    return "domain"
+
+
+# ─── 一、SkillSpan ──────────────────────────────────────────────────
+
+def bio_spans(tokens: list, tags: list) -> list:
+    """BIO 标注 → 片段文本（词用空格连）。I 前面没有 B 的也当作开头。"""
+    out, cur = [], []
+    for tok, tag in zip(tokens, tags):
+        if tag.startswith("B") or (tag.startswith("I") and not cur):
+            if cur:
+                out.append(" ".join(cur))
+            cur = [tok]
+        elif tag.startswith("I"):
+            cur.append(tok)
+        else:
+            if cur:
+                out.append(" ".join(cur))
+            cur = []
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
+def prepare_skillspan() -> int:
+    posts = collections.OrderedDict()
+    for split in ("train", "dev", "test"):
+        for line in io.open(os.path.join(SKILLSPAN_DIR, f"{split}.json"), encoding="utf-8"):
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            key = (split, r["source"], r["idx"])          # idx 在每个 split 里各自从头编号
+            p = posts.setdefault(key, {"record_id": f"ss_{split}_{r['source']}_{r['idx']}", "source": r["source"],
+                                       "split": split, "sentences": [], "spans_skill": [], "spans_knowledge": []})
+            p["sentences"].append(" ".join(r["tokens"]))
+            p["spans_skill"] += bio_spans(r["tokens"], r["tags_skill"])
+            p["spans_knowledge"] += bio_spans(r["tokens"], r["tags_knowledge"])
+    os.makedirs(EN, exist_ok=True)
+    with io.open(SKILLSPAN_DOCS, "w", encoding="utf-8", newline="\n") as f:
+        for p in posts.values():
+            f.write(json.dumps({"record_id": p["record_id"], "source": p["source"], "split": p["split"],
+                                "text": "\n".join(p["sentences"]), "spans_skill": p["spans_skill"],
+                                "spans_knowledge": p["spans_knowledge"]}, ensure_ascii=False) + "\n")
+    digest = hashlib.sha256(open(SKILLSPAN_DOCS, "rb").read()).hexdigest()
+    print(f"已写出 {os.path.relpath(SKILLSPAN_DOCS, W)}：{len(posts)} 份，sha256 {digest}")
+    return 0
+
+
+# ─── 二、抽取 ───────────────────────────────────────────────────────
+
+def output_type():
+    from pydantic import BaseModel, Field
+
+    class Skill(BaseModel):
+        name: str = Field(description="short skill name, two to five words")
+        evidence: str = Field(description="verbatim quote from the posting, at most 20 words")
+
+    class SkillList(BaseModel):
+        skills: list[Skill]
+    return SkillList
+
+
+def make_agent(model, t8):
+    from pydantic_ai import Agent
+    return Agent(model, output_type=output_type(), instructions=io.open(PROMPT, encoding="utf-8").read(),
+                 retries=t8.VALIDATION_RETRIES, model_settings={"temperature": t8.TEMPERATURE})
+
+
+def load_docs(path: str) -> list:
+    return [json.loads(l) for l in io.open(path, encoding="utf-8") if l.strip()]
+
+
+async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, raw_log=None) -> dict:
+    """与 t8_run_legacy.run_docs 同一套规则：限流、超时、5xx 等一会儿再试，等够了就停下（不记失败）；
+    401/403 和参数错误（400，除了 1301 内容审核）立即停下；其余错误记为这一条抽取失败。"""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+    done = set()
+    if os.path.exists(out_path):
+        for line in io.open(out_path, encoding="utf-8"):
+            if line.strip():
+                r = json.loads(line)
+                if r.get("status") == "succeeded":
+                    done.add(r["record_id"])
+    todo = [d for d in docs if d["record_id"] not in done]
+    stats = {"skipped_already_done": len(done), "succeeded": 0, "failed": 0, "transient_retries": 0}
+    for i, doc in enumerate(todo, 1):
+        waits = list(t8.TRANSIENT_WAITS)
+        if raw_log:
+            raw_log.record_id = doc["record_id"]
+        while True:
+            try:
+                res = await agent.run(doc["text"])
+                usage = res.usage() if callable(res.usage) else res.usage     # 新版 pydantic-ai 改成了属性
+                row = {"record_id": doc["record_id"], "status": "succeeded",
+                       "skills": [s.model_dump() for s in res.output.skills],
+                       "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}
+                break
+            except Exception as error:   # noqa: BLE001  分类处理，和 t8 一样
+                status = t8.http_status(error)
+                if status in (401, 403):
+                    raise SystemExit(f"智谱拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
+                if status == 400 and " 1301 " not in t8.describe(error) + " ":
+                    raise SystemExit(f"智谱说请求参数不对（{t8.describe(error)}），后面的也会一样：先停下") from None
+                if t8.transient(error):
+                    if not waits:
+                        raise SystemExit(f"{doc['record_id']} 等了 {len(t8.TRANSIENT_WAITS)} 次仍不行（{t8.describe(error)}），"
+                                         "先停下。恢复后用同样的命令续跑，已成功的会跳过。") from None
+                    wait = waits.pop(0)
+                    stats["transient_retries"] += 1
+                    print(f"  {doc['record_id']}：{t8.describe(error)}，{wait} 秒后重试", flush=True)
+                    await sleep(wait)
+                    continue
+                if not isinstance(error, (UnexpectedModelBehavior,)) and status is None:
+                    raise
+                row = {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
+                print(f"  {doc['record_id']} 抽取失败：{str(error)[:200]}", flush=True)
+                break
+        row["finished_at"] = t8.now()
+        with io.open(out_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        stats[row["status"]] += 1
+        if i == 1 or i % 10 == 0 or i == len(todo):
+            print(f"  {i}/{len(todo)}  成功 {stats['succeeded']}  失败 {stats['failed']}  等待重试 {stats['transient_retries']} 次",
+                  flush=True)
+    return stats
+
+
+def fingerprint(label: str, model_name: str, docs_path: str, t8) -> dict:
+    import openai
+    import pydantic_ai
+    return {"label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
+            "endpoint_hostname": "open.bigmodel.cn",
+            "prompt_file": os.path.relpath(PROMPT, W).replace("\\", "/"),
+            "prompt_sha256": hashlib.sha256(open(PROMPT, "rb").read()).hexdigest(),
+            "request": {"temperature": t8.TEMPERATURE, "extra_body": t8.extra_body(model_name), "tool_choice": "auto",
+                        "output": "tool final_result", "validation_retries": t8.VALIDATION_RETRIES,
+                        "timeout_seconds": t8.TIMEOUT_SECONDS, "concurrency": 1},
+            "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__},
+            "docs": os.path.relpath(docs_path, W).replace("\\", "/"),
+            "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest()}
+
+
+async def run(a, key: str) -> int:
+    t8 = _t8()
+    docs = load_docs(a.docs)
+    docs = docs[: a.limit] if a.limit else docs
+    os.makedirs(a.runs_dir, exist_ok=True)
+    fp = fingerprint(a.label, a.model, a.docs, t8)
+    meta = os.path.join(a.runs_dir, f"{a.label}.meta.json")
+    if os.path.exists(meta):
+        old = json.load(io.open(meta, encoding="utf-8"))
+        diff = [k for k in fp if old.get(k) != fp[k]]
+        if diff:
+            raise SystemExit(f"{a.label} 已有结果，但配置变了：{diff}。换一个 --label，不要混在一起。")
+    else:
+        json.dump({**fp, "started_at": t8.now()}, io.open(meta, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    raw_log = t8.RawLog(os.path.join(a.runs_dir, "_raw", a.label))
+    agent = make_agent(t8.zhipu_model(a.model, key, raw_log=raw_log), t8)   # 嵌套的 Skill 会生成 $ref：照 T8 展开
+    print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {a.label}.jsonl", flush=True)
+    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, raw_log=raw_log)
+    print("完成：", stats)
+    return 0
+
+
+async def self_test() -> int:
+    from pydantic_ai.exceptions import ModelHTTPError
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+    t8 = _t8()
+    assert bio_spans(["Strong", "Python", "and", "team", "work"], ["O", "B", "O", "B", "I"]) == ["Python", "team work"]
+    assert bio_spans(["a", "b"], ["I", "I"]) == ["a b"]
+    cases = {"Python": "software", "R": "software", "Microsoft Excel": "computer", "written communication": "writing",
+             "customer communication": "customer_service", "teamwork": "social", "team leadership": "people_management",
+             "attention to detail": "character", "problem solving": "cognitive", "financial analysis": "financial",
+             "Spanish": "language", "project management": "project_management", "pipeline welding": "domain",
+             "C++": "software", "C#": "software", ".NET": "software", "REST APIs": "software", "R&D": "domain",
+             "excellent judgment": "domain", "digital marketing": "domain", "rest of the team": "domain"}
+    wrong = {k: category_en(k) for k, v in cases.items() if category_en(k) != v}
+    assert not wrong, wrong
+    docs = [{"record_id": f"d{i}", "text": f"We need Python and teamwork. Posting {i}."} for i in range(3)]
+    calls = {"n": 0}
+
+    def fake(messages, info):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305", "message": "busy"}})
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"skills": [
+            {"name": "Python", "evidence": "We need Python"}, {"name": "teamwork", "evidence": "and teamwork"}]})])
+    tmp = tempfile.mkdtemp(prefix="t43_selftest_")
+    out = os.path.join(tmp, "x.jsonl")
+    waited = []
+
+    async def no_sleep(s):
+        waited.append(s)
+    stats = await run_docs(make_agent(FunctionModel(fake), t8), docs, out, t8, sleep=no_sleep)
+    rows = [json.loads(l) for l in io.open(out, encoding="utf-8")]
+    assert stats["succeeded"] == 3 and stats["transient_retries"] == 1 and waited == [t8.TRANSIENT_WAITS[0]], stats
+    assert rows[0]["skills"][0] == {"name": "Python", "evidence": "We need Python"}
+    stats2 = await run_docs(make_agent(FunctionModel(fake), t8), docs, out, t8, sleep=no_sleep)
+    assert stats2["skipped_already_done"] == 3 and stats2["succeeded"] == 0, "续跑应跳过已成功的"
+
+    def unauthorized(messages, info):
+        raise ModelHTTPError(status_code=401, model_name="fake", body={"error": {"code": "1000"}})
+    try:
+        await run_docs(make_agent(FunctionModel(unauthorized), t8), docs, os.path.join(tmp, "y.jsonl"), t8, sleep=no_sleep)
+        raise AssertionError("401 应当停下")
+    except SystemExit:
+        pass
+    assert t8.extra_body("glm-4.7-flash")["thinking"] == {"type": "disabled"}
+    print("自检通过")
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--prepare-skillspan", action="store_true")
+    p.add_argument("--label")
+    p.add_argument("--model", default="glm-5.3-flash")
+    p.add_argument("--docs", default=SKILLSPAN_DOCS)
+    p.add_argument("--runs-dir", default=RUNS)
+    p.add_argument("--limit", type=int)
+    p.add_argument("--self-test", action="store_true")
+    a = p.parse_args()
+    if a.self_test:
+        return asyncio.run(self_test())
+    if a.prepare_skillspan:
+        return prepare_skillspan()
+    if not a.label:
+        raise SystemExit("需要 --label")
+    key = os.environ.get("ZHIPU_API_KEY") or getpass.getpass("粘贴智谱开放平台的 API Key（不会显示）：").strip()
+    if not key:
+        raise SystemExit("没有读到密钥")
+    return asyncio.run(run(a, key))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
