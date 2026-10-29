@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.0.0"
+RUNNER_VERSION = "t43-english/1.1.0"
 
 
 def _t8():
@@ -230,9 +230,9 @@ def load_docs(path: str) -> list:
     return [json.loads(l) for l in io.open(path, encoding="utf-8") if l.strip()]
 
 
-async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, raw_log=None) -> dict:
+async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: int = 1) -> dict:
     """与 t8_run_legacy.run_docs 同一套规则：限流、超时、5xx 等一会儿再试，等够了就停下（不记失败）；
-    401/403 和参数错误（400，除了 1301 内容审核）立即停下；其余错误记为这一条抽取失败。"""
+    401/403 和参数错误（400，除了 1301 内容审核）立即停下；其余错误记为这一条抽取失败。并发也用 t8 的 run_pool。"""
     from pydantic_ai.exceptions import UnexpectedModelBehavior
     done = set()
     if os.path.exists(out_path):
@@ -243,27 +243,21 @@ async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, raw_log=None)
                     done.add(r["record_id"])
     todo = [d for d in docs if d["record_id"] not in done]
     stats = {"skipped_already_done": len(done), "succeeded": 0, "failed": 0, "transient_retries": 0}
-    for i, doc in enumerate(todo, 1):
+
+    async def one(doc):
         waits = list(t8.TRANSIENT_WAITS)
-        if raw_log:
-            raw_log.record_id = doc["record_id"]
         while True:
             try:
                 res = await agent.run(doc["text"])
-                usage = res.usage() if callable(res.usage) else res.usage     # 新版 pydantic-ai 改成了属性
-                row = {"record_id": doc["record_id"], "status": "succeeded",
-                       "skills": [s.model_dump() for s in res.output.skills],
-                       "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}
-                break
             except Exception as error:   # noqa: BLE001  分类处理，和 t8 一样
                 status = t8.http_status(error)
                 if status in (401, 403):
-                    raise SystemExit(f"智谱拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
+                    raise t8.StopRun(f"智谱拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
                 if status == 400 and " 1301 " not in t8.describe(error) + " ":
-                    raise SystemExit(f"智谱说请求参数不对（{t8.describe(error)}），后面的也会一样：先停下") from None
+                    raise t8.StopRun(f"智谱说请求参数不对（{t8.describe(error)}），后面的也会一样：先停下") from None
                 if t8.transient(error):
                     if not waits:
-                        raise SystemExit(f"{doc['record_id']} 等了 {len(t8.TRANSIENT_WAITS)} 次仍不行（{t8.describe(error)}），"
+                        raise t8.StopRun(f"{doc['record_id']} 等了 {len(t8.TRANSIENT_WAITS)} 次仍不行（{t8.describe(error)}），"
                                          "先停下。恢复后用同样的命令续跑，已成功的会跳过。") from None
                     wait = waits.pop(0)
                     stats["transient_retries"] += 1
@@ -272,20 +266,17 @@ async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, raw_log=None)
                     continue
                 if not isinstance(error, (UnexpectedModelBehavior,)) and status is None:
                     raise
-                row = {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
                 print(f"  {doc['record_id']} 抽取失败：{str(error)[:200]}", flush=True)
-                break
-        row["finished_at"] = t8.now()
-        with io.open(out_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        stats[row["status"]] += 1
-        if i == 1 or i % 10 == 0 or i == len(todo):
-            print(f"  {i}/{len(todo)}  成功 {stats['succeeded']}  失败 {stats['failed']}  等待重试 {stats['transient_retries']} 次",
-                  flush=True)
+                return {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
+            usage = res.usage() if callable(res.usage) else res.usage     # 新版 pydantic-ai 改成了属性
+            return {"record_id": doc["record_id"], "status": "succeeded",
+                    "skills": [s.model_dump() for s in res.output.skills],
+                    "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}
+    await t8.run_pool(todo, one, out_path, stats, concurrency)
     return stats
 
 
-def fingerprint(label: str, model_name: str, docs_path: str, t8) -> dict:
+def fingerprint(label: str, model_name: str, docs_path: str, t8, concurrency: int = 1) -> dict:
     import openai
     import pydantic_ai
     return {"label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
@@ -294,7 +285,7 @@ def fingerprint(label: str, model_name: str, docs_path: str, t8) -> dict:
             "prompt_sha256": hashlib.sha256(prompt_text().encode("utf-8")).hexdigest(),
             "request": {"temperature": t8.TEMPERATURE, "extra_body": t8.extra_body(model_name), "tool_choice": "auto",
                         "output": "tool final_result", "validation_retries": t8.VALIDATION_RETRIES,
-                        "timeout_seconds": t8.TIMEOUT_SECONDS, "concurrency": 1},
+                        "timeout_seconds": t8.TIMEOUT_SECONDS, "concurrency": concurrency},
             "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__},
             "docs": os.path.relpath(docs_path, W).replace("\\", "/"),
             "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest()}
@@ -305,19 +296,21 @@ async def run(a, key: str) -> int:
     docs = load_docs(a.docs)
     docs = docs[: a.limit] if a.limit else docs
     os.makedirs(a.runs_dir, exist_ok=True)
-    fp = fingerprint(a.label, a.model, a.docs, t8)
+    fp = fingerprint(a.label, a.model, a.docs, t8, a.concurrency)
     meta = os.path.join(a.runs_dir, f"{a.label}.meta.json")
     if os.path.exists(meta):
-        old = json.load(io.open(meta, encoding="utf-8"))
-        diff = [k for k in fp if old.get(k) != fp[k]]
+        diff = t8.config_diff(json.load(io.open(meta, encoding="utf-8")), fp)   # 并发数、脚本版本不算配置变了
         if diff:
             raise SystemExit(f"{a.label} 已有结果，但配置变了：{diff}。换一个 --label，不要混在一起。")
     else:
         json.dump({**fp, "started_at": t8.now()}, io.open(meta, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    os.makedirs(os.path.join(a.runs_dir, "_sessions"), exist_ok=True)   # 与 t8 相同，放子目录
+    with io.open(os.path.join(a.runs_dir, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"started_at": t8.now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency}) + "\n")
     raw_log = t8.RawLog(os.path.join(a.runs_dir, "_raw", a.label))
     agent = make_agent(t8.zhipu_model(a.model, key, raw_log=raw_log), t8)   # 嵌套的 Skill 会生成 $ref：照 T8 展开
-    print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {a.label}.jsonl", flush=True)
-    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, raw_log=raw_log)
+    print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {a.label}.jsonl · 并发 {a.concurrency}", flush=True)
+    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, concurrency=a.concurrency)
     print("完成：", stats)
     return 0
 
@@ -358,6 +351,10 @@ async def self_test() -> int:
     assert rows[0]["skills"][0] == {"name": "Python", "evidence": "We need Python"}
     stats2 = await run_docs(make_agent(FunctionModel(fake), t8), docs, out, t8, sleep=no_sleep)
     assert stats2["skipped_already_done"] == 3 and stats2["succeeded"] == 0, "续跑应跳过已成功的"
+    out3 = os.path.join(tmp, "c.jsonl")
+    stats3 = await run_docs(make_agent(FunctionModel(fake), t8), docs, out3, t8, sleep=no_sleep, concurrency=2)
+    assert stats3["succeeded"] == 3, stats3
+    assert sorted(json.loads(l)["record_id"] for l in io.open(out3, encoding="utf-8")) == ["d0", "d1", "d2"], "并发应每条恰好一行"
 
     def unauthorized(messages, info):
         raise ModelHTTPError(status_code=401, model_name="fake", body={"error": {"code": "1000"}})
@@ -381,6 +378,7 @@ def main() -> int:
     p.add_argument("--docs", default=SKILLSPAN_DOCS)
     p.add_argument("--runs-dir", default=RUNS)
     p.add_argument("--limit", type=int)
+    p.add_argument("--concurrency", type=int, default=1, help="同时跑几条（默认 1）；只改同时发几条请求，不改请求内容")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:

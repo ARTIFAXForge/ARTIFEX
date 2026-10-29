@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""T8 · 用语料抽取时的那版抽取器，在 T8 的 300 条上换一个模型再抽一遍（目前是智谱 GLM-4.7-Flash）
+"""T8 · 用语料抽取时的那版抽取器，在 T8 的 300 条上换一个模型再抽一遍（智谱 GLM-4.7/5.3-Flash；DeepSeek 同名重跑）
 
 语料里 DeepSeek 的结果是 2026-07-24 用 llm-job-extractor/1.2.0（prompt 1.2.0、schema 1.2.0）抽的。跨模型比较要
 「只换模型」，所以不用现在的后端（prompt 已到 1.3.3），而是把当时的抽取器代码原样取出来用：
@@ -15,12 +15,19 @@
     连等 5 次仍不行就停下（这条不记失败），恢复后用同样的命令续跑
   - 连接：直连 open.bigmodel.cn，不走代理。导入旧代码时 magika（markitdown 的依赖）会 load_dotenv()，把后端
     backend/.env 读进环境变量（含本机代理 127.0.0.1:7897），导入完立即还原，这次运行不受后端配置影响
+  - DeepSeek（T43 改动 2「同名重跑」）：--model deepseek-v4-flash 时连官方地址 api.deepseek.com，模型的建法照搬当时的
+    artifex.llm.model.create_llm_model（DeepSeekProvider，不加任何设置；自检核对发出的请求与它逐字相同），只放宽超时。
+    官方现在默认开思考（强度 high），当时的代码不传思考参数，照样不传；--no-thinking 只多传 thinking: disabled。
+    DeepSeek 要花钱：--budget-yuan 按高峰价估算花费（只往高里算），到了就停
+  - 并发：--concurrency N 同时跑 N 条（默认 1，与原来逐条顺序跑完全相同），只改同时发几条，不改请求内容；
+    每次启动的并发数记在 _sessions/<label>.sessions.jsonl
 只换了「怎么连上模型」这一层；prompt、schema、校验和规范化都是当时的代码。
 
 结果写 data/t8/runs/<label>.jsonl，格式与 t8_run_extraction.py 相同（T17 自动读取）；配置写 <label>.meta.json，续跑时核对。
-每次请求和智谱的原始回复另记在 data/t8/runs/_raw/<label>/<record_id>.jsonl（不含请求头，所以没有密钥；已在 .gitignore），
+每次请求和接口的原始回复另记在 data/t8/runs/_raw/<label>/<record_id>.jsonl（不含请求头，所以没有密钥；已在 .gitignore），
 抽取失败时可以查模型到底回了什么（被截断、没调工具、字段不合 schema……）。
-密钥：环境变量 ZHIPU_API_KEY，或运行时从隐藏输入框粘贴（不回显、不写盘、不打印）。发给智谱的只有清洗后的 JD 文本和领域目录。
+密钥：环境变量 ZHIPU_API_KEY（DeepSeek 用 DEEPSEEK_API_KEY），或运行时从隐藏输入框粘贴（不回显、不写盘、不打印）。
+发给接口的只有清洗后的 JD 文本和领域目录。
 
 用法（在 paper/ 下，用后端的 Python）：
   python scripts/t8_run_legacy.py --self-test                      离线自检：语料里 DeepSeek 的输出回放必须原样通过；不联网
@@ -29,11 +36,15 @@
   python scripts/t8_run_legacy.py --label glm47flash_r2            同模型重跑：r1 vs r2
   python scripts/t8_run_legacy.py --label glm53flash_pool --docs data/t33/pool_docs.jsonl --runs-dir data/t33/glm_pool --limit 1000
                                                                    T33 文档池的前 1,000 条（第二对尺子，见 t33 分析计划改动 1）
+  python scripts/t8_run_legacy.py --label dsv4flash_samename_r1 --model deepseek-v4-flash --concurrency 10
+                                                                   T43 改动 2：7 月的代码、同一个模型名，原样再跑
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
+import contextvars
 import datetime
 import getpass
 import hashlib
@@ -56,14 +67,24 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.4.0"
+RUNNER_VERSION = "t8-legacy/1.5.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
+DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
 DEFAULT_MODEL = "glm-5.3-flash"                      # 新用户送了它 1500 万 token；免费的 glm-4.7-flash 高峰期一直 1305 排队
 EXTRA_BODY = {"do_sample": False, "thinking": {"type": "disabled"}}
+PROVIDER_NAME = {"zhipu": "智谱", "deepseek": "DeepSeek"}
 
 
-def extra_body(model_name: str) -> dict:
-    """GLM-5.3 系列只能开思考（传 disabled 会报错），强度用最低的 low；其余模型关思考。"""
+def provider_of(model_name: str) -> str:
+    return "deepseek" if model_name.startswith("deepseek") else "zhipu"
+
+
+def extra_body(model_name: str, no_thinking: bool = False) -> dict:
+    """GLM-5.3 系列只能开思考（传 disabled 会报错），强度用最低的 low；其余智谱模型关思考。
+    DeepSeek 照 7 月的代码什么都不传（官方现在默认开思考、强度 high）；no_thinking 时只多传 thinking: disabled。"""
+    if provider_of(model_name) == "deepseek":
+        return {"thinking": {"type": "disabled"}} if no_thinking else {}
     if model_name.startswith("glm-5.3"):
         return {"do_sample": False, "thinking": {"type": "enabled"}, "reasoning_effort": "low"}
     return EXTRA_BODY
@@ -90,6 +111,7 @@ sys.path.insert(0, legacy_src())
 import artifex  # noqa: E402
 from artifex.extraction import EXTRACTOR_VERSION, PROMPT_VERSION, SCHEMA_VERSION, JobPostingExtractor  # noqa: E402
 from artifex.extraction.job_posting import JobExtractionError  # noqa: E402
+from artifex.llm import model as legacy_llm  # noqa: E402  当时建模型的代码，自检拿它核对 DeepSeek 的请求
 from artifex.llm.prompts import JOB_POSTING_EXTRACTION_INSTRUCTIONS  # noqa: E402
 from artifex.ontology import FieldCatalogEntry  # noqa: E402
 
@@ -129,11 +151,15 @@ def field_catalogs(records: dict) -> dict:
             for rid, r in records.items()}
 
 
+RECORD = contextvars.ContextVar("record_id", default="_unknown")   # 当前这一路在抽哪条；并发时各路互不干扰
+
+
 class RawLog:
-    """httpx 的 response 钩子：把请求体和智谱的原始回复追加到 <目录>/<当前 record_id>.jsonl。请求头不记，所以没有密钥。"""
+    """httpx 的 response 钩子：把请求体和接口的原始回复追加到 <目录>/<当前 record_id>.jsonl。请求头不记，所以没有密钥。
+    顺带数接口报的模型名、带思考内容的回复有几条（同名重跑要看）。"""
 
     def __init__(self, directory: str):
-        self.directory, self.record_id = directory, "_unknown"
+        self.directory, self.served, self.with_reasoning = directory, collections.Counter(), 0
         os.makedirs(directory, exist_ok=True)
 
     async def __call__(self, response) -> None:
@@ -146,7 +172,11 @@ class RawLog:
                 return raw.decode("utf-8", "replace")
         row = {"at": now(), "status": response.status_code, "request": load(response.request.content),
                "response": load(response.content)}
-        with io.open(os.path.join(self.directory, f"{self.record_id}.jsonl"), "a", encoding="utf-8") as f:
+        body = row["response"]
+        if isinstance(body, dict) and body.get("choices"):
+            self.served[body.get("model")] += 1
+            self.with_reasoning += bool((body["choices"][0].get("message") or {}).get("reasoning_content"))
+        with io.open(os.path.join(self.directory, f"{RECORD.get()}.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -173,6 +203,21 @@ def zhipu_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog
     profile = merge_profile(provider.model_profile(model_name),
                             OpenAIModelProfile(openai_supports_tool_choice_required=False, **extra))
     return OpenAIChatModel(model_name, provider=provider, profile=profile, settings={"extra_body": extra_body(model_name)})
+
+
+def deepseek_model(model_name: str, api_key: str, http_client=None, raw_log: RawLog | None = None, no_thinking: bool = False):
+    """照搬 7 月的 artifex.llm.model.create_llm_model：官方地址 → DeepSeekProvider，模型不加任何设置（自检逐字核对请求）。
+    只换了客户端：超时放宽、不自动重试（由 run_docs 等待重试）、直连、记原始回复。"""
+    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.deepseek import DeepSeekProvider
+
+    hooks = {"response": [raw_log]} if raw_log else {}
+    client = AsyncOpenAI(base_url=DEEPSEEK_BASE_URL, api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=0,
+                         http_client=http_client or DefaultAsyncHttpxClient(trust_env=False, event_hooks=hooks))
+    extra = extra_body(model_name, no_thinking)
+    return OpenAIChatModel(model_name, provider=DeepSeekProvider(openai_client=client),
+                           settings={"extra_body": extra} if extra else None)
 
 
 def resolve_refs(schema):
@@ -233,7 +278,48 @@ def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw_log: RawLog | None = None) -> dict:
+class StopRun(Exception):
+    """整批停下（密钥无效、参数不对、余额不足、等够了还不行、预算到了）：不再取新的，别的几路写完手上那条再停。"""
+
+
+async def run_pool(todo: list, one, out_path: str, stats: dict, concurrency: int = 1, check=None) -> None:
+    """同时跑 concurrency 路：one(doc) 返回要写的一行，按完成顺序追加到 out_path（concurrency=1 时与逐条顺序跑完全相同）。
+    one 抛 StopRun，或写完一行后 check() 返回停下的理由，就不再取新的；跑完手上的以后抛 SystemExit。"""
+    queue, stop, n = list(reversed(todo)), [], [0]
+
+    async def worker():
+        while queue and not stop:
+            doc = queue.pop()
+            RECORD.set(doc["record_id"])
+            try:
+                row = await one(doc)
+            except StopRun as error:
+                stop.append(str(error))
+                return
+            row["finished_at"] = now()
+            with io.open(out_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            stats[row["status"]] += 1
+            n[0] += 1
+            if n[0] == 1 or n[0] % 10 == 0 or n[0] == len(todo):
+                print(f"  {n[0]}/{len(todo)}  成功 {stats['succeeded']}  失败 {stats['failed']}  等待重试 {stats['transient_retries']} 次"
+                      + (f"  估计花费 ≤ {stats['cost_yuan']:.2f} 元" if "cost_yuan" in stats else ""), flush=True)
+            reason = check() if check else None
+            if reason:
+                stop.append(reason)
+    await asyncio.gather(*(worker() for _ in range(max(1, min(concurrency, len(todo))))))
+    if stop:
+        raise SystemExit(stop[0])
+
+
+def cost_yuan(o) -> float:
+    """按 DeepSeek 高峰价估这一条花了多少（思考的 token 算在输出里）；空闲时段实际是一半。"""
+    p = DEEPSEEK_PEAK_YUAN
+    return (o.prompt_cache_hit_tokens * p["hit"] + o.prompt_cache_miss_tokens * p["miss"] + o.output_tokens * p["out"]) / 1e6
+
+
+async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw_log: RawLog | None = None,
+                   concurrency: int = 1, provider: str = "zhipu", budget_yuan: float | None = None) -> dict:
     done = set()
     if os.path.exists(out_path):
         for line in io.open(out_path, encoding="utf-8"):
@@ -243,58 +329,84 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
                     done.add(r["record_id"])
     todo = [d for d in docs if d["record_id"] not in done]
     stats = {"skipped_already_done": len(done), "succeeded": 0, "failed": 0, "transient_retries": 0}
-    for i, doc in enumerate(todo, 1):                 # 免费版一次只能一条：顺序跑
+    if budget_yuan is not None:
+        stats["cost_yuan"] = 0.0
+    name = PROVIDER_NAME[provider]
+
+    async def one(doc):
         waits = list(TRANSIENT_WAITS)
-        if raw_log:
-            raw_log.record_id = doc["record_id"]
         while True:
             try:
                 o = await extractor.extract(doc["cleaning_result"], fields=catalogs[doc["record_id"]])
-                row = {"record_id": doc["record_id"], "status": "succeeded", "annotation": o.result.model_dump(mode="json"),
-                       "input_tokens": o.input_tokens, "output_tokens": o.output_tokens, "latency_ms": o.latency_ms}
-                break
             except JobExtractionError as error:
-                if http_status(error) in (401, 403):
-                    raise SystemExit(f"智谱拒绝了请求（HTTP {http_status(error)}）：密钥无效或没有这个模型的权限") from None
-                if http_status(error) == 400 and " 1301 " not in describe(error) + " ":   # 1301 是内容审核，只关这一条
-                    raise SystemExit(f"智谱说请求参数不对（{describe(error)}），后面的也会一样：先停下") from None
+                status = http_status(error)
+                if status in (401, 403):
+                    raise StopRun(f"{name}拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
+                if status == 402:
+                    raise StopRun("DeepSeek 说余额不足（HTTP 402）：充值后用同样的命令续跑，已成功的会跳过") from None
+                # 1301 是智谱的内容审核，只关这一条；DeepSeek 已有成功的之后再遇到 400，多半是这一条的内容问题，也只记这一条
+                if status == 422 or (status == 400 and " 1301 " not in describe(error) + " "
+                                     and not (provider == "deepseek" and stats["succeeded"])):
+                    raise StopRun(f"{name}说请求参数不对（{describe(error)}），后面的也会一样：先停下") from None
                 if transient(error):
                     if not waits:                     # 网络或额度的问题，后面的也会一样：停下，不记失败
-                        raise SystemExit(f"{doc['record_id']} 等了 {len(TRANSIENT_WAITS)} 次仍不行（{describe(error)}），先停下。"
-                                         "恢复后用同样的命令续跑，已成功的会跳过。") from None
+                        raise StopRun(f"{doc['record_id']} 等了 {len(TRANSIENT_WAITS)} 次仍不行（{describe(error)}），先停下。"
+                                      "恢复后用同样的命令续跑，已成功的会跳过。") from None
                     wait = waits.pop(0)
                     stats["transient_retries"] += 1
                     print(f"  {doc['record_id']}：{describe(error)}，{wait} 秒后重试", flush=True)
                     await sleep(wait)
                     continue
-                row = {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
                 print(f"  {doc['record_id']} 抽取失败：{str(error)[:200]}"
                       + (f"（原始回复见 {os.path.join(raw_log.directory, doc['record_id'] + '.jsonl')}）" if raw_log else ""), flush=True)
-                break
-        row["finished_at"] = now()
-        with io.open(out_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        stats[row["status"]] += 1
-        if i == 1 or i % 10 == 0 or i == len(todo):
-            print(f"  {i}/{len(todo)}  成功 {stats['succeeded']}  失败 {stats['failed']}  等待重试 {stats['transient_retries']} 次",
-                  flush=True)
+                return {"record_id": doc["record_id"], "status": "failed", "error": str(error)[:500]}
+            row = {"record_id": doc["record_id"], "status": "succeeded", "annotation": o.result.model_dump(mode="json"),
+                   "input_tokens": o.input_tokens, "output_tokens": o.output_tokens, "latency_ms": o.latency_ms}
+            if provider == "deepseek":                # 和语料里 7 月的同名字段对得上
+                row.update(prompt_cache_hit_tokens=o.prompt_cache_hit_tokens, prompt_cache_miss_tokens=o.prompt_cache_miss_tokens,
+                           reasoning_tokens=o.usage_details.get("reasoning_tokens", 0),
+                           served_model=o.raw_response.get("model_name"),
+                           part_kinds=[p.get("part_kind") for p in o.raw_response.get("parts", [])])
+            if budget_yuan is not None:
+                stats["cost_yuan"] += cost_yuan(o)
+            return row
+
+    def over_budget():
+        if budget_yuan is not None and stats["cost_yuan"] > budget_yuan:
+            return (f"按高峰价估算已花约 {stats['cost_yuan']:.2f} 元，到了预算 {budget_yuan:g} 元，先停下。"
+                    "要继续就加大 --budget-yuan，用同样的命令续跑。")
+    await run_pool(todo, one, out_path, stats, concurrency, check=over_budget)
     return stats
 
 
-def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS) -> dict:
+def config_diff(old: dict, new: dict) -> list:
+    """续跑时核对配置：并发数、脚本版本、开始时间不影响抽取内容，不算变了（每次启动另记在 sessions.jsonl）。"""
+    def strip(d):
+        return {**d, "request": {k: v for k, v in (d.get("request") or {}).items() if k != "concurrency"}}
+    old, new = strip(old), strip(new)
+    return [k for k in new if k not in ("started_at", "runner_version") and old.get(k) != new[k]]
+
+
+def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS, concurrency: int = 1,
+                no_thinking: bool = False) -> dict:
     import openai
     import pydantic_ai
     cats = sorted({json.dumps([[f.code, f.display_name, f.description] for f in c], ensure_ascii=False)
                    for c in catalogs.values()})
+    deepseek = provider_of(model_name) == "deepseek"
+    request = {"temperature": TEMPERATURE, "extra_body": extra_body(model_name, no_thinking), "tool_choice": "auto",
+               "output": "tool final_result",
+               "tool_schema": "as in 2026-07 (DeepSeekProvider default)" if deepseek else "$defs inlined",
+               "validation_retries": VALIDATION_RETRIES, "timeout_seconds": TIMEOUT_SECONDS, "concurrency": concurrency}
+    if deepseek:
+        request["client"] = f"artifex.llm.model.create_llm_model ({LEGACY_COMMIT[:7]}), timeout widened"
     return {
         "label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
-        "endpoint_hostname": "open.bigmodel.cn", "legacy_commit": LEGACY_COMMIT,
+        "endpoint_hostname": "api.deepseek.com" if deepseek else "open.bigmodel.cn", "legacy_commit": LEGACY_COMMIT,
         "extractor_version": EXTRACTOR_VERSION, "prompt_version": PROMPT_VERSION, "schema_version": SCHEMA_VERSION,
         "prompt_sha256": sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS),
         "field_catalog_sha256": sha("\n".join(cats)), "field_catalogs_distinct": len(cats),
-        "request": {"temperature": TEMPERATURE, "extra_body": extra_body(model_name), "tool_choice": "auto",
-                    "output": "tool final_result", "tool_schema": "$defs inlined", "validation_retries": VALIDATION_RETRIES,
-                    "timeout_seconds": TIMEOUT_SECONDS, "concurrency": 1},
+        "request": request,
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
                      "python": platform.python_version()},
         "subset": subset, "docs": len(docs), "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest(),
@@ -306,22 +418,35 @@ async def run(a, key: str) -> int:
     runs = a.runs_dir
     all_docs = load_docs(a.subset, a.docs)
     catalogs = field_catalogs(corpus_records(d["record_id"] for d in all_docs))
-    fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs, a.docs)   # 指纹按全部文档算，--limit 试跑后可以接着跑
+    provider = provider_of(a.model)
+    fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs, a.docs,    # 指纹按全部文档算，--limit 试跑后可以接着跑
+                     a.concurrency, a.no_thinking)
     docs = all_docs[: a.limit] if a.limit else all_docs
     os.makedirs(runs, exist_ok=True)
     meta_path = os.path.join(runs, f"{a.label}.meta.json")
     if os.path.exists(meta_path):
-        old = json.load(io.open(meta_path, encoding="utf-8"))
-        diff = [k for k in fp if k != "started_at" and old.get(k) != fp[k]]
+        diff = config_diff(json.load(io.open(meta_path, encoding="utf-8")), fp)
         if diff:
             raise SystemExit(f"{a.label} 已有结果，但配置变了：{diff}。换一个 --label，不要混在一起。")
     else:
         json.dump(fp, io.open(meta_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl", flush=True)
+    budget = a.budget_yuan if provider == "deepseek" else None
+    os.makedirs(os.path.join(runs, "_sessions"), exist_ok=True)   # 放子目录：T17 会读 runs 下所有的 *.jsonl
+    with io.open(os.path.join(runs, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"started_at": now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
+                            "budget_yuan": budget}, ensure_ascii=False) + "\n")
+    print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl · "
+          f"并发 {a.concurrency}" + (f" · 预算 {budget:g} 元（按高峰价估）" if budget is not None else ""), flush=True)
     raw_log = RawLog(os.path.join(runs, "_raw", a.label))
-    stats = await run_docs(make_extractor(zhipu_model(a.model, key, raw_log=raw_log), a.model), docs, catalogs,
-                           os.path.join(runs, f"{a.label}.jsonl"), raw_log=raw_log)
-    print("完成：", stats)
+    model = (deepseek_model(a.model, key, raw_log=raw_log, no_thinking=a.no_thinking) if provider == "deepseek"
+             else zhipu_model(a.model, key, raw_log=raw_log))
+    try:
+        stats = await run_docs(make_extractor(model, a.model), docs, catalogs, os.path.join(runs, f"{a.label}.jsonl"),
+                               raw_log=raw_log, concurrency=a.concurrency, provider=provider, budget_yuan=budget)
+        print("完成：", stats)
+    finally:
+        if raw_log.served:
+            print(f"接口报的模型名：{dict(raw_log.served)}；带思考内容的回复 {raw_log.with_reasoning} 条", flush=True)
     return 0
 
 
@@ -412,7 +537,7 @@ async def self_test() -> int:
                     "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": args}}]}}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
         raw_log = RawLog(os.path.join(tmp, "_raw"))
-        raw_log.record_id = rid
+        RECORD.set(rid)
         model = zhipu_model(DEFAULT_MODEL, "not-a-real-key", http_client=httpx.AsyncClient(
             transport=httpx.MockTransport(handler), event_hooks={"response": [raw_log]}))
         o = await make_extractor(model, DEFAULT_MODEL).extract(docs[0]["cleaning_result"], fields=catalogs[rid])
@@ -446,6 +571,119 @@ async def self_test() -> int:
         # 5. 直连：真跑时的客户端不读环境变量里的代理；抽完一条后环境变量仍与导入旧代码前相同（没留下后端 .env）
         assert zhipu_model(DEFAULT_MODEL, "not-a-real-key").client._client._trust_env is False, "应当直连"
         assert dict(os.environ) == ENV_BEFORE_LEGACY, sorted(set(os.environ) ^ set(ENV_BEFORE_LEGACY))
+
+        # 6. DeepSeek：发出的请求必须与 7 月的 create_llm_model 建出的模型逐字相同；--no-thinking 只多一个 thinking
+        from pydantic import SecretStr
+        ds = "deepseek-v4-flash"
+
+        def ds_reply(annotation):
+            return {"id": "x", "object": "chat.completion", "created": 0, "model": "deepseek-v4.1-flash-1017",
+                    "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                        "role": "assistant", "content": "", "reasoning_content": "先看岗位职责……",
+                        "tool_calls": [{"id": "c1", "type": "function", "function": {
+                            "name": "final_result", "arguments": json.dumps(annotation, ensure_ascii=False)}}]}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150,
+                              "prompt_cache_hit_tokens": 60, "prompt_cache_miss_tokens": 40,
+                              "completion_tokens_details": {"reasoning_tokens": 30}}}
+
+        def user_text(body):
+            return "".join(m.get("content") or "" for m in body["messages"] if m["role"] == "user")
+
+        def recorder(store):
+            def handler(request: httpx.Request) -> httpx.Response:
+                store.append((str(request.url), json.loads(request.content)))
+                return httpx.Response(200, json=ds_reply(records[rid]["annotation"]))
+            return handler
+        ours, legacy, nothink = [], [], []
+        orig = legacy_llm.AsyncOpenAI
+        legacy_llm.AsyncOpenAI = lambda **kw: orig(**kw, http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder(legacy))))
+        try:
+            legacy_model, _ = legacy_llm.create_llm_model(types.SimpleNamespace(
+                llm_api_key=SecretStr("not-a-real-key"), llm_base_url=DEEPSEEK_BASE_URL, llm_timeout_seconds=60.0,
+                llm_max_retries=VALIDATION_RETRIES, llm_model=ds))
+        finally:
+            legacy_llm.AsyncOpenAI = orig
+        for m in (legacy_model,
+                  deepseek_model(ds, "not-a-real-key", http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder(ours)))),
+                  deepseek_model(ds, "not-a-real-key", no_thinking=True,
+                                 http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder(nothink))))):
+            o = await make_extractor(m, ds).extract(docs[0]["cleaning_result"], fields=catalogs[rid])
+            assert o.result.model_dump(mode="json") == records[rid]["annotation"]
+        assert ours[0] == legacy[0], "DeepSeek 的请求应与 7 月的 create_llm_model 逐字相同"
+        url, ds_body = ours[0]
+        assert url == "https://api.deepseek.com/chat/completions" and ds_body["model"] == ds, url
+        assert "thinking" not in ds_body and "reasoning_effort" not in ds_body and ds_body.get("temperature") == 0.0
+        assert ds_body.get("tool_choice", "auto") == "auto" and [t["function"]["name"] for t in ds_body["tools"]] == ["final_result"]
+        assert nothink[0][1]["thinking"] == {"type": "disabled"}
+        assert {k: v for k, v in nothink[0][1].items() if k != "thinking"} == ds_body, "关思考那一轮只应多一个 thinking"
+        assert deepseek_model(ds, "not-a-real-key").client._client._trust_env is False, "应当直连"
+
+        # 7. 并发：3 路同时跑 5 条（回复有先有后），结果与语料相同，原始回复各进各的文件，模型名、思考内容、花费都记到
+        import random
+        rng = random.Random(0)
+
+        async def ds_handler(request: httpx.Request) -> httpx.Response:
+            hits = [r for r, mark in marks.items() if mark in user_text(json.loads(request.content))]
+            assert len(hits) == 1, hits
+            await asyncio.sleep(rng.random() / 50)
+            return httpx.Response(200, json=ds_reply(records[hits[0]]["annotation"]))
+        raw_log = RawLog(os.path.join(tmp, "_raw_ds"))
+        conc = deepseek_model(ds, "not-a-real-key", http_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(ds_handler), event_hooks={"response": [raw_log]}))
+        out = os.path.join(tmp, "ds.jsonl")
+        stats = await run_docs(make_extractor(conc, ds), docs, catalogs, out, raw_log=raw_log, concurrency=3,
+                               provider="deepseek", budget_yuan=100.0)
+        rows = {r["record_id"]: r for r in map(json.loads, io.open(out, encoding="utf-8"))}
+        assert stats["succeeded"] == 5 and len(rows) == 5, stats
+        assert all(rows[r]["annotation"] == records[r]["annotation"] for r in rows), "并发跑的结果与语料不一致"
+        assert {rows[r]["served_model"] for r in rows} == {"deepseek-v4.1-flash-1017"} and rows[rid]["reasoning_tokens"] == 30
+        assert rows[rid]["prompt_cache_hit_tokens"] == 60 and rows[rid]["part_kinds"] == ["thinking", "tool-call"], rows[rid]
+        assert abs(stats["cost_yuan"] - 5 * (60 * 0.04 + 40 * 2 + 50 * 8) / 1e6) < 1e-12, stats
+        for r in rows:
+            logged = [json.loads(l) for l in io.open(os.path.join(tmp, "_raw_ds", f"{r}.jsonl"), encoding="utf-8")]
+            assert len(logged) == 1 and marks[r] in user_text(logged[0]["request"]), f"{r} 的原始回复记错了文件"
+        assert raw_log.served == {"deepseek-v4.1-flash-1017": 5} and raw_log.with_reasoning == 5
+
+        # 8. 预算到了就停（只写完手上这一条）；余额不足立刻停；已有成功的之后遇到 400 只记这一条失败，第一条就 400 则停下
+        budget_out = os.path.join(tmp, "budget.jsonl")
+        try:
+            await run_docs(make_extractor(conc, ds), docs, catalogs, budget_out, raw_log=raw_log, provider="deepseek",
+                           budget_yuan=0.0004)
+            raise AssertionError("超预算应当停下")
+        except SystemExit as stop:
+            assert "预算" in str(stop), stop
+        assert sum(1 for _ in io.open(budget_out, encoding="utf-8")) == 1
+
+        def broke(messages, info):
+            raise ModelHTTPError(status_code=402, model_name="fake", body={"error": {"message": "Insufficient Balance"}})
+        try:
+            await run_docs(make_extractor(FunctionModel(broke), "fake"), docs, catalogs, os.path.join(tmp, "402.jsonl"),
+                           sleep=no_sleep, provider="deepseek")
+            raise AssertionError("402 应当停下")
+        except SystemExit as stop:
+            assert "余额不足" in str(stop), stop
+        risky = {"n": 0}
+
+        def content_risk(messages, info):
+            risky["n"] += 1
+            if risky["n"] == 2:
+                raise ModelHTTPError(status_code=400, model_name="fake", body={"error": {"message": "Content Exists Risk"}})
+            return replay(messages, info)
+        stats = await run_docs(make_extractor(FunctionModel(content_risk), "fake"), docs, catalogs,
+                               os.path.join(tmp, "risk.jsonl"), sleep=no_sleep, provider="deepseek")
+        assert stats["succeeded"] == 4 and stats["failed"] == 1, stats
+        risky["n"] = 1
+        try:
+            await run_docs(make_extractor(FunctionModel(content_risk), "fake"), docs, catalogs,
+                           os.path.join(tmp, "risk_first.jsonl"), sleep=no_sleep, provider="deepseek")
+            raise AssertionError("第一条就 400 应当停下")
+        except SystemExit:
+            pass
+
+        # 9. 续跑核对：只改并发数或脚本版本不算配置变了，改模型算
+        fp1 = {"model_name": "m", "runner_version": "a", "started_at": "x", "request": {"temperature": 0.0, "concurrency": 1}}
+        assert config_diff(fp1, {**fp1, "runner_version": "b", "request": {"temperature": 0.0, "concurrency": 8}}) == []
+        assert config_diff(fp1, {**fp1, "model_name": "n"}) == ["model_name"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"自检通过（未联网）：导入的是 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）；语料里 DeepSeek 的 5 条输出回放后与语料逐字相同；"
@@ -453,7 +691,8 @@ async def self_test() -> int:
           f"发给智谱的请求（{DEFAULT_MODEL}）：{json.dumps(extra_body(DEFAULT_MODEL), ensure_ascii=False)}、"
           f"temperature=0.0、tool_choice={body.get('tool_choice', '（不传，默认 auto）')}、工具 final_result（strict={strict}，"
           f"schema 的 $ref 已展开、与原 schema 等价）、"
-          f"系统提示为当时的 prompt。")
+          f"系统提示为当时的 prompt。DeepSeek：请求与 7 月的 create_llm_model 逐字相同（{url}，不传思考参数，"
+          f"--no-thinking 只多 thinking: disabled）；3 路并发结果与逐条相同、原始回复各归各条；预算、余额不足、400 的处理都对。")
     return 0
 
 
@@ -466,13 +705,23 @@ def main() -> int:
     p.add_argument("--docs", default=DOCS, help="要抽的岗位（默认 T8 的 300 条）；例如 T33 的文档池 data/t33/pool_docs.jsonl")
     p.add_argument("--runs-dir", default=RUNS,
                    help="结果目录（默认 data/t8/runs，T17 会自动读）；跑别的文档时放到别处，例如 data/t33/glm_pool")
+    p.add_argument("--concurrency", type=int, default=1, help="同时跑几条（默认 1）；只改同时发几条请求，不改请求内容")
+    p.add_argument("--no-thinking", action="store_true", help="只用于 DeepSeek：多传 thinking: disabled（T43 改动 2 的附带一轮）")
+    p.add_argument("--budget-yuan", type=float, default=40.0, help="只用于 DeepSeek：按高峰价估算的花费到了就停（默认 40 元）")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:
         return asyncio.run(self_test())
     if not a.label:
         raise SystemExit("需要 --label")
-    key = os.environ.get("ZHIPU_API_KEY") or getpass.getpass("粘贴智谱开放平台的 API Key（不会显示）：").strip()
+    if a.concurrency < 1:
+        raise SystemExit("--concurrency 至少是 1")
+    if a.no_thinking and provider_of(a.model) != "deepseek":
+        raise SystemExit("--no-thinking 只用于 DeepSeek")
+    if provider_of(a.model) == "deepseek":
+        key = os.environ.get("DEEPSEEK_API_KEY") or getpass.getpass("粘贴 DeepSeek 开放平台的 API Key（不会显示）：").strip()
+    else:
+        key = os.environ.get("ZHIPU_API_KEY") or getpass.getpass("粘贴智谱开放平台的 API Key（不会显示）：").strip()
     if not key:
         raise SystemExit("没有读到密钥")
     return asyncio.run(run(a, key))
