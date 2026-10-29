@@ -67,7 +67,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.5.0"
+RUNNER_VERSION = "t8-legacy/1.5.1"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
 DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
@@ -274,6 +274,16 @@ def describe(error) -> str:
     return f"{type(root).__name__}: {root}"[:160]
 
 
+def quota_stop(error) -> str | None:
+    """智谱的 429 里有两种等也没用：1113 账号额度用完（欠费），1304 当天调用次数到上限。直接停下，换号或改天续跑。"""
+    text = describe(error) + " "
+    if " 1113 " in text:
+        return f"这个账号的额度用完了（{describe(error)}）：换下一个号的 key，用同样的命令续跑，已成功的会跳过"
+    if " 1304 " in text:
+        return f"这个账号今天的调用次数到上限了（{describe(error)}）：明天或换一个号的 key 续跑，已成功的会跳过"
+    return None
+
+
 def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
@@ -344,6 +354,9 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
                     raise StopRun(f"{name}拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
                 if status == 402:
                     raise StopRun("DeepSeek 说余额不足（HTTP 402）：充值后用同样的命令续跑，已成功的会跳过") from None
+                quota = quota_stop(error)
+                if quota:
+                    raise StopRun(quota) from None
                 # 1301 是智谱的内容审核，只关这一条；DeepSeek 已有成功的之后再遇到 400，多半是这一条的内容问题，也只记这一条
                 if status == 422 or (status == 400 and " 1301 " not in describe(error) + " "
                                      and not (provider == "deepseek" and stats["succeeded"])):
@@ -521,6 +534,19 @@ async def self_test() -> int:
             pass
         assert not os.path.exists(os.path.join(tmp, "400.jsonl")), "参数被拒不应逐条记失败"
         assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"code": "1302", "message": "并发过高"})) == "HTTP 429 1302 并发过高"
+
+        def out_of_quota(messages, info):
+            raise ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1113", "message": "您的账户已欠费"}})
+        waited.clear()
+        try:
+            await run_docs(make_extractor(FunctionModel(out_of_quota), "fake"), docs, catalogs,
+                           os.path.join(tmp, "1113.jsonl"), sleep=no_sleep, concurrency=3)
+            raise AssertionError("额度用完应当停下")
+        except SystemExit as stop:
+            assert "额度用完" in str(stop) and waited == [], (str(stop), waited)   # 不白等
+        assert not os.path.exists(os.path.join(tmp, "1113.jsonl")), "额度用完不应逐条记失败"
+        assert quota_stop(ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1304"}}))
+        assert quota_stop(ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305"}})) is None
         assert describe(ModelHTTPError(status_code=429, model_name="fake", body={"error": {"code": "1305"}})) == "HTTP 429 1305"
 
         # 4. 线上请求的样子：用真实的智谱模型对象，换成本地假接口，核对发出去的参数

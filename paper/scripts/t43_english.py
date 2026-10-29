@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.1.0"
+RUNNER_VERSION = "t43-english/1.1.1"
 
 
 def _t8():
@@ -255,6 +255,8 @@ async def run_docs(agent, docs, out_path, t8, sleep=asyncio.sleep, concurrency: 
                     raise t8.StopRun(f"智谱拒绝了请求（HTTP {status}）：密钥无效或没有这个模型的权限") from None
                 if status == 400 and " 1301 " not in t8.describe(error) + " ":
                     raise t8.StopRun(f"智谱说请求参数不对（{t8.describe(error)}），后面的也会一样：先停下") from None
+                if status is not None and t8.quota_stop(error):        # 额度用完、当天次数到上限：等也没用
+                    raise t8.StopRun(t8.quota_stop(error)) from None
                 if t8.transient(error):
                     if not waits:
                         raise t8.StopRun(f"{doc['record_id']} 等了 {len(t8.TRANSIENT_WAITS)} 次仍不行（{t8.describe(error)}），"
