@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.1.1"
+RUNNER_VERSION = "t43-english/1.1.2"
 
 
 def _t8():
@@ -298,6 +298,7 @@ async def run(a, key: str) -> int:
     docs = load_docs(a.docs)
     docs = docs[: a.limit] if a.limit else docs
     os.makedirs(a.runs_dir, exist_ok=True)
+    lock = t8.hold_label(a.runs_dir, a.label)   # noqa: F841  同一个 label 只让一个窗口跑，进程结束自动放开
     fp = fingerprint(a.label, a.model, a.docs, t8, a.concurrency)
     meta = os.path.join(a.runs_dir, f"{a.label}.meta.json")
     if os.path.exists(meta):

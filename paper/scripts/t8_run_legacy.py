@@ -67,7 +67,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.5.1"
+RUNNER_VERSION = "t8-legacy/1.5.2"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
 DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
@@ -392,6 +392,52 @@ async def run_docs(extractor, docs, catalogs, out_path, sleep=asyncio.sleep, raw
     return stats
 
 
+def label_in_cmdline(cmdline: str, label: str) -> bool:
+    """这条命令是不是在跑这个 label 的运行脚本（run_with_key 这类外壳的参数里也有 label，但它自己不写结果，不算）。"""
+    import re
+    return "run_with_key" not in cmdline and re.search(rf"--label\s+{re.escape(label)}(\s|$)", cmdline) is not None
+
+
+def others_running(label: str) -> list:
+    """本进程以外，正在跑同一个 label 的 python 进程。venv 的 python.exe 会再起一个同命令行的子进程，所以父进程也排除。"""
+    cmd = ("Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+           "Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace").stdout
+    try:
+        procs = json.loads(out or "[]")
+    except ValueError:
+        return []
+    procs = [procs] if isinstance(procs, dict) else procs
+    mine = {os.getpid(), os.getppid()}
+    return [p["ProcessId"] for p in procs
+            if p.get("CommandLine") and p["ProcessId"] not in mine and label_in_cmdline(p["CommandLine"], label)]
+
+
+def hold_label(runs: str, label: str, sleep=None, poll: int = 60, others=others_running):
+    """同一个 label 同一时间只让一个进程跑：锁住 <label>.lock 的第一个字节（进程退出时系统自动放开），
+    再按进程看一遍（加锁功能之前就开着的窗口不认锁）。别的窗口正在跑同一个 label，就每分钟看一次，
+    等它停了再接着跑（比如等前一个号的额度用完，再用这个号续）。返回打开着的锁文件，调用方要一直拿着它。"""
+    import msvcrt
+    import time
+    f = io.open(os.path.join(runs, f"{label}.lock"), "a+b")
+    told = False
+    while True:
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            if not others(label):
+                return f
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        if not told:
+            print(f"另一个窗口正在跑 {label}：这个窗口每分钟看一次，等它停了再接着跑。不想等就关掉这个窗口。", flush=True)
+            told = True
+        (sleep or time.sleep)(poll)
+
+
 def config_diff(old: dict, new: dict) -> list:
     """续跑时核对配置：并发数、脚本版本、开始时间不影响抽取内容，不算变了（每次启动另记在 sessions.jsonl）。"""
     def strip(d):
@@ -436,6 +482,7 @@ async def run(a, key: str) -> int:
                      a.concurrency, a.no_thinking)
     docs = all_docs[: a.limit] if a.limit else all_docs
     os.makedirs(runs, exist_ok=True)
+    lock = hold_label(runs, a.label)   # noqa: F841  拿到锁才往下走；进程结束自动放开
     meta_path = os.path.join(runs, f"{a.label}.meta.json")
     if os.path.exists(meta_path):
         diff = config_diff(json.load(io.open(meta_path, encoding="utf-8")), fp)
@@ -706,7 +753,32 @@ async def self_test() -> int:
         except SystemExit:
             pass
 
-        # 9. 续跑核对：只改并发数或脚本版本不算配置变了，改模型算
+        # 9. 同一个 label 只让一个进程跑：锁被占着、或别的进程（加锁前就开着的）在跑同一个 label，都等；放开后能拿到
+        none = lambda label: []   # noqa: E731
+        first = hold_label(tmp, "x", others=none)
+        polls = []
+
+        class Waited(Exception):
+            pass
+
+        def one_poll(s):
+            polls.append(s)
+            raise Waited
+        try:
+            hold_label(tmp, "x", sleep=one_poll, others=none)
+            raise AssertionError("已被锁住时应当等待")
+        except Waited:
+            pass
+        first.close()
+        busy = iter([[123], []])
+        hold_label(tmp, "x", sleep=polls.append, others=lambda label: next(busy)).close()
+        assert polls == [60, 60], polls                       # 锁一次、旧窗口一次，各等一分钟
+        assert label_in_cmdline(r"python.exe scripts\t8_run_legacy.py --concurrency 32 --label glm53flash_pool --docs x", "glm53flash_pool")
+        assert not label_in_cmdline(r"python.exe scripts\t8_run_legacy.py --label glm53flash_pool2", "glm53flash_pool")
+        assert not label_in_cmdline(r"python.exe scripts\run_with_key.py scripts\t8_run_legacy.py --label glm53flash_pool", "glm53flash_pool")
+        assert others_running("no_such_label_for_self_test") == []
+
+        # 10. 续跑核对：只改并发数或脚本版本不算配置变了，改模型算
         fp1 = {"model_name": "m", "runner_version": "a", "started_at": "x", "request": {"temperature": 0.0, "concurrency": 1}}
         assert config_diff(fp1, {**fp1, "runner_version": "b", "request": {"temperature": 0.0, "concurrency": 8}}) == []
         assert config_diff(fp1, {**fp1, "model_name": "n"}) == ["model_name"]
