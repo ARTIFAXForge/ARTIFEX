@@ -165,6 +165,42 @@ def prepare_nycjobs() -> int:
     return 0
 
 
+USAJOBS_DIR = os.path.join(EN, "usajobs_hf")
+USAJOBS_DOCS = os.path.join(EN, "usajobs_docs.jsonl")
+USAJOBS_MONTHS, USAJOBS_N, USAJOBS_SEED = ("2025_03", "2026_03"), 500, 20261103
+
+
+def prepare_usajobs() -> int:
+    """USAJOBS（Hugging Face loyoladatamining/usajobs，MIT，按月存的全文；经代理从官方地址下载，sha256 与官方校验值一致）。
+    要用带 pyarrow 的 Python（D:\\artifex-paper-venv）。T43 B 部分写定的规则：每个月先去掉正文完全相同的
+    （按控制号排序后留第一条），再用固定种子随机抽 500 份；文本 = 职位名 + 正文，超过 MAX_CHARS 截断。"""
+    import random
+    import pyarrow.parquet as pq
+    rng = random.Random(USAJOBS_SEED)
+    rows = []
+    for month in USAJOBS_MONTHS:
+        table = pq.read_table(os.path.join(USAJOBS_DIR, f"{month}-00000-of-00001.parquet"),
+                              columns=["usajobsControlNumber", "title", "text"]).to_pylist()
+        seen, uniq = set(), []
+        for r in sorted(table, key=lambda r: str(r["usajobsControlNumber"])):
+            text = (r.get("text") or "").strip()
+            if text and text not in seen:
+                seen.add(text)
+                uniq.append(r)
+        pick = sorted(rng.sample(uniq, USAJOBS_N), key=lambda r: str(r["usajobsControlNumber"]))
+        for r in pick:
+            body = f"Title: {(r.get('title') or '').strip()}\n\n{r['text'].strip()}"
+            rows.append({"record_id": f"uj_{r['usajobsControlNumber']}", "month": month.replace("_", "-"),
+                         "text": body[:MAX_CHARS]})
+        print(f"{month}：{len(table)} 份，去重后 {len(uniq)} 份，抽 {len(pick)} 份")
+    with io.open(USAJOBS_DOCS, "w", encoding="utf-8", newline="\n") as f:
+        for x in rows:
+            f.write(json.dumps(x, ensure_ascii=False) + "\n")
+    digest = hashlib.sha256(open(USAJOBS_DOCS, "rb").read()).hexdigest()
+    print(f"已写出 {os.path.relpath(USAJOBS_DOCS, W)}：{len(rows)} 份，sha256 {digest}")
+    return 0
+
+
 # ─── 二、抽取 ───────────────────────────────────────────────────────
 
 def output_type():
@@ -339,6 +375,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--prepare-skillspan", action="store_true")
     p.add_argument("--prepare-nycjobs", action="store_true")
+    p.add_argument("--prepare-usajobs", action="store_true")
     p.add_argument("--label")
     p.add_argument("--model", default="glm-5.3-flash")
     p.add_argument("--docs", default=SKILLSPAN_DOCS)
@@ -352,6 +389,8 @@ def main() -> int:
         return prepare_skillspan()
     if a.prepare_nycjobs:
         return prepare_nycjobs()
+    if a.prepare_usajobs:
+        return prepare_usajobs()
     if not a.label:
         raise SystemExit("需要 --label")
     key = os.environ.get("ZHIPU_API_KEY") or getpass.getpass("粘贴智谱开放平台的 API Key（不会显示）：").strip()
