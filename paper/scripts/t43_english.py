@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.1.3"
+RUNNER_VERSION = "t43-english/1.2.0"
 
 
 def _t8():
@@ -293,12 +293,87 @@ def fingerprint(label: str, model_name: str, docs_path: str, t8, concurrency: in
             "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest()}
 
 
+# ─── 分份（10-30 加）：一个 label 分成 n 份，各用一个 key、一个窗口同时跑，跑完合并回 <label>.jsonl ───
+
+def shard_files(runs_dir: str, label: str) -> list:
+    pat = re.compile(rf"{re.escape(label)}\.s\d+of\d+\.jsonl")
+    return sorted(os.path.join(runs_dir, f) for f in os.listdir(runs_dir) if pat.fullmatch(f)) if os.path.isdir(runs_dir) else []
+
+
+def shard_docs(docs: list, runs_dir: str, label: str, k: int, n: int) -> list:
+    """第 k 份（共 n 份）：全部岗位里序号除以 n 余 k − 1 的，去掉这个 label 在主文件和各份文件里已成功的。"""
+    done = set()
+    for p in [os.path.join(runs_dir, f"{label}.jsonl")] + shard_files(runs_dir, label):
+        if os.path.exists(p):
+            for line in io.open(p, encoding="utf-8"):
+                if line.strip():
+                    r = json.loads(line)
+                    if r.get("status") == "succeeded":
+                        done.add(r["record_id"])
+    return [d for i, d in enumerate(docs) if i % n == k - 1 and d["record_id"] not in done]
+
+
+def shard_conflict(cmdline: str, label: str, spec: str | None, t8) -> bool:
+    """另一个进程和这一份冲突：同一个 label 不分份跑，或者跑的是同一份。"""
+    if not t8.label_in_cmdline(cmdline, label):
+        return False
+    m = re.search(r"--shard\s+(\d+/\d+)", cmdline)
+    return m is None or m.group(1) == spec
+
+
+def shard_others(label: str, spec: str, t8) -> list:
+    import subprocess
+    cmd = "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress"
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace").stdout
+    try:
+        procs = json.loads(out or "[]")
+    except ValueError:
+        return []
+    procs = [procs] if isinstance(procs, dict) else procs
+    mine = {os.getpid(), os.getppid()}
+    return [p["ProcessId"] for p in procs if p.get("CommandLine") and p["ProcessId"] not in mine
+            and shard_conflict(p["CommandLine"], label, spec, t8)]
+
+
+def merge_shards(runs_dir: str, label: str) -> int:
+    """各份的行原样接到 <label>.jsonl 后面，份文件移进 _merged/（不删）。分析脚本只读主文件。"""
+    parts, main = shard_files(runs_dir, label), os.path.join(runs_dir, f"{label}.jsonl")
+    if os.path.exists(main) and os.path.getsize(main):
+        with io.open(main, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                raise SystemExit(f"{main} 最后一行没写完，先处理好再合并")
+    n = 0
+    with io.open(main, "a", encoding="utf-8") as out:
+        for p in parts:
+            for line in io.open(p, encoding="utf-8"):
+                if line.strip():
+                    out.write(line.rstrip("\r\n") + "\n")
+                    n += 1
+    os.makedirs(os.path.join(runs_dir, "_merged"), exist_ok=True)
+    for p in parts:
+        os.replace(p, os.path.join(runs_dir, "_merged", os.path.basename(p)))
+    print(f"{label}：{len(parts)} 份共 {n} 行接到 {os.path.basename(main)} 后面，份文件移进 _merged/")
+    return n
+
+
 async def run(a, key: str) -> int:
     t8 = _t8()
     docs = load_docs(a.docs)
     docs = docs[: a.limit] if a.limit else docs
     os.makedirs(a.runs_dir, exist_ok=True)
-    lock = t8.hold_label(a.runs_dir, a.label)   # noqa: F841  同一个 label 只让一个窗口跑，进程结束自动放开
+    part = a.label
+    if a.shard:
+        k, n = (int(x) for x in a.shard.split("/"))
+        if not 1 <= k <= n:
+            raise SystemExit("--shard 写成 k/n，1 ≤ k ≤ n")
+        part = f"{a.label}.s{k}of{n}"
+        lock = t8.hold_label(a.runs_dir, part, others=lambda _l: shard_others(a.label, a.shard, t8))   # noqa: F841
+    else:
+        if shard_files(a.runs_dir, a.label):
+            raise SystemExit(f"{a.label} 还有没合并的分份结果：先跑 --merge-shards --label {a.label}，免得重复抽取")
+        lock = t8.hold_label(a.runs_dir, a.label)   # noqa: F841  同一个 label 只让一个窗口跑，进程结束自动放开
     fp = fingerprint(a.label, a.model, a.docs, t8, a.concurrency)
     meta = os.path.join(a.runs_dir, f"{a.label}.meta.json")
     if os.path.exists(meta):
@@ -310,11 +385,13 @@ async def run(a, key: str) -> int:
     os.makedirs(os.path.join(a.runs_dir, "_sessions"), exist_ok=True)   # 与 t8 相同，放子目录
     with io.open(os.path.join(a.runs_dir, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": t8.now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
-                            "patient": a.patient}) + "\n")
+                            "patient": a.patient, "shard": a.shard}) + "\n")
+    if a.shard:
+        docs = shard_docs(docs, a.runs_dir, a.label, k, n)
     raw_log = t8.RawLog(os.path.join(a.runs_dir, "_raw", a.label))
     agent = make_agent(t8.zhipu_model(a.model, key, raw_log=raw_log), t8)   # 嵌套的 Skill 会生成 $ref：照 T8 展开
-    print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {a.label}.jsonl · 并发 {a.concurrency}", flush=True)
-    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{a.label}.jsonl"), t8, concurrency=a.concurrency,
+    print(f"{a.model} · 英文提示 v1 · {len(docs)} 份 → {part}.jsonl · 并发 {a.concurrency}", flush=True)
+    stats = await run_docs(agent, docs, os.path.join(a.runs_dir, f"{part}.jsonl"), t8, concurrency=a.concurrency,
                            patient=a.patient)
     print("完成：", stats)
     return 0
@@ -369,6 +446,21 @@ async def self_test() -> int:
     except SystemExit:
         pass
     assert t8.extra_body("glm-4.7-flash")["thinking"] == {"type": "disabled"}
+    sd = tempfile.mkdtemp(prefix="t43_shard_")                    # 分份：已成功的不管在哪个文件都跳过，失败的再试
+    six = [{"record_id": f"d{i}", "text": "x"} for i in range(6)]
+    with io.open(os.path.join(sd, "L.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"record_id": "d0", "status": "succeeded"}) + "\n" + json.dumps({"record_id": "d1", "status": "failed"}) + "\n")
+    with io.open(os.path.join(sd, "L.s1of2.jsonl"), "w", encoding="utf-8") as f:
+        f.write(json.dumps({"record_id": "d2", "status": "succeeded"}) + "\n")
+    assert [d["record_id"] for d in shard_docs(six, sd, "L", 1, 2)] == ["d4"]
+    assert [d["record_id"] for d in shard_docs(six, sd, "L", 2, 2)] == ["d1", "d3", "d5"]
+    assert shard_conflict("py t43_english.py --label L --shard 1/2", "L", "1/2", t8)
+    assert not shard_conflict("py t43_english.py --label L --shard 1/2", "L", "2/2", t8)
+    assert shard_conflict("py t43_english.py --label L --model x", "L", "2/2", t8)
+    assert not shard_conflict("py t43_english.py --label L2 --shard 1/2", "L", "1/2", t8)
+    assert merge_shards(sd, "L") == 1 and not shard_files(sd, "L")
+    assert [json.loads(l)["record_id"] for l in io.open(os.path.join(sd, "L.jsonl"), encoding="utf-8")] == ["d0", "d1", "d2"]
+    assert os.path.exists(os.path.join(sd, "_merged", "L.s1of2.jsonl"))
     print("自检通过")
     return 0
 
@@ -385,10 +477,18 @@ def main() -> int:
     p.add_argument("--limit", type=int)
     p.add_argument("--concurrency", type=int, default=1, help="同时跑几条（默认 1）；只改同时发几条请求，不改请求内容")
     p.add_argument("--patient", action="store_true", help="排队、限流（如免费模型的 1305）时一直等下去，不放弃")
+    p.add_argument("--shard", help="k/n：只跑这个 label 的第 k 份（序号除以 n 余 k − 1），写 <label>.s<k>of<n>.jsonl")
+    p.add_argument("--merge-shards", action="store_true", help="各份都跑完后，把份文件接回 <label>.jsonl")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:
         return asyncio.run(self_test())
+    if a.merge_shards:
+        t8 = _t8()
+        if not a.label or t8.others_running(a.label):
+            raise SystemExit("需要 --label，而且这个 label 的窗口都停了才能合并")
+        merge_shards(a.runs_dir, a.label)
+        return 0
     if a.prepare_skillspan:
         return prepare_skillspan()
     if a.prepare_nycjobs:
