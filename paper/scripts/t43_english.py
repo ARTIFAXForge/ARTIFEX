@@ -40,7 +40,7 @@ SKILLSPAN_DIR = os.path.join(EN, "skillspan")
 SKILLSPAN_DOCS = os.path.join(EN, "skillspan_docs.jsonl")
 RUNS = os.path.join(EN, "runs")
 PROMPT = os.path.join(W, "prompts", "english_skills_v1.md")
-RUNNER_VERSION = "t43-english/1.2.0"
+RUNNER_VERSION = "t43-english/1.3.0"
 
 
 def _t8():
@@ -314,11 +314,12 @@ def shard_docs(docs: list, runs_dir: str, label: str, k: int, n: int) -> list:
 
 
 def shard_conflict(cmdline: str, label: str, spec: str | None, t8) -> bool:
-    """另一个进程和这一份冲突：同一个 label 不分份跑，或者跑的是同一份。"""
+    """另一个进程和这一份冲突：同一个 label 不分份跑，跑的是同一份，或者分的份数不同（份数不同时两边有重叠的岗位，
+    例如 1/2 和 3/4；10-31 从两份改成四份时加的）。"""
     if not t8.label_in_cmdline(cmdline, label):
         return False
     m = re.search(r"--shard\s+(\d+/\d+)", cmdline)
-    return m is None or m.group(1) == spec
+    return m is None or m.group(1) == spec or (spec is not None and m.group(1).split("/")[1] != spec.split("/")[1])
 
 
 def shard_others(label: str, spec: str, t8) -> list:
@@ -458,6 +459,8 @@ async def self_test() -> int:
     assert not shard_conflict("py t43_english.py --label L --shard 1/2", "L", "2/2", t8)
     assert shard_conflict("py t43_english.py --label L --model x", "L", "2/2", t8)
     assert not shard_conflict("py t43_english.py --label L2 --shard 1/2", "L", "1/2", t8)
+    assert shard_conflict("py t43_english.py --label L --shard 1/2", "L", "3/4", t8), "份数不同会重叠，要等"
+    assert not shard_conflict("py t43_english.py --label L --shard 1/4", "L", "3/4", t8)
     assert merge_shards(sd, "L") == 1 and not shard_files(sd, "L")
     assert [json.loads(l)["record_id"] for l in io.open(os.path.join(sd, "L.jsonl"), encoding="utf-8")] == ["d0", "d1", "d2"]
     assert os.path.exists(os.path.join(sd, "_merged", "L.s1of2.jsonl"))

@@ -67,7 +67,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.5.3"
+RUNNER_VERSION = "t8-legacy/1.6.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
 DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
@@ -127,6 +127,19 @@ if (EXTRACTOR_VERSION, PROMPT_VERSION, SCHEMA_VERSION) != ("llm-job-extractor/1.
 
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# 补定义臂（T54，10-31 加）：7 月提示词讲 soft_skill 的那一行后面多一句定义，别的一个字不改。主研究照旧用原提示词。
+DEFINITION_ANCHOR = "engineering_practice 用于工程工具、协议、方法和其他专业技术；soft_skill 用于沟通、协作等软技能。\n"
+DEFINITION_V1 = "岗位原文写明的品格和通用能力要求（如「有责任心」「吃苦耐劳」「抗压能力强」）也算技能，按原文抽出来；原文没写的不要补。\n"
+
+
+def instructions_for(definition: bool = False) -> str:
+    if not definition:
+        return JOB_POSTING_EXTRACTION_INSTRUCTIONS
+    if JOB_POSTING_EXTRACTION_INSTRUCTIONS.count(DEFINITION_ANCHOR) != 1:
+        raise SystemExit("7 月提示词里找不到插定义的那一行")
+    return JOB_POSTING_EXTRACTION_INSTRUCTIONS.replace(DEFINITION_ANCHOR, DEFINITION_ANCHOR + DEFINITION_V1)
 
 
 def load_docs(subset: str, path: str = DOCS) -> list[dict]:
@@ -235,9 +248,17 @@ def resolve_refs(schema):
     return walk(schema)
 
 
-def make_extractor(model, model_name: str):
+def make_extractor(model, model_name: str, instructions: str | None = None):
     settings = types.SimpleNamespace(llm_model=model_name, llm_max_retries=VALIDATION_RETRIES, llm_temperature=TEMPERATURE)
-    return JobPostingExtractor(model, settings)       # 当时的构造方式：只读这三项设置
+    if instructions is None or instructions == JOB_POSTING_EXTRACTION_INSTRUCTIONS:
+        return JobPostingExtractor(model, settings)       # 当时的构造方式：只读这三项设置
+    from artifex.extraction import job_posting           # 补定义臂：只在构造时换掉系统提示，构造完还原
+    original = job_posting.JOB_POSTING_EXTRACTION_INSTRUCTIONS
+    job_posting.JOB_POSTING_EXTRACTION_INSTRUCTIONS = instructions
+    try:
+        return JobPostingExtractor(model, settings)
+    finally:
+        job_posting.JOB_POSTING_EXTRACTION_INSTRUCTIONS = original
 
 
 def _causes(error):
@@ -275,10 +296,12 @@ def describe(error) -> str:
 
 
 def wait_schedule(patient: bool = False):
-    """限流、超时、5xx 时每次等多久。免费模型常年排队（1305），patient 时一直等下去（之后每次 5 分钟），不放弃。"""
+    """限流、超时、5xx 时每次等多久。免费模型常年排队（1305），patient 时一直等下去，不放弃：整张表试完再从头来。
+    10-31 改：之前试完一遍后一直每 5 分钟一次。几个窗口抢同一个排队的模型时，隔 5 分钟才试一次的那条几乎抢不到
+    （10-30 21 点后 USAJOBS 第 1 份手上的两条各试了二三十次，一个窗口停了三个多小时）。只影响等多久，不影响抽取内容。"""
     yield from TRANSIENT_WAITS
     while patient:
-        yield TRANSIENT_WAITS[-1]
+        yield from TRANSIENT_WAITS
 
 
 def quota_stop(error) -> str | None:
@@ -446,6 +469,73 @@ def hold_label(runs: str, label: str, sleep=None, poll: int = 60, others=others_
         (sleep or time.sleep)(poll)
 
 
+# ─── 分份（10-31 加，规则同 t43_english 的分份）：一个 label 分成 n 份，各用一个 key、一个窗口同时跑，跑完合并回 <label>.jsonl ───
+
+def shard_files(runs_dir: str, label: str) -> list:
+    import re
+    pat = re.compile(rf"{re.escape(label)}\.s\d+of\d+\.jsonl")
+    return sorted(os.path.join(runs_dir, f) for f in os.listdir(runs_dir) if pat.fullmatch(f)) if os.path.isdir(runs_dir) else []
+
+
+def shard_docs(docs: list, runs_dir: str, label: str, k: int, n: int) -> list:
+    """第 k 份（共 n 份）：全部岗位里序号除以 n 余 k − 1 的，去掉这个 label 在主文件和各份文件里已成功的。"""
+    done = set()
+    for p in [os.path.join(runs_dir, f"{label}.jsonl")] + shard_files(runs_dir, label):
+        if os.path.exists(p):
+            for line in io.open(p, encoding="utf-8"):
+                if line.strip():
+                    r = json.loads(line)
+                    if r.get("status") == "succeeded":
+                        done.add(r["record_id"])
+    return [d for i, d in enumerate(docs) if i % n == k - 1 and d["record_id"] not in done]
+
+
+def shard_conflict(cmdline: str, label: str, spec: str) -> bool:
+    """另一个进程和这一份冲突：同一个 label 不分份跑，跑的是同一份，或者分的份数不同（份数不同时两边有重叠的岗位）。"""
+    import re
+    if not label_in_cmdline(cmdline, label):
+        return False
+    m = re.search(r"--shard\s+(\d+/\d+)", cmdline)
+    return m is None or m.group(1) == spec or m.group(1).split("/")[1] != spec.split("/")[1]
+
+
+def shard_others(label: str, spec: str) -> list:
+    cmd = ("Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+           "Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace").stdout
+    try:
+        procs = json.loads(out or "[]")
+    except ValueError:
+        return []
+    procs = [procs] if isinstance(procs, dict) else procs
+    mine = {os.getpid(), os.getppid()}
+    return [p["ProcessId"] for p in procs if p.get("CommandLine") and p["ProcessId"] not in mine
+            and shard_conflict(p["CommandLine"], label, spec)]
+
+
+def merge_shards(runs_dir: str, label: str) -> int:
+    """各份的行原样接到 <label>.jsonl 后面，份文件移进 _merged/（不删）。分析脚本只读主文件。"""
+    parts, main = shard_files(runs_dir, label), os.path.join(runs_dir, f"{label}.jsonl")
+    if os.path.exists(main) and os.path.getsize(main):
+        with io.open(main, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                raise SystemExit(f"{main} 最后一行没写完，先处理好再合并")
+    n = 0
+    with io.open(main, "a", encoding="utf-8") as out:
+        for p in parts:
+            for line in io.open(p, encoding="utf-8"):
+                if line.strip():
+                    out.write(line.rstrip("\r\n") + "\n")
+                    n += 1
+    os.makedirs(os.path.join(runs_dir, "_merged"), exist_ok=True)
+    for p in parts:
+        os.replace(p, os.path.join(runs_dir, "_merged", os.path.basename(p)))
+    print(f"{label}：{len(parts)} 份共 {n} 行接到 {os.path.basename(main)} 后面，份文件移进 _merged/")
+    return n
+
+
 def config_diff(old: dict, new: dict) -> list:
     """续跑时核对配置：并发数、脚本版本、开始时间不影响抽取内容，不算变了（每次启动另记在 sessions.jsonl）。"""
     def strip(d):
@@ -455,7 +545,7 @@ def config_diff(old: dict, new: dict) -> list:
 
 
 def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS, concurrency: int = 1,
-                no_thinking: bool = False) -> dict:
+                no_thinking: bool = False, definition: bool = False) -> dict:
     import openai
     import pydantic_ai
     cats = sorted({json.dumps([[f.code, f.display_name, f.description] for f in c], ensure_ascii=False)
@@ -467,11 +557,11 @@ def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS
                "validation_retries": VALIDATION_RETRIES, "timeout_seconds": TIMEOUT_SECONDS, "concurrency": concurrency}
     if deepseek:
         request["client"] = f"artifex.llm.model.create_llm_model ({LEGACY_COMMIT[:7]}), timeout widened"
-    return {
+    fp = {
         "label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
         "endpoint_hostname": "api.deepseek.com" if deepseek else "open.bigmodel.cn", "legacy_commit": LEGACY_COMMIT,
         "extractor_version": EXTRACTOR_VERSION, "prompt_version": PROMPT_VERSION, "schema_version": SCHEMA_VERSION,
-        "prompt_sha256": sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS),
+        "prompt_sha256": sha(instructions_for(definition)),
         "field_catalog_sha256": sha("\n".join(cats)), "field_catalogs_distinct": len(cats),
         "request": request,
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
@@ -479,6 +569,9 @@ def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS
         "subset": subset, "docs": len(docs), "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest(),
         "started_at": now(),
     }
+    if definition:                       # 只有补定义臂才多这一项，原来各次运行的指纹不变、照样能续跑
+        fp["prompt_variant"] = "definition-v1 (T54)"
+    return fp
 
 
 async def run(a, key: str) -> int:
@@ -487,10 +580,21 @@ async def run(a, key: str) -> int:
     catalogs = field_catalogs(corpus_records(d["record_id"] for d in all_docs))
     provider = provider_of(a.model)
     fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs, a.docs,    # 指纹按全部文档算，--limit 试跑后可以接着跑
-                     a.concurrency, a.no_thinking)
+                     a.concurrency, a.no_thinking, a.definition)
     docs = all_docs[: a.limit] if a.limit else all_docs
     os.makedirs(runs, exist_ok=True)
-    lock = hold_label(runs, a.label)   # noqa: F841  拿到锁才往下走；进程结束自动放开
+    part = a.label
+    if a.shard:
+        k, n = (int(x) for x in a.shard.split("/"))
+        if not 1 <= k <= n:
+            raise SystemExit("--shard 写成 k/n，1 ≤ k ≤ n")
+        part = f"{a.label}.s{k}of{n}"
+        lock = hold_label(runs, part, others=lambda _l: shard_others(a.label, a.shard))   # noqa: F841
+        docs = shard_docs(docs, runs, a.label, k, n)
+    else:
+        if shard_files(runs, a.label):
+            raise SystemExit(f"{a.label} 还有没合并的分份结果：先跑 --merge-shards --label {a.label}，免得重复抽取")
+        lock = hold_label(runs, a.label)   # noqa: F841  拿到锁才往下走；进程结束自动放开
     meta_path = os.path.join(runs, f"{a.label}.meta.json")
     if os.path.exists(meta_path):
         diff = config_diff(json.load(io.open(meta_path, encoding="utf-8")), fp)
@@ -502,14 +606,17 @@ async def run(a, key: str) -> int:
     os.makedirs(os.path.join(runs, "_sessions"), exist_ok=True)   # 放子目录：T17 会读 runs 下所有的 *.jsonl
     with io.open(os.path.join(runs, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
-                            "budget_yuan": budget, "patient": a.patient}, ensure_ascii=False) + "\n")
-    print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）· {len(docs)} 条 → {a.label}.jsonl · "
-          f"并发 {a.concurrency}" + (f" · 预算 {budget:g} 元（按高峰价估）" if budget is not None else ""), flush=True)
+                            "budget_yuan": budget, "patient": a.patient, "shard": a.shard, "definition": a.definition},
+                           ensure_ascii=False) + "\n")
+    print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）" + (" · 补定义臂的提示词" if a.definition else "") +
+          f" · {len(docs)} 条 → {part}.jsonl · 并发 {a.concurrency}" +
+          (f" · 预算 {budget:g} 元（按高峰价估）" if budget is not None else ""), flush=True)
     raw_log = RawLog(os.path.join(runs, "_raw", a.label))
     model = (deepseek_model(a.model, key, raw_log=raw_log, no_thinking=a.no_thinking) if provider == "deepseek"
              else zhipu_model(a.model, key, raw_log=raw_log))
     try:
-        stats = await run_docs(make_extractor(model, a.model), docs, catalogs, os.path.join(runs, f"{a.label}.jsonl"),
+        stats = await run_docs(make_extractor(model, a.model, instructions_for(a.definition)), docs, catalogs,
+                               os.path.join(runs, f"{part}.jsonl"),
                                raw_log=raw_log, concurrency=a.concurrency, provider=provider, budget_yuan=budget,
                                patient=a.patient)
         print("完成：", stats)
@@ -559,6 +666,44 @@ async def self_test() -> int:
         stats2 = await run_docs(make_extractor(FunctionModel(replay), "fake"), docs, catalogs, out, sleep=no_sleep)
         assert stats2["skipped_already_done"] == 5 and stats2["succeeded"] == 0, "续跑应跳过已成功的"
 
+        # 1b. 补定义臂（T54）：系统提示只多一行定义，插在讲 soft_skill 的那一行后面；之后建的抽取器仍是原提示词
+        dfn = instructions_for(True)
+        assert dfn.count(DEFINITION_V1) == 1 and dfn.replace(DEFINITION_V1, "", 1) == JOB_POSTING_EXTRACTION_INSTRUCTIONS
+        assert dfn.index(DEFINITION_V1) == dfn.index(DEFINITION_ANCHOR) + len(DEFINITION_ANCHOR)
+        seen.clear()
+        stats_d = await run_docs(make_extractor(FunctionModel(replay), "fake", dfn), docs[:2], catalogs,
+                                 os.path.join(tmp, "definition.jsonl"), sleep=no_sleep)
+        assert stats_d["succeeded"] == 2 and seen[0][0].instructions == dfn, "补定义臂的系统提示不对"
+        seen.clear()
+        await run_docs(make_extractor(FunctionModel(replay), "fake"), docs[:1], catalogs,
+                       os.path.join(tmp, "after_definition.jsonl"), sleep=no_sleep)
+        assert seen[0][0].instructions == JOB_POSTING_EXTRACTION_INSTRUCTIONS, "补定义臂之后原提示词应当还原"
+        fp0 = fingerprint("x", "glm-4.7-flash", "all", docs, catalogs)
+        fp1 = fingerprint("x", "glm-4.7-flash", "all", docs, catalogs, definition=True)
+        assert "prompt_variant" not in fp0 and fp0["prompt_sha256"] == sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS)
+        assert fp1["prompt_sha256"] == sha(dfn) and config_diff(fp0, fp1) == ["prompt_sha256", "prompt_variant"], \
+            config_diff(fp0, fp1)
+
+        # 1c. 分份：已成功的不管在哪个文件都跳过，失败的再试；份数不同会重叠，要等；合并后份文件移进 _merged/
+        sd = tempfile.mkdtemp(prefix="t8_shard_", dir=tmp)
+        six = [{"record_id": f"d{i}"} for i in range(6)]
+        with io.open(os.path.join(sd, "L.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"record_id": "d0", "status": "succeeded"}) + "\n")
+        with io.open(os.path.join(sd, "L.s1of2.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"record_id": "d2", "status": "succeeded"}) + "\n" +
+                    json.dumps({"record_id": "d4", "status": "failed"}) + "\n")
+        assert [d["record_id"] for d in shard_docs(six, sd, "L", 1, 2)] == ["d4"]
+        assert [d["record_id"] for d in shard_docs(six, sd, "L", 2, 2)] == ["d1", "d3", "d5"]
+        assert [d["record_id"] for d in shard_docs(six, sd, "L", 1, 4)] == ["d4"]
+        assert shard_conflict("py t8_run_legacy.py --label L --shard 1/4", "L", "1/4")
+        assert not shard_conflict("py t8_run_legacy.py --label L --shard 2/4", "L", "1/4")
+        assert shard_conflict("py t8_run_legacy.py --label L --shard 1/2", "L", "3/4"), "份数不同会重叠，要等"
+        assert shard_conflict("py t8_run_legacy.py --label L --model x", "L", "1/4")
+        assert not shard_conflict("py run_with_key.py t8_run_legacy.py --label L --shard 1/4", "L", "1/4")
+        assert merge_shards(sd, "L") == 2 and not shard_files(sd, "L")
+        assert [json.loads(l)["record_id"] for l in io.open(os.path.join(sd, "L.jsonl"), encoding="utf-8")] == \
+            ["d0", "d2", "d4"]
+
         # 2. 密钥无效：立刻停下，不逐条记失败
         def unauthorized(messages, info):
             raise ModelHTTPError(status_code=401, model_name="fake", body={})
@@ -590,7 +735,7 @@ async def self_test() -> int:
         waited.clear()
         stats_p = await run_docs(make_extractor(FunctionModel(busy_then_ok), "fake"), docs[:1], catalogs,
                                  os.path.join(tmp, "patient.jsonl"), sleep=no_sleep, patient=True)
-        assert stats_p["succeeded"] == 1 and waited == list(TRANSIENT_WAITS) + [TRANSIENT_WAITS[-1]] * 4, waited
+        assert stats_p["succeeded"] == 1 and waited == list(TRANSIENT_WAITS) + list(TRANSIENT_WAITS[:4]), waited
         def bad_request(messages, info):
             raise ModelHTTPError(status_code=400, model_name="fake", body={"error": {"code": "1210", "message": "参数有误"}})
         try:
@@ -827,12 +972,19 @@ def main() -> int:
     p.add_argument("--no-thinking", action="store_true", help="只用于 DeepSeek：多传 thinking: disabled（T43 改动 2 的附带一轮）")
     p.add_argument("--budget-yuan", type=float, default=40.0, help="只用于 DeepSeek：按高峰价估算的花费到了就停（默认 40 元）")
     p.add_argument("--patient", action="store_true", help="排队、限流（如免费模型的 1305）时一直等下去，不放弃")
+    p.add_argument("--definition", action="store_true",
+                   help="补定义臂（T54）：提示词讲 soft_skill 的那一行后面多一句品格类的定义；要用新的 --label")
+    p.add_argument("--shard", help="k/n：只跑第 k 份（序号除以 n 余 k − 1），写到 <label>.s<k>of<n>.jsonl；几份各开一个窗口")
+    p.add_argument("--merge-shards", action="store_true", help="把 --label 的各份接回 <label>.jsonl，份文件移进 _merged/")
     p.add_argument("--self-test", action="store_true")
     a = p.parse_args()
     if a.self_test:
         return asyncio.run(self_test())
     if not a.label:
         raise SystemExit("需要 --label")
+    if a.merge_shards:
+        merge_shards(a.runs_dir, a.label)
+        return 0
     if a.concurrency < 1:
         raise SystemExit("--concurrency 至少是 1")
     if a.no_thinking and provider_of(a.model) != "deepseek":
