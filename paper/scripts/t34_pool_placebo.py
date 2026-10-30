@@ -153,8 +153,9 @@ def one_split(rng, A, B, frac_list):
     A1, B1, B2 = A[w1], B[w1], B[w2]
     out = {}
     for f in frac_list:
-        Y = np.zeros_like(A1)                         # 真实数据没有金标准：method_z 的 gold_ppi 不用
-        z, _ = t32.method_z(rng, A1, B1, B2, Y, Y, f, m_gold=2)
+        # 真实数据没有金标准：method_z 的 gold_ppi 不用。两窗按各自的行数建，岗位数为奇数时两窗差一行
+        Y1, Y2 = np.zeros_like(A1), np.zeros_like(B2)
+        z, _ = t32.method_z(rng, A1, B1, B2, Y1, Y2, f, m_gold=2)
         out[f] = {m: len(t32.bh(t32.pvalues(z[m]))) for m in METHODS}
         out[f]["_testable"] = z["_testable_share"]
     return out
@@ -244,6 +245,7 @@ def self_test() -> int:
     assert res["0.3"]["naive"]["share_splits_any"] > 0.9, res["0.3"]["naive"]
     assert res["0.3"]["remeasure"]["share_splits_any"] <= 0.15, res["0.3"]["remeasure"]
     assert res["0.5"]["bridge_reg"]["share_splits_any"] <= 0.15, res["0.5"]["bridge_reg"]
+    analyze(A[:41], B[:41], sizes=(None,), r=20, seed=2)          # 奇数份：对半分后两窗差一行（10-31 NYC 1,315 份时越界过）
     m = matrix([{"a", "b"}, {"c"}], ["a", "c"])
     assert m.tolist() == [[1, 0], [0, 1]]
     assert abs(binom_two_sided(0, 10) - 2 / 1024) < 1e-12 and binom_two_sided(5, 10) == 1.0 and binom_two_sided(0, 0) == 1.0
