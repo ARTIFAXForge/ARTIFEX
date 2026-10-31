@@ -12,11 +12,15 @@
 检验家族：技能层 = 任一把尺子在分析岗位上出现 ≥ 20 次的技能；类别层 = 全部 12 类。
 每个数据集只分析一次，真跑要加 --final，两边的运行都要读完全部岗位。
 
+--pair qwen 按 artifacts/t55_qwen_pair_plan.md 第四节 Q3 做 Qwen 那一对：A = 旧模型、B = 新模型（取自 T55 导入的
+state.json，同 t47 --pair qwen），别的口径一字不改。
+
 用法（在 paper/ 下，用后端的 Python）：
   python scripts/t49_english_e3.py --data nyc --final
   python scripts/t49_english_e3.py --data uj --final
+  python scripts/t49_english_e3.py --pair qwen --data nyc --final     T55 的 Q3（USAJOBS 同理）
   python scripts/t49_english_e3.py --self-test
-输出：artifacts/t49_e3_<data>.{md,json}
+输出：artifacts/t49_e3_<data>.{md,json}；Qwen 那一对是 t49_e3_<data>_qwen.{md,json}
 """
 from __future__ import annotations
 
@@ -108,8 +112,9 @@ def analyze(A_sets: list, B_sets: list, months: list, early_m: str, late_m: str,
     return out
 
 
-def run(data: str) -> int:
-    docs_file, a, b, month_key, early_m, late_m, title = DATA[data]
+def run(data: str, pair: str = "glm") -> int:
+    docs_file, _, _, month_key, early_m, late_m, title = DATA[data]
+    a, b, name_a, name_b = t47.labels(data, pair)
     docs = [json.loads(l) for l in io.open(os.path.join(EN, docs_file), encoding="utf-8") if l.strip()]
     (ra, na), (rb, nb) = t47.readings(a), t47.readings(b)
     if na < len(docs) or nb < len(docs):
@@ -121,9 +126,12 @@ def run(data: str) -> int:
                    [d[month_key][:7] for d in keep], early_m, late_m),
          "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds"), "R": R, "seed_e3a": SEED_A,
                   "reps_e3b": REPS_B, "seed_e3b": SEED_B, "frac_e3b": FRAC_B, "min_skill": MIN_SKILL}}
-    json.dump(o, io.open(os.path.join(paths.ARTIFACTS, f"t49_e3_{data}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    write_md(o, os.path.join(paths.ARTIFACTS, f"t49_e3_{data}.md"))
-    print(f"已写出 artifacts/t49_e3_{data}.{{md,json}}：E3a 技能层 {o['skill']['E3a']['holds']}、类别层 {o['category']['E3a']['holds']}；"
+    tag = "" if pair == "glm" else "_qwen"
+    if pair == "qwen":
+        o.update(pair="qwen", name_a=name_a, name_b=name_b)
+    json.dump(o, io.open(os.path.join(paths.ARTIFACTS, f"t49_e3_{data}{tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_md(o, os.path.join(paths.ARTIFACTS, f"t49_e3_{data}{tag}.md"))
+    print(f"已写出 artifacts/t49_e3_{data}{tag}.{{md,json}}：E3a 技能层 {o['skill']['E3a']['holds']}、类别层 {o['category']['E3a']['holds']}；"
           f"E3b 技能层 {o['skill']['E3b']['holds']}、类别层 {o['category']['E3b']['holds']}")
     return 0
 
@@ -131,9 +139,13 @@ def run(data: str) -> int:
 def write_md(o: dict, path: str) -> None:
     yes = lambda v: "是" if v else "否"   # noqa: E731
     names = {"skill": "技能层", "category": "类别层"}
-    L = [f"# T49 · 英文 E3：{o['title']} 上的桥接验证\n",
-         f"> 由 `scripts/t49_english_e3.py` 生成，{o['meta']['run_at']}。按 `artifacts/t43_generality_plan.md` 第六节与改动 5 执行，只分析这一次。"
-         f"A = `{o['a']}`（GLM-4.7-Flash，旧），B = `{o['b']}`（GLM-5.3-Flash，新）；两边都成功的岗位 {o['n_docs']} 份"
+    qwen = o.get("pair") == "qwen"
+    L = [f"# T49 · {'Qwen 那一对（T55）的 E3' if qwen else '英文 E3'}：{o['title']} 上的桥接验证\n",
+         f"> 由 `scripts/t49_english_e3.py` 生成，{o['meta']['run_at']}。"
+         + ("按 `artifacts/t55_qwen_pair_plan.md` 第四节 Q3 执行（口径同 T43 第六节与改动 5），只分析这一次。" if qwen else
+            "按 `artifacts/t43_generality_plan.md` 第六节与改动 5 执行，只分析这一次。")
+         + f"A = `{o['a']}`（{o.get('name_a', 'GLM-4.7-Flash')}，旧），B = `{o['b']}`（{o.get('name_b', 'GLM-5.3-Flash')}，新）；"
+         f"两边都成功的岗位 {o['n_docs']} 份"
          f"（失败：A {o['failed_a']}、B {o['failed_b']}）。\n",
          f"## E3a 安慰剂（随机对半分 {o['meta']['R']} 次，真实变化为零）\n",
          "报出至少一处假变化的分割比例（平均假变化数）。受控 = 比例 ≤ 阈值。\n",
@@ -179,6 +191,7 @@ def self_test() -> int:
     b = sk["E3b"]
     assert "hard_0" in b["reference"] and set(b["naive_extra"]) >= {f"soft_{j}" for j in range(6)}, b
     assert b["holds"] and b["bridge_jaccard_mean"] > 0.6, b
+    assert all(t47.labels(d)[:2] == DATA[d][1:3] for d in DATA)     # GLM 一对的 label 不因 --pair 改变
     print(f"自检通过：naive 在安慰剂里不受控、bridge_reg 受控；真实月份里 naive 多报 {len(b['naive_extra'])} 个、"
           f"Jaccard {b['naive_jaccard']}，bridge 平均 {b['bridge_jaccard_mean']}")
     return 0
@@ -187,6 +200,7 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", choices=sorted(DATA))
+    ap.add_argument("--pair", choices=["glm", "qwen"], default="glm", help="glm = T43 的 GLM 一对；qwen = T55")
     ap.add_argument("--final", action="store_true", help="确认这是分析计划规定的那一次分析")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
@@ -194,7 +208,7 @@ def main() -> int:
         return self_test()
     if not (a.data and a.final):
         raise SystemExit("需要 --data，并加 --final 确认这是计划规定的那一次分析")
-    return run(a.data)
+    return run(a.data, a.pair)
 
 
 if __name__ == "__main__":

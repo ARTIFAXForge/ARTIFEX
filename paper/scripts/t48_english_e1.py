@@ -19,7 +19,9 @@
       只在 CPU 上算缓存里缺的字符串（默认 4 个线程，不和 4B 抢显卡），可以分几次补；都写 data/t48/（不进 git）
   后端 Python：  python scripts/t48_english_e1.py --final
   任一 Python：  python scripts/t48_english_e1.py --self-test
-输出：artifacts/t48_e1_skillspan.{md,json}
+--pair qwen（--strings 和 --final 都加）：按 artifacts/t55_qwen_pair_plan.md 第四节，对 Qwen 那一对做同一口径的 E1
+（两把尺子 = T55 导入的 state.json 里的旧、新模型，同 t47 --pair qwen）；嵌入缓存与 GLM 一对共用，只补缺的。
+输出：artifacts/t48_e1_skillspan.{md,json}；Qwen 那一对是 t48_e1_skillspan_qwen.{md,json}
 """
 from __future__ import annotations
 
@@ -112,12 +114,25 @@ def matched_en(sa: set, sb: set, level: str, sim=None) -> int:
     return len(exact) + len(pairs) + t41.greedy_semantic(left_a, left_b, sim, float(level.split("@")[1]))
 
 
+def runs_for(pair: str) -> dict:
+    """两把尺子的名字 → label。GLM 一对就是 RUNS；Qwen 那一对取 t47 的 labels（旧在前）。"""
+    if pair == "glm":
+        return RUNS
+    a, b, name_a, name_b = mod("t47").labels("ss", "qwen")
+    return {name_a: a, name_b: b}
+
+
+def pairs_for(runs: dict) -> list:
+    a, b = list(runs)
+    return [("专家", a), ("专家", b), (a, b)]
+
+
 def keyed(names) -> dict:
     l0 = {k for k in (mod("t47").norm_en(n) for n in names) if k}
     return {"L0": l0, "L2": {loose_en(k) for k in l0}, "L5": {mod("t43").category_en(k) for k in l0}}
 
 
-def load_sets():
+def load_sets(runs: dict = RUNS):
     """返回 {来源: {岗位: {L0, L2, L5, 另有专家的 skill、knowledge}}}、岗位总数、各运行读过的岗位数。"""
     docs = [json.loads(l) for l in io.open(DOCS, encoding="utf-8") if l.strip()]
     S = {"专家": {}}
@@ -125,7 +140,7 @@ def load_sets():
         S["专家"][d["record_id"]] = {**keyed(d["spans_skill"] + d["spans_knowledge"]),
                                     "skill": keyed(d["spans_skill"])["L2"], "knowledge": keyed(d["spans_knowledge"])["L2"]}
     seen = {}
-    for m, label in RUNS.items():
+    for m, label in runs.items():
         ok, seen[m] = mod("t47").readings(label)
         S[m] = {i: keyed(v) for i, v in ok.items()}
     return S, len(docs), seen
@@ -135,10 +150,10 @@ def all_strings(S: dict) -> list:
     return sorted({x for src in S.values() for d in src.values() for x in d["L2"]})
 
 
-def write_strings() -> int:
+def write_strings(pair: str = "glm") -> int:
     """后端 Python：把目前读到的全部 L2 字符串写给 --embed（只是名字列表，不算任何一致性）。"""
     os.makedirs(TMP, exist_ok=True)
-    s = all_strings(load_sets()[0])
+    s = all_strings(load_sets(runs_for(pair))[0])
     json.dump(s, io.open(STRINGS, "w", encoding="utf-8"), ensure_ascii=False)
     print(f"已写出 {os.path.relpath(STRINGS, W)}：{len(s)} 个字符串")
     return 0
@@ -197,10 +212,11 @@ def span_recall(E: dict, M: dict, ids: list, kind: str, lv: str, sim) -> float:
     return round(m / n, 4) if n else None
 
 
-def analyze() -> int:
+def analyze(pair: str = "glm") -> int:
     import numpy as np
-    S, n_docs, seen = load_sets()
-    if any(seen[m] < n_docs for m in RUNS):
+    runs = runs_for(pair)
+    S, n_docs, seen = load_sets(runs)
+    if any(seen[m] < n_docs for m in runs):
         raise SystemExit(f"读过的岗位：{seen}，要 {n_docs}：按计划两边都跑完后才分析一次")
     strings = json.load(io.open(CACHE_STR, encoding="utf-8")) if os.path.exists(CACHE_STR) else []
     miss = set(all_strings(S)) - set(strings)
@@ -208,42 +224,50 @@ def analyze() -> int:
         raise SystemExit(f"嵌入缓存缺 {len(miss)} 个字符串：先用有 torch 的 Python 跑 --embed")
     emb, index = np.load(CACHE_EMB), {s: k for k, s in enumerate(strings)}
     sim = lambda x, y: float(emb[index[x]] @ emb[index[y]])   # noqa: E731
-    ids = [i for i in S["专家"] if all(i in S[m] for m in RUNS)]
+    ids = [i for i in S["专家"] if all(i in S[m] for m in runs)]
     rng = random.Random(SEED)
     t35 = _load("t35", "t35_instruments.py")                 # boot_ci：与 T41 同一实现
     pairs = {}
-    for a, b in PAIRS:
+    for a, b in pairs_for(runs):
         t = pair_table(S[a], S[b], ids, sim)
         pairs[f"{a} vs {b}"] = {lv: {"mean_jaccard": round(float(np.mean(v["jaccard"])), 4),
                                      "ci": t35.boot_ci(v["jaccard"], rng), "micro_f1": v["micro_f1"]} for lv, v in t.items()}
     recall = {m: {kind: {lv: span_recall(S["专家"], S[m], ids, kind, lv, sim) for lv in ("L2", "L3", "L4@0.85")}
-                  for kind in ("skill", "knowledge")} for m in RUNS}
+                  for kind in ("skill", "knowledge")} for m in runs}
     size = {src: round(sum(len(S[src][i]["L0"]) for i in ids) / len(ids), 2) for src in S}
-    o = {"n_docs": len(ids), "failed": {m: seen[m] - len(S[m]) for m in RUNS}, "mean_set_size": size,
+    o = {"n_docs": len(ids), "failed": {m: seen[m] - len(S[m]) for m in runs}, "mean_set_size": size,
          "pairs": pairs, "span_recall": recall, "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds"),
                                                          "thresholds": list(THRESHOLDS), "seed": SEED}}
-    json.dump(o, io.open(os.path.join(paths.ARTIFACTS, "t48_e1_skillspan.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    write_md(o, os.path.join(paths.ARTIFACTS, "t48_e1_skillspan.md"))
-    print(f"已写出 artifacts/t48_e1_skillspan.{{md,json}}：{len(ids)} 份岗位")
+    tag = "" if pair == "glm" else "_qwen"
+    if pair == "qwen":
+        o.update(pair="qwen", runs=runs)
+    json.dump(o, io.open(os.path.join(paths.ARTIFACTS, f"t48_e1_skillspan{tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_md(o, os.path.join(paths.ARTIFACTS, f"t48_e1_skillspan{tag}.md"))
+    print(f"已写出 artifacts/t48_e1_skillspan{tag}.{{md,json}}：{len(ids)} 份岗位")
     return 0
 
 
 def write_md(o: dict, path: str) -> None:
-    L = ["# T48 · 英文 E1：SkillSpan 上的一致性（只描述）\n",
-         f"> 由 `scripts/t48_english_e1.py` 生成，{o['meta']['run_at']}。按 `artifacts/t43_generality_plan.md` 第四节 E1 与改动 4 执行，"
-         f"只分析这一次。两个模型都成功的岗位 {o['n_docs']} 份（失败：{o['failed']}）。每份岗位平均技能数：{o['mean_set_size']}。"
+    runs = o.get("runs", RUNS)
+    pairs = pairs_for(runs)
+    qwen = o.get("pair") == "qwen"
+    L = [f"# T48 · {'Qwen 那一对（T55）的 E1' if qwen else '英文 E1'}：SkillSpan 上的一致性（只描述）\n",
+         f"> 由 `scripts/t48_english_e1.py` 生成，{o['meta']['run_at']}。"
+         + ("按 `artifacts/t55_qwen_pair_plan.md` 第四节执行（口径同 T43 第四节 E1 与改动 4），" if qwen else
+            "按 `artifacts/t43_generality_plan.md` 第四节 E1 与改动 4 执行，")
+         + f"只分析这一次。两个模型都成功的岗位 {o['n_docs']} 份（失败：{o['failed']}）。每份岗位平均技能数：{o['mean_set_size']}。"
          "L4 的宽端只当上界。公开数据没有双标，人与人的一致性引用 SkillSpan 原文。\n",
-         "## 逐条 Jaccard 均值 [95% CI]（micro-F1）\n", "| 级别 | " + " | ".join(f"{a} 对 {b}" for a, b in PAIRS) + " |",
-         "|---|" + "---:|" * len(PAIRS)]
+         "## 逐条 Jaccard 均值 [95% CI]（micro-F1）\n", "| 级别 | " + " | ".join(f"{a} 对 {b}" for a, b in pairs) + " |",
+         "|---|" + "---:|" * len(pairs)]
     for lv in LEVELS:
         cells = []
-        for a, b in PAIRS:
+        for a, b in pairs:
             r = o["pairs"][f"{a} vs {b}"][lv]
             cells.append(f"{r['mean_jaccard']:.3f} [{r['ci'][0]:.3f}, {r['ci'][1]:.3f}]（{r['micro_f1']}）")
         L.append(f"| {NAMES[lv]} | " + " | ".join(cells) + " |")
     L += ["\n## 专家片段被模型配上的比例\n", "| 模型 | 片段 | L2 | L3 | L4 ≥0.85 |", "|---|---|---:|---:|---:|"]
     L += [f"| {m} | {'技能' if k == 'skill' else '知识'} | " + " | ".join(str(o["span_recall"][m][k][lv]) for lv in ("L2", "L3", "L4@0.85")) + " |"
-          for m in RUNS for k in ("skill", "knowledge")]
+          for m in runs for k in ("skill", "knowledge")]
     io.open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
 
 
@@ -262,7 +286,9 @@ def self_test() -> int:
     t = pair_table(E, M, ["d"], sim)
     assert t["L0"]["jaccard"] == [1 / 3] and t["L3"]["jaccard"] == [1.0], t
     assert span_recall(E, M, ["d"], "knowledge", "L3", sim) == 1.0
-    print("自检通过：宽松规则、整词包含、逐级放宽的配对个数、逐条 Jaccard 与片段召回都符合预期")
+    assert runs_for("glm") == RUNS and pairs_for(RUNS) == PAIRS          # GLM 一对的口径不因 --pair 改变
+    assert pairs_for({"Qwen2.5-7B-Instruct": "a", "Qwen3-8B": "b"})[2] == ("Qwen2.5-7B-Instruct", "Qwen3-8B")
+    print("自检通过：宽松规则、整词包含、逐级放宽的配对个数、逐条 Jaccard 与片段召回都符合预期；--pair 不改 GLM 一对")
     return 0
 
 
@@ -271,18 +297,19 @@ def main() -> int:
     ap.add_argument("--strings", action="store_true", help="后端 Python：写出要嵌入的字符串")
     ap.add_argument("--embed", action="store_true", help="有 torch 的 Python：在 CPU 上补算缺的嵌入")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--pair", choices=["glm", "qwen"], default="glm", help="glm = T43 的 GLM 一对；qwen = T55")
     ap.add_argument("--final", action="store_true", help="确认这是分析计划规定的那一次分析")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
     if a.strings:
-        return write_strings()
+        return write_strings(a.pair)
     if a.embed:
         return embed(a.threads)
     if not a.final:
         raise SystemExit("需要 --strings、--embed，或加 --final 确认这是计划规定的那一次分析")
-    return analyze()
+    return analyze(a.pair)
 
 
 if __name__ == "__main__":
