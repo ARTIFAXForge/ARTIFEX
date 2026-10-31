@@ -858,7 +858,7 @@ def notebook_json() -> dict:
             cell.update(execution_count=None, outputs=[])
         cells.append(cell)
     return {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-                                         "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
+                                         "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 4}   # 4.4 不要求单元 id
 
 
 def make_bundle(outdir: str) -> int:
