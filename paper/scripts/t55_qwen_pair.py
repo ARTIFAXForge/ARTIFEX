@@ -409,14 +409,24 @@ def ensure_model(tag: str) -> str:
     return d
 
 
+def vllm_env() -> tuple:
+    """vLLM 子进程的环境：不继承镜像预设的 VLLM_* 变量（魔搭镜像设了 VLLM_USE_MODELSCOPE=True，vLLM 就去导入
+    它的环境里没有的 modelscope；模型从本地目录读，用不到），服务的设置只由开关决定。返回 (环境, 去掉的变量名)。"""
+    removed = sorted(k for k in os.environ if k.startswith("VLLM_"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VLLM_")}
+    env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1", DO_NOT_TRACK="1")
+    return env, removed
+
+
 def cli_flags(vllm_cmd: str, server_py: str) -> set:
     """这一版 vLLM 认哪些开关：先看 `vllm serve --help=all`，没有就看 EngineArgs 的字段名。"""
-    p = run_cmd([vllm_cmd, "serve", "--help=all"], check=False, quiet=True)
+    env = vllm_env()[0]
+    p = run_cmd([vllm_cmd, "serve", "--help=all"], env=env, check=False, quiet=True)
     flags = set(re.findall(r"--[a-z0-9][a-z0-9-]+", p.stdout))
     if flags:
         return flags
     p = run_cmd([server_py, "-c", "import dataclasses, json; from vllm.engine.arg_utils import EngineArgs; "
-                 "print(json.dumps([f.name for f in dataclasses.fields(EngineArgs)]))"], check=False, quiet=True)
+                 "print(json.dumps([f.name for f in dataclasses.fields(EngineArgs)]))"], env=env, check=False, quiet=True)
     try:
         names = json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -463,8 +473,10 @@ def start_server(tag: str, vllm_cmd: str, server_py: str, state: dict):
     这个长度一经定下，所有模型都用它。"""
     model_dir = ensure_model(tag)
     flags = cli_flags(vllm_cmd, server_py)
-    env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1", DO_NOT_TRACK="1")
-    tries = [state["max_model_len"]] if "max_model_len" in state else [MAX_MODEL_LEN, MAX_MODEL_LEN_FALLBACK]
+    env, removed = vllm_env()
+    if removed:
+        log(f"vLLM 不继承镜像预设的 {', '.join(removed)}（服务设置只由开关决定）")
+    tries =[state["max_model_len"]] if "max_model_len" in state else [MAX_MODEL_LEN, MAX_MODEL_LEN_FALLBACK]
     reason = "error"
     for max_len in tries:
         clean_gpu()
@@ -1049,6 +1061,17 @@ async def self_test() -> int:
     assert "--no-enable-prefix-caching" not in server_args("qwen3_8b", "/m", 12288, set())
     assert MEMORY_RE.search("torch.OutOfMemoryError: CUDA out of memory") and not MEMORY_RE.search("ImportError: libcuda")
     assert UNSUPPORTED_RE.search("Model architectures ['Qwen3_5ForConditionalGeneration'] are not supported for now")
+    assert not UNSUPPORTED_RE.search("ImportError: Please install modelscope>=1.18.1 via `pip install modelscope>=1.18.1`")
+    saved = dict(os.environ)
+    os.environ.update(VLLM_USE_MODELSCOPE="True", VLLM_API_KEY="x")
+    try:
+        env, removed = vllm_env()
+        assert {"VLLM_USE_MODELSCOPE", "VLLM_API_KEY"} <= set(removed) and "VLLM_USE_MODELSCOPE" not in env
+        assert "VLLM_API_KEY" not in env and env["VLLM_NO_USAGE_STATS"] == "1" and env["HF_HUB_OFFLINE"] == "1"
+        assert env.get("PATH") == os.environ.get("PATH")
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
     bdir = tempfile.mkdtemp(prefix="t55_bundle_")
     make_bundle(bdir)
     with zipfile.ZipFile(os.path.join(bdir, "t55_bundle.zip")) as z:
