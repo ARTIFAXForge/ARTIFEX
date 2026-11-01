@@ -31,8 +31,10 @@ GROUPS = (("other", "other", REST), ("T", "technical: computer, software", "#2a7
           ("S", "soft: social, character", "#eb6834"))     # 先画其他，S、T 压在上面
 PAIRS = (("glm", "DeepSeek → GLM-5.3 (independent)"), ("4b", "DeepSeek → 4B (distilled)"))
 GLOSS = {"python": "Python", "责任心": "sense of responsibility", "沟通能力": "communication skills"}
-# 标签相对点的位置（点）和对齐；右侧一列点很密，离点远的标签用细引线连回去。Word 等办公软件落在密集处，不标名
-LABEL_AT = {"python": (-6, 0, "right", False), "责任心": (-12, -16, "right", True), "沟通能力": (4, 18, "left", True)}
+# 标签相对点的位置（点）和对齐，每栏一套；右侧一列点很密，离点远的标签用细引线连回去。Word 等办公软件落在密集处，不标名。
+# 4B 那栏的点整体偏上，两个标签放到顶上的空白处
+LABEL_AT = {"glm": {"python": (-6, 0, "right", False), "责任心": (-12, -16, "right", True), "沟通能力": (4, 18, "left", True)},
+            "4b": {"python": (-6, 0, "right", False), "责任心": (-36, 27, "right", True), "沟通能力": (-32, 37, "right", True)}}
 
 
 def main() -> int:
@@ -53,11 +55,11 @@ def main() -> int:
         for g, label, color in GROUPS:
             pts = [r for r in rows if (group_of.get(r["skill"]) or "other") == g]
             ax.scatter([r["verbatim_rate"] for r in pts], [r["rho"] for r in pts], s=20, color=color,
-                       edgecolors="white", linewidths=0.6, zorder=3 if g != "other" else 2, label=f"{label} ({len(pts)})")
+                       edgecolors="white", linewidths=0.6, zorder=3 if g != "other" else 2, label=label)   # 两栏技能数不同，图例不写个数
         for r in rows:
             name = GLOSS.get(r["skill"].lower())
             if name:
-                dx, dy, ha, line = LABEL_AT[r["skill"].lower()]
+                dx, dy, ha, line = LABEL_AT[pair][r["skill"].lower()]
                 ax.annotate(name, (r["verbatim_rate"], r["rho"]), xytext=(dx, dy), textcoords="offset points",
                             ha=ha, va="center", fontsize=6.5, color=INK, zorder=4,
                             arrowprops=dict(arrowstyle="-", color=INK2, lw=0.5, shrinkA=1, shrinkB=3) if line else None)

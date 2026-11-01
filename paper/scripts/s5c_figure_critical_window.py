@@ -62,8 +62,8 @@ def main() -> int:
             ax.plot(grid, y, color=color, linestyle=style, linewidth=1.6 if g else 1.2, label=f"{label} (n = {len(vals)})")
             at_mark[g] = float(ecdf(vals, [MARK])[0])
         ax.axvline(MARK, color=INK2, linewidth=0.8, linestyle=(0, (1, 2)), zorder=0)
-        ax.text(MARK * 1.12, 3, f"{MARK:,} postings per window:\nS {at_mark['S']:.0f}%, all {at_mark[None]:.0f}%, "
-                f"T {at_mark['T']:.0f}%", fontsize=6.5, color=INK2, va="bottom")
+        ax.text(MARK / 1.12, 97, f"{MARK:,} postings per window:\nS {at_mark['S']:.0f}%, all {at_mark[None]:.0f}%, "
+                f"T {at_mark['T']:.0f}%", fontsize=6.5, color=INK2, ha="right", va="top")   # 虚线左上角两栏都空着
         ax.set_xscale("log")
         ax.set_xlim(10, 1e5)
         ax.set_ylim(0, 100)
