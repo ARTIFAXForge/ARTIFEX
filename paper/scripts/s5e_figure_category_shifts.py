@@ -6,7 +6,8 @@
 空心 = 不显著。数字全部取自已经看过的一次性分析结果，不重算：
   中文：文档池 DeepSeek → GLM-5.3（t42_h8_glm）、DeepSeek → 4B（t42_h8_4b，4B 那次分析做完后才有）、
         T5 上 GLM-4.7 → GLM-5.3（t46_u1）、同一对加了定义（t54 的 h8c_def）、
-        7 月的 DeepSeek → 现在用同一个名字调用（t46_u2）和它关思考的附带一轮（t46_u2n）
+        7 月的 DeepSeek → 现在用同一个名字调用（t46_u2）和它关思考的附带一轮（t46_u2n）、
+        同一个 GLM-5.3 从 7 月流程换成团队现行流程（t58_pipeline_switch，11-03 加）
   英文：GLM-4.7 → GLM-5.3、Qwen2.5-7B → Qwen3-8B，各在 SkillSpan、NYC Jobs、USAJOBS 上（t47_e2_*）
 另有两行灰色参照：同一模型跑两遍（T5 上 GLM-5.3 r1 对 r2，NYC 上 Qwen3-8B r1 对 r2）。这两行的类别差以前没算过，
 在这里用登记过的同一套代码（t42 的 h8()、t47 的 e2()）第一次算，只描述，不是检验。
@@ -45,6 +46,8 @@ ROWS = (
     ("zh", "GLM-4.7 → GLM-5.3, definitions stated", "T5", "t54_definition_arm.json", ("descriptive", "h8c_def"), "switch"),
     ("zh", "DeepSeek July → same name now", "T5", "t46_u2.json", ("h8", "H8c", "categories"), "switch"),
     ("zh", "DeepSeek July → same name, thinking off", "T5", "t46_u2n.json", ("h8", "H8c", "categories"), "switch"),
+    ("zh", "GLM-5.3, July pipeline → current pipeline", "T5", "t58_pipeline_switch.json", ("descriptive", "h8", "H8c", "categories"),
+     "switch"),
     ("zh", "GLM-5.3 run twice", "T5", None, None, "rerun"),
     ("en", "GLM-4.7 → GLM-5.3", "SkillSpan", "t47_e2_ss.json", ("E_H8c", "categories"), "switch"),
     ("en", "GLM-4.7 → GLM-5.3", "NYC Jobs", "t47_e2_nyc.json", ("E_H8c", "categories"), "switch"),
