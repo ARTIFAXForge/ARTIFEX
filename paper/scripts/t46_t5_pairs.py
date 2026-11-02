@@ -11,10 +11,13 @@
   - U2c（次要）：H9，用 T33 改动 8 冻结的照抄率（t44 的 h9()）
   - 只描述：同一批岗位上换厂商（DeepSeek → GLM-5.3 r1）、蒸馏（DeepSeek → 4B）两对的显著个数并排；
     U2 另报接口报的模型名、带思考内容的比例、token 用量，与 7 月存档对比
+  - U2 的附带一轮（改动 2，有条件，只描述）：--pair u2n 用同样的口径比 7 月存档和同名关思考（dsv4flash_samename_nothink_r1），
+    另报「同名关思考 → 同名默认」一对（同一个模型，只差思考），用来分开「换了权重」和「默认开了思考」两件事
 
 用法（在 paper/ 下，用后端的 Python）：
   python scripts/t46_t5_pairs.py --pair u1 --final
   python scripts/t46_t5_pairs.py --pair u2 --final
+  python scripts/t46_t5_pairs.py --pair u2n --final   U2 的附带一轮，只描述
   python scripts/t46_t5_pairs.py --self-test        合成读数，不碰真实数据
 输出：artifacts/t46_<pair>.{md,json}
 """
@@ -55,10 +58,12 @@ TEACHER = "teacher_deepseek-v4-flash_prompt1.2.0"
 PAIRS = {
     "u1": ("T8_glm47flash_r1", "T8_glm53flash_r1", "U1 同一家升级：GLM-4.7-Flash → GLM-5.3-Flash"),
     "u2": (TEACHER, "T8_dsv4flash_samename_r1", "U2 同名重跑：7 月的 deepseek-v4-flash → 现在用同一个名字调用"),
+    "u2n": (TEACHER, "T8_dsv4flash_samename_nothink_r1", "U2 的附带一轮（只描述）：7 月的 deepseek-v4-flash → 同一个名字、关思考"),
 }
 BASELINE = ("T8_glm53flash_r1", "T8_glm53flash_r2")
 CONTEXT = {"换厂商：DeepSeek → GLM-5.3 r1": (TEACHER, "T8_glm53flash_r1"),
            "蒸馏：DeepSeek → 4B": (TEACHER, "4b_ckpt2100_T5_r1")}
+CONTEXT_U2N = {"只差思考：同名关思考 → 同名默认（开思考）": ("T8_dsv4flash_samename_nothink_r1", "T8_dsv4flash_samename_r1")}
 
 
 def attempted(name: str) -> int:
@@ -92,9 +97,9 @@ def keys_of(preds: dict, name: str, ids: list) -> dict:
     return {i: preds[name][i]["_skills"] for i in ids}
 
 
-def served_summary(ids: list) -> dict:
+def served_summary(ids: list, name: str = "T8_dsv4flash_samename_r1") -> dict:
     """U2 只描述：现在的回复（接口报的模型名、思考内容、token）与 7 月存档的同项。"""
-    now = [json.loads(l) for l in io.open(os.path.join(RUNS, "dsv4flash_samename_r1.jsonl"), encoding="utf-8") if l.strip()]
+    now = [json.loads(l) for l in io.open(os.path.join(RUNS, name[3:] + ".jsonl"), encoding="utf-8") if l.strip()]
     now = [r for r in now if r.get("status") == "succeeded" and r["record_id"] in set(ids)]
     july = {}
     for line in io.open(paths.external("corpus"), encoding="utf-8"):
@@ -134,7 +139,7 @@ def analyze(pair: str, preds: dict, group_of: dict, rates: dict | None) -> dict:
     if rates is not None:
         o["h9"] = t44.h9(A, B, rates, random.Random(t44.SEED))
     o["context"] = {}
-    for label, (x, y) in CONTEXT.items():
+    for label, (x, y) in {**CONTEXT, **(CONTEXT_U2N if pair == "u2n" else {})}.items():
         if x in preds and y in preds:
             cid = sorted(set(preds[x]) & set(preds[y]))
             r = full_paired(keys_of(preds, x, cid), keys_of(preds, y, cid), cid)
@@ -148,7 +153,8 @@ def write_md(o: dict, path: str) -> None:
     p = o["pair"].upper()
     L = [f"# T46 · {o['title']}\n",
          f"> 由 `scripts/t46_t5_pairs.py` 生成，{o['meta']['run_at']}。按 `artifacts/t43_generality_plan.md` 执行，只分析这一次。"
-         f"A = `{o['a']}`，B = `{o['b']}`，两边都成功的岗位 {o['n_docs']} 条。\n",
+         f"A = `{o['a']}`，B = `{o['b']}`，两边都成功的岗位 {o['n_docs']} 条。\n"
+         + ("\n> 这一轮按改动 2 只描述：下表的「成立」只是照 U2 的口径算出来，不作判定。\n" if o["pair"] == "u2n" else ""),
          "## 判定\n", "| 检验 | 结果 | 成立 |", "|---|---|---|",
          f"| {p}a 换尺子造出假变化 | {ta['significant']}/{ta['tested']} 个技能显著；同模型重跑 {ta['baseline_significant']}/"
          f"{ta['baseline_tested']}；单侧 Fisher p = {ta['fisher_p_one_sided']} | {yes(ta['holds'])} |",
@@ -187,10 +193,10 @@ def run(pair: str) -> int:
         raise SystemExit(f"{short} 还没读完 {need} 条：按计划每组在两边都跑完后才分析一次")
     preds = t17.load_predictions()
     group_of = json.load(io.open(t42.CATS, encoding="utf-8"))["group_of_skill"]
-    rates = json.load(io.open(t44.ANCHOR, encoding="utf-8"))["skills"] if pair == "u2" else None
+    rates = json.load(io.open(t44.ANCHOR, encoding="utf-8"))["skills"] if pair in ("u2", "u2n") else None
     o = analyze(pair, preds, group_of, rates)
-    if pair == "u2":
-        o["served"] = served_summary(sorted(set(preds[a]) & set(preds[b])))
+    if pair in ("u2", "u2n"):
+        o["served"] = served_summary(sorted(set(preds[a]) & set(preds[b])), b)
     o["meta"] = {"run_at": datetime.datetime.now().isoformat(timespec="seconds")}
     json.dump(o, io.open(os.path.join(paths.ARTIFACTS, f"t46_{pair}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     write_md(o, os.path.join(paths.ARTIFACTS, f"t46_{pair}.md"))
