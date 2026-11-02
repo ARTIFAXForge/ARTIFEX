@@ -67,7 +67,7 @@ LEGACY_COMMIT = "f00a4937d0244a8542dc4f0c99b7dd51606ea619"
 LEGACY_DIR = os.path.join(W, "data", "t8", "_legacy_backend", LEGACY_COMMIT[:7])
 DOCS = os.path.join(W, "data", "t8", "T8_docs.jsonl")
 RUNS = os.path.join(W, "data", "t8", "runs")
-RUNNER_VERSION = "t8-legacy/1.6.0"
+RUNNER_VERSION = "t8-legacy/1.7.0"
 ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"       # 7 月语料抽取用的官方地址（语料里 model_provider = api.deepseek.com）
 DEEPSEEK_PEAK_YUAN = {"hit": 0.04, "miss": 2.0, "out": 8.0}   # 每百万 token 的高峰价（官网 2026-10-29；空闲时段半价）
@@ -132,14 +132,29 @@ def sha(text: str) -> str:
 # 补定义臂（T54，10-31 加）：7 月提示词讲 soft_skill 的那一行后面多一句定义，别的一个字不改。主研究照旧用原提示词。
 DEFINITION_ANCHOR = "engineering_practice 用于工程工具、协议、方法和其他专业技术；soft_skill 用于沟通、协作等软技能。\n"
 DEFINITION_V1 = "岗位原文写明的品格和通用能力要求（如「有责任心」「吃苦耐劳」「抗压能力强」）也算技能，按原文抽出来；原文没写的不要补。\n"
+# 等级补定义臂（T57，11-03 加）：7 月提示词讲枚举值的那一行后面多一段等级的判定规则，原文照搬 prompts/operationalized_addendum.md
+# 的等级那一段，别的一个字不改；不加 T54 的品格定义，也不加技能粒度规则。
+LEVEL_ANCHOR = "level、skill category 和 requirement_type 必须使用输出 Schema 允许的枚举值。\n"
+LEVEL_DEFINITION_V1 = (
+    "岗位等级 level 按以下顺序判定，前一条能判定就不再看后一条：\n"
+    "1. 岗位名称或正文写明实习、实习生：intern。\n"
+    "2. 正文写明经验年限下限：应届、经验不限或 1–2 年为 junior；3–4 年为 intermediate；5–7 年为 senior；8 年及以上为 expert。"
+    "年限取下限，例如「3-5 年」按 3 年，「1 年以上」按 1 年。\n"
+    "3. 没写年限，但岗位名称中有明确的资历词：初级为 junior；中级为 intermediate；高级、资深为 senior；专家、首席为 expert。"
+    "经理、主管、专员、工程师本身不算资历词。\n"
+    "4. 以上都没有时，按职责判断：以执行、协助为主为 junior；独立负责完整模块或项目为 intermediate；带领团队或制定策略、标准为 senior。"
+    "不得因为证据不足而默认 intermediate。\n"
+    "年限与岗位名称冲突时，以年限为准。\n")
 
 
-def instructions_for(definition: bool = False) -> str:
-    if not definition:
-        return JOB_POSTING_EXTRACTION_INSTRUCTIONS
-    if JOB_POSTING_EXTRACTION_INSTRUCTIONS.count(DEFINITION_ANCHOR) != 1:
-        raise SystemExit("7 月提示词里找不到插定义的那一行")
-    return JOB_POSTING_EXTRACTION_INSTRUCTIONS.replace(DEFINITION_ANCHOR, DEFINITION_ANCHOR + DEFINITION_V1)
+def instructions_for(definition: bool = False, level: bool = False) -> str:
+    text = JOB_POSTING_EXTRACTION_INSTRUCTIONS
+    for on, anchor, extra in ((definition, DEFINITION_ANCHOR, DEFINITION_V1), (level, LEVEL_ANCHOR, LEVEL_DEFINITION_V1)):
+        if on:
+            if JOB_POSTING_EXTRACTION_INSTRUCTIONS.count(anchor) != 1:
+                raise SystemExit("7 月提示词里找不到插定义的那一行")
+            text = text.replace(anchor, anchor + extra)
+    return text
 
 
 def load_docs(subset: str, path: str = DOCS) -> list[dict]:
@@ -545,7 +560,7 @@ def config_diff(old: dict, new: dict) -> list:
 
 
 def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS, concurrency: int = 1,
-                no_thinking: bool = False, definition: bool = False) -> dict:
+                no_thinking: bool = False, definition: bool = False, level_definition: bool = False) -> dict:
     import openai
     import pydantic_ai
     cats = sorted({json.dumps([[f.code, f.display_name, f.description] for f in c], ensure_ascii=False)
@@ -561,7 +576,7 @@ def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS
         "label": label, "runner_version": RUNNER_VERSION, "model_name": model_name,
         "endpoint_hostname": "api.deepseek.com" if deepseek else "open.bigmodel.cn", "legacy_commit": LEGACY_COMMIT,
         "extractor_version": EXTRACTOR_VERSION, "prompt_version": PROMPT_VERSION, "schema_version": SCHEMA_VERSION,
-        "prompt_sha256": sha(instructions_for(definition)),
+        "prompt_sha256": sha(instructions_for(definition, level_definition)),
         "field_catalog_sha256": sha("\n".join(cats)), "field_catalogs_distinct": len(cats),
         "request": request,
         "versions": {"pydantic_ai": pydantic_ai.__version__, "openai": openai.__version__,
@@ -569,8 +584,9 @@ def fingerprint(label, model_name, subset, docs, catalogs, docs_path: str = DOCS
         "subset": subset, "docs": len(docs), "docs_sha256": hashlib.sha256(open(docs_path, "rb").read()).hexdigest(),
         "started_at": now(),
     }
-    if definition:                       # 只有补定义臂才多这一项，原来各次运行的指纹不变、照样能续跑
-        fp["prompt_variant"] = "definition-v1 (T54)"
+    variants = [v for on, v in ((definition, "definition-v1 (T54)"), (level_definition, "level-definition-v1 (T57)")) if on]
+    if variants:                         # 只有补定义臂才多这一项，原来各次运行的指纹不变、照样能续跑
+        fp["prompt_variant"] = " + ".join(variants)
     return fp
 
 
@@ -580,7 +596,7 @@ async def run(a, key: str) -> int:
     catalogs = field_catalogs(corpus_records(d["record_id"] for d in all_docs))
     provider = provider_of(a.model)
     fp = fingerprint(a.label, a.model, a.subset, all_docs, catalogs, a.docs,    # 指纹按全部文档算，--limit 试跑后可以接着跑
-                     a.concurrency, a.no_thinking, a.definition)
+                     a.concurrency, a.no_thinking, a.definition, a.level_definition)
     docs = all_docs[: a.limit] if a.limit else all_docs
     os.makedirs(runs, exist_ok=True)
     part = a.label
@@ -606,16 +622,18 @@ async def run(a, key: str) -> int:
     os.makedirs(os.path.join(runs, "_sessions"), exist_ok=True)   # 放子目录：T17 会读 runs 下所有的 *.jsonl
     with io.open(os.path.join(runs, "_sessions", f"{a.label}.sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": now(), "runner_version": RUNNER_VERSION, "concurrency": a.concurrency,
-                            "budget_yuan": budget, "patient": a.patient, "shard": a.shard, "definition": a.definition},
+                            "budget_yuan": budget, "patient": a.patient, "shard": a.shard, "definition": a.definition,
+                            "level_definition": a.level_definition},
                            ensure_ascii=False) + "\n")
     print(f"{a.model} · 抽取器 {EXTRACTOR_VERSION}（提交 {LEGACY_COMMIT[:7]}）" + (" · 补定义臂的提示词" if a.definition else "") +
+          (" · 等级补定义臂的提示词" if a.level_definition else "") +
           f" · {len(docs)} 条 → {part}.jsonl · 并发 {a.concurrency}" +
           (f" · 预算 {budget:g} 元（按高峰价估）" if budget is not None else ""), flush=True)
     raw_log = RawLog(os.path.join(runs, "_raw", a.label))
     model = (deepseek_model(a.model, key, raw_log=raw_log, no_thinking=a.no_thinking) if provider == "deepseek"
              else zhipu_model(a.model, key, raw_log=raw_log))
     try:
-        stats = await run_docs(make_extractor(model, a.model, instructions_for(a.definition)), docs, catalogs,
+        stats = await run_docs(make_extractor(model, a.model, instructions_for(a.definition, a.level_definition)), docs, catalogs,
                                os.path.join(runs, f"{part}.jsonl"),
                                raw_log=raw_log, concurrency=a.concurrency, provider=provider, budget_yuan=budget,
                                patient=a.patient)
@@ -683,6 +701,20 @@ async def self_test() -> int:
         assert "prompt_variant" not in fp0 and fp0["prompt_sha256"] == sha(JOB_POSTING_EXTRACTION_INSTRUCTIONS)
         assert fp1["prompt_sha256"] == sha(dfn) and config_diff(fp0, fp1) == ["prompt_sha256", "prompt_variant"], \
             config_diff(fp0, fp1)
+        # 1b′. 等级补定义臂（T57）：定义原文与 prompts/operationalized_addendum.md 的等级那一段逐字相同，只插在讲枚举值的那一行后面
+        add = io.open(os.path.join(W, "prompts", "operationalized_addendum.md"), encoding="utf-8").read()
+        tail = "年限与岗位名称冲突时，以年限为准。"
+        assert add[add.index("岗位等级 level"): add.index(tail) + len(tail)] + "\n" == LEVEL_DEFINITION_V1, "等级定义与补充定义文件对不上"
+        lvl = instructions_for(level=True)
+        assert lvl.count(LEVEL_DEFINITION_V1) == 1 and lvl.replace(LEVEL_DEFINITION_V1, "", 1) == JOB_POSTING_EXTRACTION_INSTRUCTIONS
+        assert lvl.index(LEVEL_DEFINITION_V1) == lvl.index(LEVEL_ANCHOR) + len(LEVEL_ANCHOR) and DEFINITION_V1 not in lvl
+        seen.clear()
+        stats_l = await run_docs(make_extractor(FunctionModel(replay), "fake", lvl), docs[:2], catalogs,
+                                 os.path.join(tmp, "level_definition.jsonl"), sleep=no_sleep)
+        assert stats_l["succeeded"] == 2 and seen[0][0].instructions == lvl, "等级补定义臂的系统提示不对"
+        fp2 = fingerprint("x", "glm-4.7-flash", "all", docs, catalogs, level_definition=True)
+        assert fp2["prompt_sha256"] == sha(lvl) and fp2["prompt_variant"] == "level-definition-v1 (T57)"
+        assert config_diff(fp0, fp2) == ["prompt_sha256", "prompt_variant"] and config_diff(fp1, fp2) == ["prompt_sha256", "prompt_variant"]
 
         # 1c. 分份：已成功的不管在哪个文件都跳过，失败的再试；份数不同会重叠，要等；合并后份文件移进 _merged/
         sd = tempfile.mkdtemp(prefix="t8_shard_", dir=tmp)
@@ -974,6 +1006,8 @@ def main() -> int:
     p.add_argument("--patient", action="store_true", help="排队、限流（如免费模型的 1305）时一直等下去，不放弃")
     p.add_argument("--definition", action="store_true",
                    help="补定义臂（T54）：提示词讲 soft_skill 的那一行后面多一句品格类的定义；要用新的 --label")
+    p.add_argument("--level-definition", action="store_true",
+                   help="等级补定义臂（T57）：提示词讲枚举值的那一行后面多一段等级判定规则；要用新的 --label")
     p.add_argument("--shard", help="k/n：只跑第 k 份（序号除以 n 余 k − 1），写到 <label>.s<k>of<n>.jsonl；几份各开一个窗口")
     p.add_argument("--merge-shards", action="store_true", help="把 --label 的各份接回 <label>.jsonl，份文件移进 _merged/")
     p.add_argument("--self-test", action="store_true")
