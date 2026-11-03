@@ -4,19 +4,83 @@
     .rule { padding: 8px 12px; margin-bottom: 12px; border-left: 4px solid #2a78d6; background: #f5f9ff; }
     .htx-text { white-space: pre-wrap; }
     .cols { display: flex; flex-wrap: nowrap; gap: 16px; align-items: flex-start; }
-    .col-text { flex: 0 0 55%; min-width: 0; max-height: 78vh; overflow-y: auto; }
+    .col-text { flex: 0 0 55%; min-width: 0; height: 78vh; display: flex; flex-direction: column; gap: 12px; }
+    .pane-jd { flex: 0 0 auto; max-height: 60%; overflow-y: auto; margin-bottom: 0 !important; }
+    .pane-ref { flex: 1 1 0; min-height: 0; overflow-y: auto; margin-bottom: 0 !important; }
     .col-form { flex: 1 1 45%; min-width: 0; max-height: 78vh; overflow-y: auto; padding-right: 4px; }
+    .ref { background: #fafafa; }
+    .ref * { font-size: 13px !important; line-height: 1.55 !important; }
+    .ref ul, .ref ol { margin: 2px 0 6px !important; padding-left: 20px !important; }
+    .ref ul { list-style: disc outside !important; }
+    .ref ol { list-style: decimal outside !important; }
+    .ref ul ul { list-style: circle outside !important; }
+    .ref li { display: list-item !important; margin: 2px 0 !important; }
+    .ref b { font-weight: 600; }
+    .ref .cs-h { font-weight: 600; margin: 10px 0 2px; color: #111827; }
+    .ref .cs-note { margin-top: 8px; color: #b45309; }
   </Style>
   <View className="rule">
     <Header value="盲标：只根据左边的岗位名称和 JD 原文独立作答。看不到、也不要去查任何模型结果。"/>
   </View>
   <View className="cols">
     <View className="col-text">
-      <View className="card">
+      <View className="card pane-jd">
         <Header value="岗位名称"/>
         <Text name="title" value="$title"/>
         <Header value="JD 原文"/>
         <Text name="jd_text" value="$jd_text"/>
+      </View>
+      <View className="card ref pane-ref">
+        <Header value="速查：照这个标就行（完整规则见《标注细则》）"/>
+        <HyperText name="cheatsheet" value="&lt;div class=&quot;cs-h&quot;&gt;① 领域：按「做什么」选，不按公司所在行业&lt;/div&gt;
+&lt;ul&gt;
+&lt;li&gt;看&lt;b&gt;篇幅最多&lt;/b&gt;的主要职责；名称和职责对不上，以职责为准。容易混的几组见最下面&lt;/li&gt;
+&lt;li&gt;两类都像：选一个，把握选「中」。「其他或无法判断」只用于 JD 只有一两句、多个岗位分不出主次、确实不属于前 30 类&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;cs-h&quot;&gt;② 等级：按顺序，前一条能判就不看后一条&lt;/div&gt;
+&lt;ol&gt;
+&lt;li&gt;在招&lt;b&gt;实习生&lt;/b&gt; → 实习（转正前的「实习期」不算）&lt;/li&gt;
+&lt;li&gt;写了&lt;b&gt;经验年限&lt;/b&gt;（范围取下限）：应届 / 不限 / 1–2 年 → 初级｜3–4 年 → 中级｜5–7 年 → 高级｜8 年及以上 → 专家&lt;br&gt;
+多个年限看总工作经验，没写总经验取最大的；「X 年以上经验优先」也算&lt;/li&gt;
+&lt;li&gt;没写年限，名称里有&lt;b&gt;初级 / 中级 / 高级 / 资深 / 专家 / 首席&lt;/b&gt; → 对应等级（经理、主管、专员、工程师、总监、负责人不算）&lt;/li&gt;
+&lt;li&gt;都没有 → &lt;b&gt;按职责判断「这个岗位一般招什么资历的人」&lt;/b&gt;
+&lt;ul&gt;
+&lt;li&gt;带团队、管部门、定策略 → 往高判｜独立负责一整块、不带人 → 中级｜协助、执行具体事务 → 往低判&lt;/li&gt;
+&lt;li&gt;「负责……」不等于独立负责；名称只作参考；不要一律选同一级&lt;/li&gt;
+&lt;li&gt;JD 几乎没内容、实在判断不了 → 也选最可能的一级，把握选「低」&lt;/li&gt;
+&lt;/ul&gt;&lt;/li&gt;
+&lt;/ol&gt;
+&lt;ul&gt;
+&lt;li&gt;年限和名称冲突，以年限为准；学历、薪资不决定等级；多个岗位按第一个或篇幅最多的判，把握选「低」&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;cs-h&quot;&gt;③④ 技能：复制含技能的短语，&lt;b&gt;不用拆、不用整理格式&lt;/b&gt;&lt;/div&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;b&gt;全文都看&lt;/b&gt;：任职要求、岗位职责、加分项都要看，职责里写到的技能也要标&lt;/li&gt;
+&lt;li&gt;&lt;b&gt;照抄短语&lt;/b&gt;：「熟练使用 Excel、PPT」「具备良好的沟通能力和团队合作精神」「程序的编写、测试」「英语或日语口语佳」都直接复制，脚本会拆开、补全、去掉「熟练、良好」这类词&lt;/li&gt;
+&lt;li&gt;&lt;b&gt;只复制技能那一段&lt;/b&gt;：句子里夹着学历、专业、年限、出差、笼统的工作内容（如「完成领导交办的工作」），这些不复制&lt;/li&gt;
+&lt;li&gt;&lt;b&gt;举了例子写例子&lt;/b&gt;：「了解 ERP 系统（如 SAP、用友）」→ 复制「SAP、用友」；只给了上位词才写上位词：「熟悉一门编程语言」→ 编程语言&lt;/li&gt;
+&lt;li&gt;写了「优先、加分、者优先、更佳」→ ④ 加分栏；其余 → ③ 必需栏；拿不准放必需&lt;/li&gt;
+&lt;li&gt;只标 JD 里写了的，不凭常识补；不同技能之间别用空格隔开&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;cs-h&quot;&gt;⑤ 把握程度&lt;/div&gt;
+&lt;ul&gt;
+&lt;li&gt;高：都有把握｜中：有一项要权衡｜低：信息很少、多个岗位，或有一项基本靠猜&lt;/li&gt;
+&lt;li&gt;按规则选「证据不足」不算没把握；拿不准的地方写一句备注&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;cs-h&quot;&gt;① 领域：容易混的几组&lt;/div&gt;
+&lt;ul&gt;
+&lt;li&gt;自测、写单元测试 → 软件开发｜测试开发、QA → 软件测试｜运维、DevOps、实施、技术支持 → IT 运维&lt;/li&gt;
+&lt;li&gt;数据分析、BI、数仓 → 数据与分析｜算法、机器学习、NLP、CV 研发 → 人工智能&lt;/li&gt;
+&lt;li&gt;产品、需求 → 产品管理｜进度、成本、交付 → 项目管理&lt;/li&gt;
+&lt;li&gt;店铺、商品、平台流量 → 电商运营｜新媒体、短视频、社群、用户 → 内容与用户运营｜投放、品牌、SEO/SEM → 市场与品牌&lt;/li&gt;
+&lt;li&gt;成交、拓客（含地产、课程销售）→ 销售与商务拓展｜客服、售后咨询 → 客户服务&lt;/li&gt;
+&lt;li&gt;企业内部财务 → 财务与会计｜金融机构的专业业务 → 金融业务（以拉客户、卖产品为主 → 销售）&lt;/li&gt;
+&lt;li&gt;行政、文秘、总经理助理 → 行政与综合支持｜总经理、负责人、管培生 → 综合经营管理&lt;/li&gt;
+&lt;li&gt;设备安装调试维修（含现场服务）→ 生产与制造｜机械电气研发设计 → 机械与电气工程｜芯片、电路、硬件研发 → 硬件与电子&lt;/li&gt;
+&lt;li&gt;实体产品的质检、品质 → 质量管理｜法务、合同、非金融机构的风控 → 法务与合规&lt;/li&gt;
+&lt;li&gt;拿不准时，鼠标停在右边的领域选项上，可以看到每一类的判定说明&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div class=&quot;cs-note&quot;&gt;不用任何 AI 工具；不和别人对答案；从 Label All Tasks 进入，不要挑着标&lt;/div&gt;" inline="true"/>
       </View>
     </View>
     <View className="col-form">
@@ -58,7 +122,7 @@
         </Choices>
       </View>
       <View className="card">
-        <Header value="② 岗位等级（规则见标注规程第三节）"/>
+        <Header value="② 岗位等级（按左下速查 ② 的顺序判）"/>
         <Choices name="level" toName="jd_text" choice="single-radio" showInline="true" required="true"
                  requiredMessage="请选择岗位等级">
           <Choice value="intern" html="实习（intern）" hint="岗位名称或正文写明实习"/>
@@ -69,12 +133,12 @@
         </Choices>
       </View>
       <View className="card">
-        <Header value="③ 必需技能：每个技能单独一条按回车；也可以一次输入多个，用顿号「、」隔开（不要用斜杠）"/>
+        <Header value="③ 必需技能：复制含技能的短语，不用拆、不用整理格式（见左下速查）"/>
         <TextArea name="skills_required" toName="jd_text" rows="1" editable="true"
-                  placeholder="例如：Python，或 Java、Go、Python（按回车）"/>
-        <Header value="④ 优先/加分技能：JD 写了「优先、加分、者优先」的；输入方法同上；没有就留空"/>
+                  placeholder="例如：程序的编写、测试（按回车）"/>
+        <Header value="④ 优先/加分技能：写了「优先、加分、者优先」的；复制方法同上；没有就留空"/>
         <TextArea name="skills_preferred" toName="jd_text" rows="1" editable="true"
-                  placeholder="例如：CPA（按回车）"/>
+                  placeholder="例如：有 CPA 证书者优先（按回车）"/>
       </View>
       <View className="card">
         <Header value="⑤ 整体把握程度"/>

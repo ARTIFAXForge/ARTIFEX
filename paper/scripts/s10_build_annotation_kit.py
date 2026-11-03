@@ -42,6 +42,72 @@ def fields():
     return [(f["code"], f["display_name"], f.get("description", "")) for f in y["fields"]]
 
 
+def cheatsheet(with_insufficient: bool) -> str:
+    """左栏 JD 下方的速查。大家基本只看这里就开始标，所以它要能单独用：按右栏的填写顺序排，规则写全、带例子。
+    内容与《标注细则》一致，改规则时两边一起改。用 HyperText 是为了能加粗、分条（静态内容，不引用任务数据）。"""
+    insufficient = ("JD 几乎没内容、实在判断不了 → <b>证据不足</b>。在两级之间犹豫不算：选一个，把握选「中」或「低」"
+                    if with_insufficient else
+                    "JD 几乎没内容、实在判断不了 → 也选最可能的一级，把握选「低」")
+    # 顺序：每条都要用的规则在前（领域原则、等级、技能），拿不准时才查的领域对照表放最后
+    html = f"""
+<div class="cs-h">① 领域：按「做什么」选，不按公司所在行业</div>
+<ul>
+<li>看<b>篇幅最多</b>的主要职责；名称和职责对不上，以职责为准。容易混的几组见最下面</li>
+<li>两类都像：选一个，把握选「中」。「其他或无法判断」只用于 JD 只有一两句、多个岗位分不出主次、确实不属于前 30 类</li>
+</ul>
+<div class="cs-h">② 等级：按顺序，前一条能判就不看后一条</div>
+<ol>
+<li>在招<b>实习生</b> → 实习（转正前的「实习期」不算）</li>
+<li>写了<b>经验年限</b>（范围取下限）：应届 / 不限 / 1–2 年 → 初级｜3–4 年 → 中级｜5–7 年 → 高级｜8 年及以上 → 专家<br>
+多个年限看总工作经验，没写总经验取最大的；「X 年以上经验优先」也算</li>
+<li>没写年限，名称里有<b>初级 / 中级 / 高级 / 资深 / 专家 / 首席</b> → 对应等级（经理、主管、专员、工程师、总监、负责人不算）</li>
+<li>都没有 → <b>按职责判断「这个岗位一般招什么资历的人」</b>
+<ul>
+<li>带团队、管部门、定策略 → 往高判｜独立负责一整块、不带人 → 中级｜协助、执行具体事务 → 往低判</li>
+<li>「负责……」不等于独立负责；名称只作参考；不要一律选同一级</li>
+<li>{insufficient}</li>
+</ul></li>
+</ol>
+<ul>
+<li>年限和名称冲突，以年限为准；学历、薪资不决定等级；多个岗位按第一个或篇幅最多的判，把握选「低」</li>
+</ul>
+<div class="cs-h">③④ 技能：复制含技能的短语，<b>不用拆、不用整理格式</b></div>
+<ul>
+<li><b>全文都看</b>：任职要求、岗位职责、加分项都要看，职责里写到的技能也要标</li>
+<li><b>照抄短语</b>：「熟练使用 Excel、PPT」「具备良好的沟通能力和团队合作精神」「程序的编写、测试」「英语或日语口语佳」都直接复制，脚本会拆开、补全、去掉「熟练、良好」这类词</li>
+<li><b>只复制技能那一段</b>：句子里夹着学历、专业、年限、出差、笼统的工作内容（如「完成领导交办的工作」），这些不复制</li>
+<li><b>举了例子写例子</b>：「了解 ERP 系统（如 SAP、用友）」→ 复制「SAP、用友」；只给了上位词才写上位词：「熟悉一门编程语言」→ 编程语言</li>
+<li>写了「优先、加分、者优先、更佳」→ ④ 加分栏；其余 → ③ 必需栏；拿不准放必需</li>
+<li>只标 JD 里写了的，不凭常识补；不同技能之间别用空格隔开</li>
+</ul>
+<div class="cs-h">⑤ 把握程度</div>
+<ul>
+<li>高：都有把握｜中：有一项要权衡｜低：信息很少、多个岗位，或有一项基本靠猜</li>
+<li>按规则选「证据不足」不算没把握；拿不准的地方写一句备注</li>
+</ul>
+<div class="cs-h">① 领域：容易混的几组</div>
+<ul>
+<li>自测、写单元测试 → 软件开发｜测试开发、QA → 软件测试｜运维、DevOps、实施、技术支持 → IT 运维</li>
+<li>数据分析、BI、数仓 → 数据与分析｜算法、机器学习、NLP、CV 研发 → 人工智能</li>
+<li>产品、需求 → 产品管理｜进度、成本、交付 → 项目管理</li>
+<li>店铺、商品、平台流量 → 电商运营｜新媒体、短视频、社群、用户 → 内容与用户运营｜投放、品牌、SEO/SEM → 市场与品牌</li>
+<li>成交、拓客（含地产、课程销售）→ 销售与商务拓展｜客服、售后咨询 → 客户服务</li>
+<li>企业内部财务 → 财务与会计｜金融机构的专业业务 → 金融业务（以拉客户、卖产品为主 → 销售）</li>
+<li>行政、文秘、总经理助理 → 行政与综合支持｜总经理、负责人、管培生 → 综合经营管理</li>
+<li>设备安装调试维修（含现场服务）→ 生产与制造｜机械电气研发设计 → 机械与电气工程｜芯片、电路、硬件研发 → 硬件与电子</li>
+<li>实体产品的质检、品质 → 质量管理｜法务、合同、非金融机构的风控 → 法务与合规</li>
+<li>拿不准时，鼠标停在右边的领域选项上，可以看到每一类的判定说明</li>
+</ul>
+<div class="cs-note">不用任何 AI 工具；不和别人对答案；从 Label All Tasks 进入，不要挑着标</div>
+""".strip()
+    return "\n".join([
+        '      <View className="card ref pane-ref">',
+        '        <Header value="速查：照这个标就行（完整规则见《标注细则》）"/>',
+        f'        <HyperText name="cheatsheet" value="{escape(html)}" inline="true"/>',
+        "      </View>",
+    ])
+
+
 def build_config(with_insufficient: bool) -> str:
     fs = fields()
     field_choices = "\n".join(
@@ -52,8 +118,9 @@ def build_config(with_insufficient: bool) -> str:
         for v in levels)
     if with_insufficient:
         level_choices += ('\n          <Choice value="insufficient_evidence" html="证据不足" '
-                          'hint="没写年限、名称里也没有资历词时选这个"/>')
-    # 左右两栏：左边岗位名称和 JD 原文，右边全部输入项；两栏各自滚动，标注时不用上下来回翻。
+                          'hint="只在 JD 几乎没内容、看完全文也判断不了大概资历时选"/>')
+    # 左右两栏：左栏上半是岗位名称和 JD 原文（最多占六成高度）、下半是速查，右栏是全部输入项；
+    # 三块各自滚动，标注时不用上下来回翻。
     # 只改版式，控件的 name / toName / 取值都不变，已有的标注不受影响。
     return f"""<View>
   <Style>
@@ -61,20 +128,33 @@ def build_config(with_insufficient: bool) -> str:
     .rule {{ padding: 8px 12px; margin-bottom: 12px; border-left: 4px solid #2a78d6; background: #f5f9ff; }}
     .htx-text {{ white-space: pre-wrap; }}
     .cols {{ display: flex; flex-wrap: nowrap; gap: 16px; align-items: flex-start; }}
-    .col-text {{ flex: 0 0 55%; min-width: 0; max-height: 78vh; overflow-y: auto; }}
+    .col-text {{ flex: 0 0 55%; min-width: 0; height: 78vh; display: flex; flex-direction: column; gap: 12px; }}
+    .pane-jd {{ flex: 0 0 auto; max-height: 60%; overflow-y: auto; margin-bottom: 0 !important; }}
+    .pane-ref {{ flex: 1 1 0; min-height: 0; overflow-y: auto; margin-bottom: 0 !important; }}
     .col-form {{ flex: 1 1 45%; min-width: 0; max-height: 78vh; overflow-y: auto; padding-right: 4px; }}
+    .ref {{ background: #fafafa; }}
+    .ref * {{ font-size: 13px !important; line-height: 1.55 !important; }}
+    .ref ul, .ref ol {{ margin: 2px 0 6px !important; padding-left: 20px !important; }}
+    .ref ul {{ list-style: disc outside !important; }}
+    .ref ol {{ list-style: decimal outside !important; }}
+    .ref ul ul {{ list-style: circle outside !important; }}
+    .ref li {{ display: list-item !important; margin: 2px 0 !important; }}
+    .ref b {{ font-weight: 600; }}
+    .ref .cs-h {{ font-weight: 600; margin: 10px 0 2px; color: #111827; }}
+    .ref .cs-note {{ margin-top: 8px; color: #b45309; }}
   </Style>
   <View className="rule">
     <Header value="盲标：只根据左边的岗位名称和 JD 原文独立作答。看不到、也不要去查任何模型结果。"/>
   </View>
   <View className="cols">
     <View className="col-text">
-      <View className="card">
+      <View className="card pane-jd">
         <Header value="岗位名称"/>
         <Text name="title" value="$title"/>
         <Header value="JD 原文"/>
         <Text name="jd_text" value="$jd_text"/>
       </View>
+{cheatsheet(with_insufficient)}
     </View>
     <View className="col-form">
       <View className="card">
@@ -85,19 +165,19 @@ def build_config(with_insufficient: bool) -> str:
         </Choices>
       </View>
       <View className="card">
-        <Header value="② 岗位等级（规则见标注规程第三节）"/>
+        <Header value="② 岗位等级（按左下速查 ② 的顺序判）"/>
         <Choices name="level" toName="jd_text" choice="single-radio" showInline="true" required="true"
                  requiredMessage="请选择岗位等级">
 {level_choices}
         </Choices>
       </View>
       <View className="card">
-        <Header value="③ 必需技能：每个技能单独一条按回车；也可以一次输入多个，用顿号「、」隔开（不要用斜杠）"/>
+        <Header value="③ 必需技能：复制含技能的短语，不用拆、不用整理格式（见左下速查）"/>
         <TextArea name="skills_required" toName="jd_text" rows="1" editable="true"
-                  placeholder="例如：Python，或 Java、Go、Python（按回车）"/>
-        <Header value="④ 优先/加分技能：JD 写了「优先、加分、者优先」的；输入方法同上；没有就留空"/>
+                  placeholder="例如：程序的编写、测试（按回车）"/>
+        <Header value="④ 优先/加分技能：写了「优先、加分、者优先」的；复制方法同上；没有就留空"/>
         <TextArea name="skills_preferred" toName="jd_text" rows="1" editable="true"
-                  placeholder="例如：CPA（按回车）"/>
+                  placeholder="例如：有 CPA 证书者优先（按回车）"/>
       </View>
       <View className="card">
         <Header value="⑤ 整体把握程度"/>
@@ -151,34 +231,28 @@ GUIDE = """# 盲标标注规程（T5 独立测试集 · T6 一致性）
 | | 5–7 年 | 高级 `senior` |
 | | 8 年及以上 | 专家 `expert` |
 | 3 | 没写年限，但名称里有明确的资历词：初级 / 中级 / 高级、资深 / 专家、首席 | 对应等级 |
-| 4 | 以上都没有 | **T5：选「证据不足」**；T6：选你认为最可能的等级，把握程度选「低」 |
+| 4 | 以上都没有 | **按职责和要求综合判断**（见下）；JD 几乎没内容、实在判断不了：T5 选「证据不足」，T6 选最可能的等级、把握程度选「低」 |
 
 - 年限和名称冲突时，**以年限为准**（如「高级专员，1 年以上经验」→ 初级）
 - 「经理」「主管」「专员」「工程师」本身不算资历词，要看年限
 - 年限取**下限**：「3-5 年」按 3 年，「1 年以上」按 1 年
+- 第 4 条怎么判：按常识想「这个岗位一般招什么资历的人」，主要看职责，名称只作参考
+  - 带团队、管理下属、负责整个部门或业务线、制定策略 → 往高判；独立负责一块业务或一个项目、不带人 → 中级；协助、执行具体事务 → 往低判
+  - JD 里几乎都写「负责……」，要看负责的是一整块，还是其中的具体事务
+  - 不要用固定的默认值（比如看不出就一律选同一级）；在两级之间犹豫时选更可能的那个，把握程度选「中」或「低」
+- 「证据不足」只在看完全文也判断不了大概资历时选（JD 只有一两句话，或几乎都是公司介绍）
 
 ## 四、技能
 
-**每个技能单独一条**，输入后按回车。分两栏：必需技能、优先/加分技能（JD 写了「优先、加分、者优先、更佳」的放这里）。
+**复制含技能的短语，不用拆、不用整理格式。** 分两栏：必需技能、优先/加分技能（写了「优先、加分、者优先、更佳」的放这里；拿不准放必需）。
 
-**写什么**：
+1. **全文都看**：任职要求、岗位职责、加分项都要看，职责里写到的技能也要标
+2. **照抄短语**：「熟练使用 Excel、PPT」「具备良好的沟通能力和团队合作精神」「程序的编写、测试」都直接复制；拆开、补全省略的部分、去掉「熟练、良好、者优先」这类词和年限，都由评测脚本统一处理
+3. **只复制技能那一段**：学历、专业、年限、年龄性别、出差倒班、笼统的工作内容（如「完成领导交办的工作」）不算技能，不复制
+4. **举了例子写例子**：「了解 ERP 系统（如 SAP、用友）」→ 复制「SAP、用友」；只给了上位词才写上位词：「熟悉一门编程语言」→ 编程语言
+5. **只标 JD 里写了的**，不凭常识补
 
-| 类型 | 写 | 例 |
-|---|---|---|
-| 专业技能、工具、语言 | ✅ | Python、SAP、Excel、PCB设计、供应链管理 |
-| 通用能力 | ✅ 保留「能力」二字 | 沟通能力、学习能力、抗压能力 |
-| 明确要求的行业/领域经验 | ✅ | 半导体行业经验、招聘经验 |
-| 证书、执照 | ✅ | CPA、PMP、驾照 |
-| 学历、专业、工作年限 | ❌ 不算技能 | 本科、计算机专业、3 年经验 |
-
-**怎么写**（和系统的命名规则一致，这样评测时才不会因为写法不同被判错）：
-
-1. **去掉要求语气和程度词**：具备、具有、拥有、熟悉、掌握、精通、熟练，以及强、较强、良好、优秀、突出
-   - 「具备较强的学习能力」→ `学习能力`；「熟练使用 Excel」→ `Excel`；「上进心强」→ `进取心`
-2. **但不要删掉会改变概念的词**：「强化学习」仍是 `强化学习`；「Python数据分析」不能写成 `Python`
-3. **JD 分开列的就分开写，不要合并成上位词**：「熟悉 Java/Go/C++」→ `Java`、`Go`、`C++` 三条，**不要**写成 `编程语言`
-4. **JD 只给了上位词的就写上位词**：「熟悉至少一门编程语言」→ `编程语言`
-5. 同一个技能只写一次；既在要求里又在加分项里的，放必需技能
+要标的技能包括：工具软件、编程语言、专业技能和知识、通用能力（沟通、学习、抗压、责任心等）、外语、证书执照、明确要求的行业或职能经验。
 
 ## 五、把握程度与备注
 
