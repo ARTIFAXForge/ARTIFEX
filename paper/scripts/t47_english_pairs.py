@@ -249,7 +249,7 @@ def run_qwen() -> int:
     return 0
 
 
-T61_STATE = os.path.join(EN, "runs", "_t59_C", "state.json")      # t59_modelscope.py --import-results 放进来的第 C 组记录
+T61_STATE = os.path.join(EN, "runs", "_t61_C2", "state.json")     # T61 改动 1：t62_modelscope.py --import-results 放进来的第 C2 组记录
 
 
 def run_qwen35(state_path: str | None = None) -> int:
