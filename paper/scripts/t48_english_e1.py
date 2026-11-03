@@ -115,10 +115,10 @@ def matched_en(sa: set, sb: set, level: str, sim=None) -> int:
 
 
 def runs_for(pair: str) -> dict:
-    """两把尺子的名字 → label。GLM 一对就是 RUNS；Qwen 那一对取 t47 的 labels（旧在前）。"""
+    """两把尺子的名字 → label。GLM 一对就是 RUNS；Qwen 的两对（T55 的 qwen、T61 的 qwen35）取 t47 的 labels（旧在前）。"""
     if pair == "glm":
         return RUNS
-    a, b, name_a, name_b = mod("t47").labels("ss", "qwen")
+    a, b, name_a, name_b = mod("t47").labels("ss", pair)
     return {name_a: a, name_b: b}
 
 
@@ -238,9 +238,9 @@ def analyze(pair: str = "glm") -> int:
     o = {"n_docs": len(ids), "failed": {m: seen[m] - len(S[m]) for m in runs}, "mean_set_size": size,
          "pairs": pairs, "span_recall": recall, "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds"),
                                                          "thresholds": list(THRESHOLDS), "seed": SEED}}
-    tag = "" if pair == "glm" else "_qwen"
-    if pair == "qwen":
-        o.update(pair="qwen", runs=runs)
+    tag = {"glm": "", "qwen": "_qwen", "qwen35": "_qwen35"}[pair]
+    if pair in ("qwen", "qwen35"):
+        o.update(pair=pair, runs=runs)
     json.dump(o, io.open(os.path.join(paths.ARTIFACTS, f"t48_e1_skillspan{tag}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     write_md(o, os.path.join(paths.ARTIFACTS, f"t48_e1_skillspan{tag}.md"))
     print(f"已写出 artifacts/t48_e1_skillspan{tag}.{{md,json}}：{len(ids)} 份岗位")
@@ -250,11 +250,13 @@ def analyze(pair: str = "glm") -> int:
 def write_md(o: dict, path: str) -> None:
     runs = o.get("runs", RUNS)
     pairs = pairs_for(runs)
-    qwen = o.get("pair") == "qwen"
-    L = [f"# T48 · {'Qwen 那一对（T55）的 E1' if qwen else '英文 E1'}：SkillSpan 上的一致性（只描述）\n",
+    pair = o.get("pair")
+    who = {"qwen": "Qwen 那一对（T55）的 E1", "qwen35": "Qwen3.5-9B 探索组（T61）的 E1"}.get(pair, "英文 E1")
+    L = [f"# T48 · {who}：SkillSpan 上的一致性（只描述）\n",
          f"> 由 `scripts/t48_english_e1.py` 生成，{o['meta']['run_at']}。"
-         + ("按 `artifacts/t55_qwen_pair_plan.md` 第四节执行（口径同 T43 第四节 E1 与改动 4），" if qwen else
-            "按 `artifacts/t43_generality_plan.md` 第四节 E1 与改动 4 执行，")
+         + {"qwen": "按 `artifacts/t55_qwen_pair_plan.md` 第四节执行（口径同 T43 第四节 E1 与改动 4），",
+            "qwen35": "按 `artifacts/t61_qwen35_exploratory_plan.md` 执行（探索性，口径同 T43 第四节 E1 与改动 4），"}.get(
+             pair, "按 `artifacts/t43_generality_plan.md` 第四节 E1 与改动 4 执行，")
          + f"只分析这一次。两个模型都成功的岗位 {o['n_docs']} 份（失败：{o['failed']}）。每份岗位平均技能数：{o['mean_set_size']}。"
          "L4 的宽端只当上界。公开数据没有双标，人与人的一致性引用 SkillSpan 原文。\n",
          "## 逐条 Jaccard 均值 [95% CI]（micro-F1）\n", "| 级别 | " + " | ".join(f"{a} 对 {b}" for a, b in pairs) + " |",
@@ -287,6 +289,7 @@ def self_test() -> int:
     assert t["L0"]["jaccard"] == [1 / 3] and t["L3"]["jaccard"] == [1.0], t
     assert span_recall(E, M, ["d"], "knowledge", "L3", sim) == 1.0
     assert runs_for("glm") == RUNS and pairs_for(RUNS) == PAIRS          # GLM 一对的口径不因 --pair 改变
+    assert runs_for("qwen35") == {"Qwen3-8B": "ss_qwen3_8b_r1", "Qwen3.5-9B": "ss_qwen35_9b_r1"}   # T61
     assert pairs_for({"Qwen2.5-7B-Instruct": "a", "Qwen3-8B": "b"})[2] == ("Qwen2.5-7B-Instruct", "Qwen3-8B")
     print("自检通过：宽松规则、整词包含、逐级放宽的配对个数、逐条 Jaccard 与片段召回都符合预期；--pair 不改 GLM 一对")
     return 0
@@ -297,7 +300,8 @@ def main() -> int:
     ap.add_argument("--strings", action="store_true", help="后端 Python：写出要嵌入的字符串")
     ap.add_argument("--embed", action="store_true", help="有 torch 的 Python：在 CPU 上补算缺的嵌入")
     ap.add_argument("--threads", type=int, default=4)
-    ap.add_argument("--pair", choices=["glm", "qwen"], default="glm", help="glm = T43 的 GLM 一对；qwen = T55")
+    ap.add_argument("--pair", choices=["glm", "qwen", "qwen35"], default="glm",
+                    help="glm = T43 的 GLM 一对；qwen = T55；qwen35 = T61（Qwen3-8B → Qwen3.5-9B，探索性）")
     ap.add_argument("--final", action="store_true", help="确认这是分析计划规定的那一次分析")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()

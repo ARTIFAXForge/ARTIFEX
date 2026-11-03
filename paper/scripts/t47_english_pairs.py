@@ -21,6 +21,7 @@ E3 用 t49 --pair qwen，E1 用 t48 --pair qwen。
   python scripts/t47_english_pairs.py --data nyc --final       NYC Jobs
   python scripts/t47_english_pairs.py --data uj --final        USAJOBS
   python scripts/t47_english_pairs.py --pair qwen --data all --final    T55：三份数据和 Q1、Q2
+  python scripts/t47_english_pairs.py --pair qwen35 --data all --final  T61（探索性）：Qwen3-8B → Qwen3.5-9B，同样的算法只描述
   python scripts/t47_english_pairs.py --self-test
 输出：artifacts/t47_e2_<data>.{md,json}；Qwen 那一对是 t47_e2_<data>_qwen.{md,json} 和 t47_qwen_summary.{md,json}
 """
@@ -95,6 +96,8 @@ def labels(data: str, pair: str = "glm") -> tuple:
     """(A 的 label, B 的 label, A 的模型名, B 的模型名)；Qwen 那一对的 A 是旧模型。"""
     if pair == "glm":
         return DATA[data][1], DATA[data][2], "GLM-4.7-Flash", "GLM-5.3-Flash"
+    if pair == "qwen35":                      # T61：T55 原定的那一对，旧 = T55 已有的 Qwen3-8B 运行，新 = Qwen3.5-9B
+        return f"{data}_qwen3_8b_r1", f"{data}_qwen35_9b_r1", QWEN["qwen3_8b"], QWEN["qwen35_9b"]
     old, new = qwen_pair()
     return f"{data}_{old}_r1", f"{data}_{new}_r1", QWEN[old], QWEN[new]
 
@@ -146,10 +149,11 @@ def e2(A: list, B: list) -> dict:
 
 def write_md(o: dict, path: str) -> None:
     yes = lambda v: "是" if v else "否"   # noqa: E731
-    qwen = o.get("pair") == "qwen"
-    L = [f"# T47 · {'Qwen 那一对（T55）' if qwen else '英文复现'}：{o['title']}\n",
+    who = {"qwen": "Qwen 那一对（T55）", "qwen35": "Qwen3.5-9B 探索组（T61，只描述）"}.get(o.get("pair"), "英文复现")
+    plan = {"qwen": "t55_qwen_pair_plan", "qwen35": "t61_qwen35_exploratory_plan"}.get(o.get("pair"), "t43_generality_plan")
+    L = [f"# T47 · {who}：{o['title']}\n",
          f"> 由 `scripts/t47_english_pairs.py` 生成，{o['meta']['run_at']}。"
-         f"按 `artifacts/{'t55_qwen_pair_plan' if qwen else 't43_generality_plan'}.md` 执行，只分析这一次。"
+         f"按 `artifacts/{plan}.md` 执行，只分析这一次。"
          f"A = `{o['a']}`（{o.get('name_a', 'GLM-4.7-Flash')}），B = `{o['b']}`（{o.get('name_b', 'GLM-5.3-Flash')}）；"
          f"两边都成功的岗位 {o['n_docs']} 份。\n",
          f"- **逐技能**：任一把尺子出现 ≥ {MIN_EVENTS} 次的 {o['skills_tested']} 个技能里，{o['skills_significant']} 个抽取率显著不同（BH 5%）。",
@@ -177,9 +181,9 @@ def run(data: str, pair: str = "glm") -> dict:
     ids = [i for i in ids_all if i in ra and i in rb]
     o = {"data": data, "title": title, "a": a, "b": b, **e2([ra[i] for i in ids], [rb[i] for i in ids]),
          "failed_a": na - len(ra), "failed_b": nb - len(rb), "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds")}}
-    tag = "" if pair == "glm" else "_qwen"
-    if pair == "qwen":
-        o.update(pair="qwen", name_a=name_a, name_b=name_b)
+    tag = {"glm": "", "qwen": "_qwen", "qwen35": "_qwen35"}[pair]
+    if pair in ("qwen", "qwen35"):
+        o.update(pair=pair, name_a=name_a, name_b=name_b)
         if data == "nyc":                             # Q1：同一模型重跑做参照（计划第四节）
             r2 = b.replace("_r1", "_r2")
             rr, n2 = readings(r2)
@@ -211,15 +215,19 @@ def qwen_summary(per: dict, state: dict) -> dict:
             "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds")}}
 
 
-def write_summary_md(s: dict, path: str) -> None:
+def write_summary_md(s: dict, path: str, pair: str = "qwen") -> None:
     yes = lambda v: "是" if v else "否"   # noqa: E731
     q1, q2, ri = s["Q1"], s["Q2"], s["rerun_identical"]
-    L = [f"# T47 · Qwen 那一对（T55）：{s['old']} → {s['new']}\n",
-         f"> 由 `scripts/t47_english_pairs.py --pair qwen` 生成，{s['meta']['run_at']}。按 `artifacts/t55_qwen_pair_plan.md` 第四节执行，"
-         f"只分析这一次。实际用的是 {'主选' if s['pair'] == 'main' else '备选'}的一对。\n",
-         f"- **Q1（主要）换代的假变化超出重跑噪声**：NYC 上换代 {q1['significant']}/{q1['tested']} 个技能显著，同一模型重跑 "
+    t61 = pair == "qwen35"                    # T61 是探索性的：同样的算法，只描述，不算登记的检验
+    kind = "（探索性，只描述）" if t61 else "（主要）"
+    L = [f"# T47 · {'Qwen3.5-9B 探索组（T61）' if t61 else 'Qwen 那一对（T55）'}：{s['old']} → {s['new']}\n",
+         f"> 由 `scripts/t47_english_pairs.py --pair {pair}` 生成，{s['meta']['run_at']}。按 "
+         f"`artifacts/{'t61_qwen35_exploratory_plan' if t61 else 't55_qwen_pair_plan'}.md` 执行，"
+         + ("只分析这一次。T55 原定的那一对，旧模型用 T55 已有的运行。\n" if t61 else
+            f"只分析这一次。实际用的是 {'主选' if s['pair'] == 'main' else '备选'}的一对。\n"),
+         f"- **Q1{kind}换代的假变化超出重跑噪声**：NYC 上换代 {q1['significant']}/{q1['tested']} 个技能显著，同一模型重跑 "
          f"{q1['rerun_significant']}/{q1['rerun_tested']}；单侧 Fisher p = {q1['fisher_p_one_sided']}；成立：{yes(q1['holds'])}。",
-         f"- **Q2（主要）E-H8c**：成立的数据 {', '.join(q2['holds_in']) or '无'}（{q2['n_holds']}/3）；至少 2 份成立算支持：{yes(q2['supported'])}。",
+         f"- **Q2{kind}E-H8c**：成立的数据 {', '.join(q2['holds_in']) or '无'}（{q2['n_holds']}/3）；至少 2 份成立算支持：{yes(q2['supported'])}。",
          "- **逐技能（E2/E2′）**：" + "；".join(f"{d} {v['significant']}/{v['tested']}（{v['n_docs']} 份）" for d, v in s["E2"].items()) + "。",
          f"- **NYC 新模型 r1 对 r2 逐字相同**：{ri['identical']}/{ri['both_ok']}。\n",
          "## 各运行（只描述）\n", "| 运行 | 岗位 | 成功 | 两次都失败 | 格式第一次就通过 | 输入 token 中位数 | 输出 token 中位数 |",
@@ -238,6 +246,25 @@ def run_qwen() -> int:
     json.dump(s, io.open(os.path.join(paths.ARTIFACTS, "t47_qwen_summary.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     write_summary_md(s, os.path.join(paths.ARTIFACTS, "t47_qwen_summary.md"))
     print(f"已写出 artifacts/t47_qwen_summary.{{md,json}}：Q1 {s['Q1']['holds']}，Q2 {s['Q2']['n_holds']}/3 → 支持 {s['Q2']['supported']}")
+    return 0
+
+
+T61_STATE = os.path.join(EN, "runs", "_t59_C", "state.json")      # t59_modelscope.py --import-results 放进来的第 C 组记录
+
+
+def run_qwen35(state_path: str | None = None) -> int:
+    """T61（探索性，只描述）：Qwen3-8B → Qwen3.5-9B，三份数据的 E2/E2′、E-H8c，NYC 上对照 Qwen3.5-9B 的 r1 对 r2。"""
+    state_path = state_path or T61_STATE
+    if not os.path.exists(state_path):
+        raise SystemExit("没有 T61 的记录：先用 t59_modelscope.py --import-results 导入魔搭第 C 组的结果")
+    state = json.load(io.open(state_path, encoding="utf-8"))
+    if state.get("stopped"):
+        raise SystemExit(f"T61 停在「{state['stopped']}」：Qwen3.5-9B 没有跑起来，没有可分析的")
+    per = {d: run(d, "qwen35") for d in ("ss", "nyc", "uj")}
+    s = qwen_summary(per, {**state, "pair": "main"})
+    json.dump(s, io.open(os.path.join(paths.ARTIFACTS, "t47_qwen35_summary.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_summary_md(s, os.path.join(paths.ARTIFACTS, "t47_qwen35_summary.md"), "qwen35")
+    print(f"已写出 artifacts/t47_qwen35_summary.{{md,json}}（探索性）：Q1 {s['Q1']['holds']}，E-H8c {s['Q2']['n_holds']}/3")
     return 0
 
 
@@ -315,6 +342,36 @@ def qwen_self_test(rng) -> None:
         prof = s["runs"]["nyc_qwen25_7b_r1"]
         assert prof["failed_both"] == 1 and prof["succeeded"] == 299 and 0.7 < prof["first_pass_share"] < 0.8, prof
         assert os.path.exists(os.path.join(paths.ARTIFACTS, "t47_e2_uj_qwen.md")) and s["pilot"]["qwen35_9b"]["feasible"] is False
+        # --pair qwen35（T61）：旧 = 上面那份 Qwen3-8B r1，新 = Qwen3.5-9B；只在 ss 上植入软技能偏移
+        assert labels("ss", "qwen35") == ("ss_qwen3_8b_r1", "ss_qwen35_9b_r1", "Qwen3-8B", "Qwen3.5-9B")
+        st61 = os.path.join(tmp, "runs", "_t59_C", "state.json")
+        try:
+            run_qwen35(st61)
+            raise AssertionError("没有 T61 的记录时应停下")
+        except SystemExit:
+            pass
+        for d in DATA:
+            old = [json.loads(l) for l in io.open(os.path.join(tmp, "runs", f"{d}_qwen3_8b_r1.jsonl"), encoding="utf-8")]
+            outs = {f"{d}_qwen35_9b_r1": old} | ({"nyc_qwen35_9b_r2": old} if d == "nyc" else {})
+            for label, rows in outs.items():
+                with io.open(os.path.join(tmp, "runs", f"{label}.jsonl"), "w", encoding="utf-8") as f:
+                    for r in rows:
+                        if d == "ss" and r["status"] == "succeeded":
+                            r = {**r, "skills": [x for x in r["skills"] if x["name"] not in soft or rng.random() < 0.3]}
+                        f.write(json.dumps({**r, "status": "succeeded"} if r["status"] == "failed" else r) + "\n")
+        os.makedirs(os.path.dirname(st61))
+        json.dump({"arm": "C", "rung": [12288, []], "pilot": {"qwen35_9b": {"feasible": True}}}, io.open(st61, "w", encoding="utf-8"))
+        assert run_qwen35(st61) == 0
+        s35 = json.load(io.open(os.path.join(paths.ARTIFACTS, "t47_qwen35_summary.json"), encoding="utf-8"))
+        assert s35["old"] == "Qwen3-8B" and s35["new"] == "Qwen3.5-9B" and s35["Q2"]["holds_in"] == ["ss"], s35["Q2"]
+        assert os.path.exists(os.path.join(paths.ARTIFACTS, "t47_e2_nyc_qwen35.json"))
+        assert json.load(io.open(os.path.join(paths.ARTIFACTS, "t47_qwen_summary.json"), encoding="utf-8")) == s, "T55 的结果不应被改动"
+        json.dump({"arm": "C", "stopped": "qwen35_9b infeasible"}, io.open(st61, "w", encoding="utf-8"))
+        try:
+            run_qwen35(st61)
+            raise AssertionError("T61 没跑起来时应停下")
+        except SystemExit:
+            pass
         json.dump({"pair": "main", "stopped": "qwen3_8b infeasible"}, io.open(T55_STATE, "w", encoding="utf-8"))
         try:
             qwen_pair()
@@ -328,7 +385,8 @@ def qwen_self_test(rng) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", choices=sorted(DATA) + ["all"])
-    ap.add_argument("--pair", choices=["glm", "qwen"], default="glm", help="glm = T43 的 GLM 一对；qwen = T55")
+    ap.add_argument("--pair", choices=["glm", "qwen", "qwen35"], default="glm",
+                    help="glm = T43 的 GLM 一对；qwen = T55；qwen35 = T61（Qwen3-8B → Qwen3.5-9B，探索性）")
     ap.add_argument("--final", action="store_true", help="确认这是分析计划规定的那一次分析")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
@@ -336,10 +394,10 @@ def main() -> int:
         return self_test()
     if not (a.data and a.final):
         raise SystemExit("需要 --data，并加 --final 确认这是计划规定的那一次分析")
-    if a.pair == "qwen":
+    if a.pair in ("qwen", "qwen35"):
         if a.data != "all":
-            raise SystemExit("Qwen 那一对按 T55 计划三份数据一起做：用 --data all")
-        return run_qwen()
+            raise SystemExit("Qwen 的一对三份数据一起做：用 --data all")
+        return run_qwen() if a.pair == "qwen" else run_qwen35()
     if a.data == "all":
         raise SystemExit("GLM 一对每份数据各自分析：--data ss|nyc|uj")
     run(a.data)
