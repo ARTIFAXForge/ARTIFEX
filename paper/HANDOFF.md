@@ -44,6 +44,8 @@
   - E：T63，GoEmotions 补定义（9 个人最说不准的类别写区分规则）。号 2，D 之后。
   - F：T64，GoEmotions 要求引用原文。号 2，E 之后。
   - 上传包：`t62_bundle.zip`（C2、D、E，用 `scripts/t62_modelscope.py --make-bundle` 生成）和 `t64_bundle.zip`（F，用 `scripts/t64_modelscope.py --make-bundle` 生成）。
+  - 现在用的是 1.1.0（22:49）：魔搭默认源上 quack-kernels 0.6.5 的安装包坏了，官方 PyPI 又读超时，所以随包带上核对过的官方安装包，默认源不行就依次换清华、腾讯镜像。
+  - 重新打包要联网下载这个安装包，或者用环境变量 `T62_WHEEL_CACHE` 指向已经下好的目录。
 - **登记表**：最后四条依次是：
   - T61 改动 1、T62、T63 的计划和运行脚本（17:26）；
   - T64 的计划和运行脚本（22:09）；
