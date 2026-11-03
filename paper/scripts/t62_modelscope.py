@@ -19,6 +19,13 @@ GoEmotions 用 T59 抽好的 10,000 条（随包上传，sha256 与 T59 记的�
             python scripts/t62_modelscope.py --import-results <zip>    把云上打包的结果放进 data/
   魔搭实例   bash /mnt/workspace/run_t62.sh D        （后台跑，日志 /mnt/workspace/t62_D.log；E、C2 同理）
 编排这一层只用标准库；抽取在单独的 client 环境里（同 T59）。
+
+1.1.0（2026-11-03 夜，只改装环境）：C2 第一次开机时，魔搭默认源给的 quack-kernels 0.6.5 安装包和官方校验值对不上，
+pip 拒绝安装；改用官方 PyPI 又读超时。所以：
+  - 随包带上 PyPI 官方的那个安装包（大小、sha256 核对，和 pip 期望的官方值一致），版本清单里这一行改成用它；
+  - 默认源装不上时依次改用清华、腾讯镜像，最后才是官方 PyPI；pip 的超时放宽到 180 秒、重试 10 次；
+  - 记录和核对环境时，这个包照旧写成「名字==版本」。
+包的版本与 T55 记下的完全相同；抽取、设置、运行名都不变。
 """
 from __future__ import annotations
 
@@ -45,7 +52,7 @@ W = paths.PAPER
 SCRIPTS = paths.SCRIPTS
 EN = os.path.join(W, "data", "english")
 GE_DIR = os.path.join(W, "data", "goemotions")
-RUNNER_VERSION = "t62-modelscope/1.0.0"
+RUNNER_VERSION = "t62-modelscope/1.1.0"
 
 
 def _load(name: str, file: str):
@@ -82,6 +89,12 @@ JOBS = {
 MODEL_ROOTS = ["/mnt/workspace/qwen_pair", "/mnt/workspace/t59_A", "/mnt/workspace/t59_B", "/mnt/workspace/t59_C",
                "/mnt/workspace/t62_C2", "/mnt/workspace/t62_D", "/mnt/workspace/t62_E"]   # 这个号上以前下过权重的地方
 DTYPE_RE = re.compile(r"bfloat16|bf16|dtype", re.IGNORECASE)
+# 随包带的官方安装包：包名 → (版本, 文件名, 大小, sha256)。数字取自 PyPI 官方（https://pypi.org/pypi/quack-kernels/0.6.5/json）
+WHEELS = {"quack-kernels": ("0.6.5", "quack_kernels-0.6.5-py3-none-any.whl", 729615,
+                            "df1ddd31366c82eb9692fe087c671209189dcbde53c909c81a865d4ee66b158d")}
+WHEEL_DIR = os.path.join(W, "data", "wheels")
+MIRRORS = (None, "https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.cloud.tencent.com/pypi/simple", "https://pypi.org/simple")
+PIP_TIMEOUT, PIP_RETRIES = "180", "10"
 
 
 def set_work(arm: str) -> None:
@@ -194,6 +207,123 @@ def ensure_model(tag: str) -> str:
             finally:
                 t55.WORK = saved
     return t55.ensure_model(tag)
+
+
+# ─── 装环境（1.1.0） ───────────────────────────────────────────────
+
+def canon(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def wheel_for(pkg: str) -> str | None:
+    return next((p for p in WHEELS if canon(p) == canon(pkg)), None)
+
+
+def fix_lock(src: str | None = None, dst: str | None = None, wheel_dir: str | None = None) -> list:
+    """按 T55 记下的版本清单写这一组的 vllm_freeze.txt；WHEELS 里的包改成用随包带的官方安装包（先核对大小和 sha256）。"""
+    src = src or os.path.join(t59.T55_RECORDS, "vllm_freeze.txt")
+    dst, wheel_dir = dst or wpath("vllm_freeze.txt"), wheel_dir or WHEEL_DIR
+    out, used = [], []
+    for line in io.open(src, encoding="utf-8").read().split():
+        pkg, sep, ver = line.partition("==")
+        hit = wheel_for(pkg) if sep else None
+        if hit:
+            v, fn, size, sha = WHEELS[hit]
+            if ver != v:
+                raise SystemExit(f"T55 记下的 {pkg} 是 {ver}，随包带的是 {v}：先停下")
+            path = os.path.abspath(os.path.join(wheel_dir, fn))
+            if not (os.path.exists(path) and os.path.getsize(path) == size and t55.sha256_file(path) == sha):
+                raise SystemExit(f"随包带的 {fn} 不在，或大小、sha256 和 PyPI 官方记的不一致：先停下")
+            line = f"{pkg} @ file://{path}"
+            used.append(fn)
+        out.append(line)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with io.open(dst, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out) + "\n")
+    return used
+
+
+_FREEZE = t55.freeze
+
+
+def freeze_normalized(pip: list) -> list:
+    """pip freeze 把随包安装的包写成「名字 @ file://…」：记录、核对环境时写回「名字==版本」（版本同 T55，文件核对过 sha256）。"""
+    out = []
+    for line in _FREEZE(pip):
+        hit = wheel_for(line.split(" @ ", 1)[0].strip()) if " @ " in line else None
+        out.append(f"{hit}=={WHEELS[hit][0]}" if hit else line)
+    return sorted(out)
+
+
+t55.freeze = freeze_normalized                       # t55.env_guard 记录、核对时用它
+
+
+def ensure_venv_chain(name: str, pins: list, impl=None) -> tuple:
+    """t55.ensure_venv：默认源装不上，依次改用清华、腾讯镜像，最后官方 PyPI；用完还原 PIP_INDEX_URL。"""
+    impl = impl or t55.ensure_venv
+    saved, errors = os.environ.get("PIP_INDEX_URL"), []
+
+    def restore():
+        if saved is None:
+            os.environ.pop("PIP_INDEX_URL", None)
+        else:
+            os.environ["PIP_INDEX_URL"] = saved
+    try:
+        for url in MIRRORS:
+            restore()
+            if url:
+                os.environ["PIP_INDEX_URL"] = url
+                t55.log(f"{name} 环境：改用 {url} 再装一次")
+            try:
+                return impl(name, pins)
+            except SystemExit as error:
+                errors.append(f"{url or '默认源'}：{str(error)[-400:]}")
+                t55.log(f"{name} 环境在{url or '默认源'}上没装成")
+        raise SystemExit(f"{name} 环境在默认源、清华镜像、腾讯镜像和官方 PyPI 上都没装成：\n" + "\n".join(errors))
+    finally:
+        restore()
+
+
+def server_python_chain() -> tuple:
+    """t55.server_python；它装 vLLM 环境时用上面的退路。"""
+    original = t55.ensure_venv
+    t55.ensure_venv = lambda name, pins: ensure_venv_chain(name, pins, original)
+    try:
+        return t55.server_python()
+    finally:
+        t55.ensure_venv = original
+
+
+def ensure_envs() -> tuple:
+    """两个环境，版本同 T55 记下的。返回 (client python, client pip, server python, vllm 命令, server pip)。"""
+    os.environ.setdefault("PIP_DEFAULT_TIMEOUT", PIP_TIMEOUT)
+    os.environ.setdefault("PIP_RETRIES", PIP_RETRIES)
+    t59.seed_locks()
+    used = fix_lock()
+    if used:
+        t55.log(f"版本清单里 {', '.join(used)} 改用随包带的官方安装包（大小、sha256 已核对）")
+    client_py, client_pip = ensure_venv_chain("client59", t59.CLIENT_PINS)
+    server_py, vllm_cmd, server_pip = server_python_chain()
+    return client_py, client_pip, server_py, vllm_cmd, server_pip
+
+
+def wheel_bytes(fn: str) -> bytes:
+    """打包用：随包带的安装包。先找 T62_WHEEL_CACHE（默认系统临时目录下的 t62_wheels），没有就从 PyPI 官方下载；大小、sha256 都要对。"""
+    pkg = next(p for p, v in WHEELS.items() if v[1] == fn)
+    ver, _, size, sha = WHEELS[pkg]
+    cache = os.environ.get("T62_WHEEL_CACHE", os.path.join(tempfile.gettempdir(), "t62_wheels"))
+    path = os.path.join(cache, fn)
+    if not (os.path.exists(path) and os.path.getsize(path) == size and t55.sha256_file(path) == sha):
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{pkg}/{ver}/json", timeout=60) as r:
+            url = next(u["url"] for u in json.loads(r.read())["urls"] if u["filename"] == fn)
+        os.makedirs(cache, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=300) as r, open(path + ".part", "wb") as f:
+            shutil.copyfileobj(r, f)
+        os.replace(path + ".part", path)
+    data = open(path, "rb").read()
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
+        raise SystemExit(f"{fn} 的大小或 sha256 和 PyPI 官方记的不一致，先停下")
+    return data
 
 
 # ─── 编排（实例里跑；只用标准库） ─────────────────────────────────────
@@ -390,13 +520,11 @@ def run_arm(arm: str) -> int:
         place_sample()
     gpu = t55.gpu_info()
     t55.log(f"显卡：{gpu['name']}，{gpu['memory']}，驱动 {gpu['driver']}")
-    t59.seed_locks()
     t55_env = t55.load_json(os.path.join(t59.T55_RECORDS, "env_first.json"), {})
     if (t55_env.get("gpu"), t55_env.get("python")) != (gpu["name"], sys.version.split()[0]):
         t55.log(f"注意：显卡或 Python 与 T55 不同（T55：{t55_env.get('gpu')}、{t55_env.get('python')}；这次：{gpu['name']}、"
                 f"{sys.version.split()[0]}），只记下")
-    client_py, client_pip = t59.ensure_venv("client59", t59.CLIENT_PINS)
-    server_py, vllm_cmd, server_pip = t59.server_python()
+    client_py, client_pip, server_py, vllm_cmd, server_pip = ensure_envs()
     t55.env_guard(gpu, server_pip, client_pip)
     with io.open(wpath("sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": t55.stamp(), "runner_version": RUNNER_VERSION, "arm": arm, "gpu": gpu}, ensure_ascii=False) + "\n")
@@ -527,6 +655,10 @@ def make_bundle(outdir: str) -> int:
                 data = data.replace(b"\r\n", b"\n")          # 云上是 Linux；内容和哈希不因换行改变
             z.writestr(f"paper/{rel}", data)
             manifest[f"paper/{rel}"] = hashlib.sha256(data).hexdigest()
+        for _v, fn, _size, _sha in WHEELS.values():
+            data = wheel_bytes(fn)
+            z.writestr(f"paper/data/wheels/{fn}", data)
+            manifest[f"paper/data/wheels/{fn}"] = hashlib.sha256(data).hexdigest()
         z.writestr("MANIFEST.json", json.dumps({"runner_version": RUNNER_VERSION, "files": manifest}, indent=1))
     with io.open(os.path.join(outdir, "run_t62.sh"), "w", encoding="utf-8", newline="\n") as f:
         f.write(RUN_SH)
@@ -692,7 +824,8 @@ async def self_test() -> int:
     assert concurrency("ge") == 32 == t59.CONCURRENCY["A"] and concurrency("nyc") == 16 == t55.CONCURRENCY
     flow_test()
     bundle_test()
-    print("自检通过：E 的提示只在锚点前多一段、只写 9 个目标类别；D、C2 的请求与 T59 A 组、T55 逐字相同，E 只差系统提示；"
+    env_test()
+    print("自检通过（1.1.0 装环境：清单替换与校验、freeze 写回、镜像依次退）；E 的提示只在锚点前多一段、只写 9 个目标类别；D、C2 的请求与 T59 A 组、T55 逐字相同，E 只差系统提示；"
           "4 位权重清单的取法和停下的条件；起服务的各档；编排（D 试跑与判定、两次机会、接着跑、C2 不试跑和 20 小时上限、"
           "E 两个模型）；打包与收回")
     return 0
@@ -701,7 +834,7 @@ async def self_test() -> int:
 def flow_test() -> None:
     """编排走一遍（假的服务和客户端）。"""
     g = globals()
-    names = ("start_server", "client_step", "other_arm_running")
+    names = ("start_server", "client_step", "other_arm_running", "ensure_envs")
     saved = {k: g[k] for k in names}
     t55_saved = {k: getattr(t55, k) for k in ("gpu_info", "env_guard", "stop_server", "WORK", "log")}
     t59_saved = {k: getattr(t59, k) for k in ("ensure_venv", "server_python")}
@@ -734,7 +867,8 @@ def flow_test() -> None:
         t55.save_json(wpath(f"server_info_{tag}.json"), {"vllm": t55.VLLM_VERSION, "args": [], "gpu": "NVIDIA A10"})
         return object(), None
     try:
-        g.update(start_server=fake_start, client_step=fake_client, other_arm_running=lambda arm: [])
+        g.update(start_server=fake_start, client_step=fake_client, other_arm_running=lambda arm: [],
+                 ensure_envs=lambda: ("py", ["pip"], "py", "vllm", ["pip"]))
         t55.gpu_info = lambda: {"name": "NVIDIA A10", "driver": "1", "memory": "23028 MiB", "used_mib": 0, "count": 1}
         t55.env_guard = lambda *a: {}
         t55.stop_server = lambda proc: None
@@ -802,11 +936,15 @@ def flow_test() -> None:
 
 def bundle_test() -> None:
     bdir = tempfile.mkdtemp(prefix="t62_bundle_")
+    g, saved = globals(), globals()["wheel_bytes"]
     try:
+        g["wheel_bytes"] = lambda fn: b"wheel:" + fn.encode()        # 不联网：只测打包
         make_bundle(bdir)
         with zipfile.ZipFile(os.path.join(bdir, "t62_bundle.zip")) as z:
             names = set(z.namelist())
-            assert {f"paper/{r}" for r in BUNDLE_FILES} | {"MANIFEST.json"} == names, names
+            wheels = {f"paper/data/wheels/{v[1]}" for v in WHEELS.values()}
+            assert {f"paper/{r}" for r in BUNDLE_FILES} | wheels | {"MANIFEST.json"} == names, names
+            assert all(z.read(w) == b"wheel:" + w.rsplit("/", 1)[1].encode() for w in wheels)
             for d in EN_DATA:
                 assert hashlib.sha256(z.read(f"paper/data/english/{t55.DATA[d]}")).hexdigest() == t55.DOCS_SHA[d]
             assert hashlib.sha256(z.read("paper/prompts/english_skills_v1.md")).hexdigest() == t55.PROMPT_SHA
@@ -816,7 +954,73 @@ def bundle_test() -> None:
         sh = open(os.path.join(bdir, "run_t62.sh"), "rb").read()
         assert b"\r\n" not in sh and b"--run --arm" in sh and sh.startswith(b"#!/bin/bash")
     finally:
+        g["wheel_bytes"] = saved
         shutil.rmtree(bdir, ignore_errors=True)
+
+
+def env_test() -> None:
+    """1.1.0 装环境的几处：清单替换、freeze 写回、镜像依次退、PIP_INDEX_URL 还原、安装包校验。"""
+    tmp = tempfile.mkdtemp(prefix="t62_env_")
+    saved_wheels, saved_log, saved_freeze = dict(WHEELS), t55.log, globals()["_FREEZE"]
+    saved_env = {k: os.environ.get(k) for k in ("PIP_INDEX_URL",)}
+    try:
+        t55.log = lambda msg: None
+        whl = os.path.join(tmp, "demo_pkg-1.0-py3-none-any.whl")
+        open(whl, "wb").write(b"demo wheel")
+        WHEELS.clear()
+        WHEELS["demo-pkg"] = ("1.0", os.path.basename(whl), len(b"demo wheel"), hashlib.sha256(b"demo wheel").hexdigest())
+        src, dst = os.path.join(tmp, "src.txt"), os.path.join(tmp, "lock.txt")
+        io.open(src, "w", encoding="utf-8").write("aaa==1\ndemo-pkg==1.0\nzzz==2\n")
+        assert fix_lock(src, dst, tmp) == [os.path.basename(whl)]
+        assert io.open(dst, encoding="utf-8").read().split("\n")[:3] == ["aaa==1", f"demo-pkg @ file://{whl}", "zzz==2"]
+        io.open(src, "w", encoding="utf-8").write("demo-pkg==2.0\n")
+        try:
+            fix_lock(src, dst, tmp)
+            raise AssertionError("版本不同应当停下")
+        except SystemExit:
+            pass
+        io.open(src, "w", encoding="utf-8").write("demo-pkg==1.0\n")
+        open(whl, "wb").write(b"tampered!!")
+        try:
+            fix_lock(src, dst, tmp)
+            raise AssertionError("校验值不对应当停下")
+        except SystemExit:
+            pass
+        g = globals()
+        g["_FREEZE"] = lambda pip: ["zzz==2", f"Demo_Pkg @ file://{whl}", "aaa==1"]
+        assert freeze_normalized(["pip"]) == ["aaa==1", "demo-pkg==1.0", "zzz==2"]
+        tried = []
+
+        def flaky(name, pins):
+            tried.append(os.environ.get("PIP_INDEX_URL"))
+            if len(tried) < 3:
+                raise SystemExit("hash mismatch / read timed out")
+            return ("py", ["pip"])
+        os.environ["PIP_INDEX_URL"] = "https://mirror.example/simple"
+        assert ensure_venv_chain("x", [], flaky) == ("py", ["pip"])
+        assert tried == ["https://mirror.example/simple", MIRRORS[1], MIRRORS[2]], tried
+        assert os.environ["PIP_INDEX_URL"] == "https://mirror.example/simple", "用完要还原"
+        tried.clear()
+        try:
+            ensure_venv_chain("x", [], lambda name, pins: (tried.append(1), (_ for _ in ()).throw(SystemExit("no")))[1])
+            raise AssertionError("全都装不上应当停下")
+        except SystemExit as error:
+            assert "都没装成" in str(error) and len(tried) == len(MIRRORS)
+        assert MIRRORS[0] is None and MIRRORS[-1] == "https://pypi.org/simple"
+    finally:
+        WHEELS.clear()
+        WHEELS.update(saved_wheels)
+        t55.log = saved_log
+        globals()["_FREEZE"] = saved_freeze
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+    v, fn, size, sha = WHEELS["quack-kernels"]
+    assert (v, fn, size) == ("0.6.5", "quack_kernels-0.6.5-py3-none-any.whl", 729615) and sha.startswith("df1ddd31")
+    assert t55.freeze is freeze_normalized, "t55.env_guard 要用写回后的 freeze"
 
 
 def main() -> int:

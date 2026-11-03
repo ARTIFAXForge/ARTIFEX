@@ -13,6 +13,9 @@
             python scripts/t64_modelscope.py --make-bundle <目录>      生成 t64_bundle.zip 和 run_t64.sh
             python scripts/t64_modelscope.py --import-results <zip>
   魔搭实例   bash /mnt/workspace/run_t64.sh        （后台跑，日志 /mnt/workspace/t64_F.log）
+
+1.1.0（2026-11-03 夜，只改装环境）：装环境改用 t62_modelscope.py 1.1.0 的 ensure_envs（随包带核对过的 quack-kernels 官方安装包，
+默认源装不上依次改用清华、腾讯镜像和官方 PyPI，pip 超时放宽）；包的版本、抽取、设置都不变。
 """
 from __future__ import annotations
 
@@ -36,7 +39,7 @@ sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 W = paths.PAPER
 SCRIPTS = paths.SCRIPTS
 GE_DIR = os.path.join(W, "data", "goemotions")
-RUNNER_VERSION = "t64-modelscope/1.0.0"
+RUNNER_VERSION = "t64-modelscope/1.1.0"
 
 
 def _load(name: str, file: str):
@@ -219,9 +222,7 @@ def run_arm() -> int:
     t62.place_sample()
     gpu = t55.gpu_info()
     t55.log(f"显卡：{gpu['name']}，{gpu['memory']}，驱动 {gpu['driver']}")
-    t59.seed_locks()
-    client_py, client_pip = t59.ensure_venv("client59", t59.CLIENT_PINS)
-    server_py, vllm_cmd, server_pip = t59.server_python()
+    client_py, client_pip, server_py, vllm_cmd, server_pip = t62.ensure_envs()
     t55.env_guard(gpu, server_pip, client_pip)
     with io.open(wpath("sessions.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"started_at": t55.stamp(), "runner_version": RUNNER_VERSION, "arm": ARM, "gpu": gpu}, ensure_ascii=False) + "\n")
@@ -337,6 +338,10 @@ def make_bundle(outdir: str) -> int:
                 data = data.replace(b"\r\n", b"\n")
             z.writestr(f"paper/{rel}", data)
             manifest[f"paper/{rel}"] = hashlib.sha256(data).hexdigest()
+        for _v, fn, _size, _sha in t62.WHEELS.values():
+            data = t62.wheel_bytes(fn)
+            z.writestr(f"paper/data/wheels/{fn}", data)
+            manifest[f"paper/data/wheels/{fn}"] = hashlib.sha256(data).hexdigest()
         z.writestr("MANIFEST.json", json.dumps({"runner_version": RUNNER_VERSION, "files": manifest}, indent=1))
     with io.open(os.path.join(outdir, "run_t64.sh"), "w", encoding="utf-8", newline="\n") as f:
         f.write(RUN_SH)
@@ -459,7 +464,7 @@ async def self_test() -> int:
 def flow_test() -> None:
     g = globals()
     saved = {k: g[k] for k in ("client_step", "other_arm_running")}
-    t62_saved = {"start_server": t62.start_server}
+    t62_saved = {"start_server": t62.start_server, "ensure_envs": t62.ensure_envs}
     t55_saved = {k: getattr(t55, k) for k in ("gpu_info", "env_guard", "stop_server", "WORK", "log")}
     t59_saved = {k: getattr(t59, k) for k in ("ensure_venv", "server_python")}
     calls = {"stop_once": True, "starts": 0}
@@ -491,6 +496,7 @@ def flow_test() -> None:
     try:
         g.update(client_step=fake_client, other_arm_running=lambda: [])
         t62.start_server = fake_start
+        t62.ensure_envs = lambda: ("py", ["pip"], "py", "vllm", ["pip"])
         t55.gpu_info = lambda: {"name": "NVIDIA A10", "driver": "1", "memory": "23028 MiB", "used_mib": 0, "count": 1}
         t55.env_guard = lambda *a: {}
         t55.stop_server = lambda proc: None
@@ -518,7 +524,7 @@ def flow_test() -> None:
             assert os.path.exists(os.path.join(root, *p.split("/"))), p
     finally:
         g.update(saved)
-        t62.start_server = t62_saved["start_server"]
+        t62.start_server, t62.ensure_envs = t62_saved["start_server"], t62_saved["ensure_envs"]
         for k, v in t55_saved.items():
             setattr(t55, k, v)
         for k, v in t59_saved.items():
@@ -530,17 +536,21 @@ def flow_test() -> None:
 
 def bundle_test() -> None:
     bdir = tempfile.mkdtemp(prefix="t64_bundle_")
+    saved = t62.wheel_bytes
     try:
+        t62.wheel_bytes = lambda fn: b"wheel:" + fn.encode()          # 不联网：只测打包
         make_bundle(bdir)
         with zipfile.ZipFile(os.path.join(bdir, "t64_bundle.zip")) as z:
             names = set(z.namelist())
-            assert {f"paper/{r}" for r in BUNDLE_FILES} | {"MANIFEST.json"} == names, names
+            wheels = {f"paper/data/wheels/{v[1]}" for v in t62.WHEELS.values()}
+            assert {f"paper/{r}" for r in BUNDLE_FILES} | wheels | {"MANIFEST.json"} == names, names
             assert hashlib.sha256(z.read("paper/prompts/goemotions_evid_v1.md")).hexdigest() == EVID_PROMPT_SHA
             assert hashlib.sha256(z.read("paper/data/goemotions/goemotions_sample.jsonl")).hexdigest() == t62.GE_SAMPLE_SHA
             assert b"\r\n" not in z.read("paper/scripts/t64_modelscope.py")
         sh = open(os.path.join(bdir, "run_t64.sh"), "rb").read()
         assert b"\r\n" not in sh and b"t64_modelscope.py --run" in sh and sh.startswith(b"#!/bin/bash")
     finally:
+        t62.wheel_bytes = saved
         shutil.rmtree(bdir, ignore_errors=True)
 
 
