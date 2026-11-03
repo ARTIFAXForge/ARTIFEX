@@ -1,0 +1,30 @@
+{
+ "vllm": "0.32.0",
+ "args": [
+  "serve",
+  "Qwen/Qwen3-8B",
+  "--served-model-name",
+  "Qwen/Qwen3-8B",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8000",
+  "--dtype",
+  "bfloat16",
+  "--max-model-len",
+  "12288",
+  "--gpu-memory-utilization",
+  "0.9",
+  "--generation-config",
+  "vllm",
+  "--seed",
+  "0",
+  "--enable-auto-tool-choice",
+  "--tool-call-parser",
+  "hermes",
+  "--no-enable-prefix-caching"
+ ],
+ "gpu": "NVIDIA A10",
+ "max_model_len": 12288,
+ "started_at": "2026-11-03T11:52:53+08:00"
+}

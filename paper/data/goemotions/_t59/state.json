@@ -1,0 +1,22 @@
+{
+ "arm": "A",
+ "ge_sample_sha256": "d1a094320c5f702b31e1430fe877ce9a3bfb27703df717929100810158066635",
+ "ge_sample_n": 10000,
+ "max_model_len": 12288,
+ "pilot": {
+  "qwen3_8b": {
+   "n": 64,
+   "done_a": 64,
+   "done_b": 64,
+   "ok_a": 64,
+   "ok_b": 64,
+   "both_ok": 64,
+   "identical": 62,
+   "sec_per_doc": 0.254,
+   "projected_h": 1.41,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-11-03T09:13:58+08:00"
+  }
+ }
+}

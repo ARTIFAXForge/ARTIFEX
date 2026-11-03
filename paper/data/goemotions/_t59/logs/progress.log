@@ -1,0 +1,29 @@
+[11-03 09:02:53] T59–T61 第 A 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_A
+[11-03 09:02:53] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 09:02:53] 建 client59 环境（/root/t59_venvs/client59），装包要几分钟
+[11-03 09:03:21] 建 vllm 环境（/root/t59_venvs/vllm），装包要几分钟
+[11-03 09:04:24]   pip_vllm：已 1 分钟
+[11-03 09:05:24]   pip_vllm：已 2 分钟
+[11-03 09:06:24]   pip_vllm：已 3 分钟
+[11-03 09:07:24]   pip_vllm：已 4 分钟
+[11-03 09:07:28] 下载 google-research-datasets/go_emotions 的 raw/train-00000-of-00001.parquet（魔搭镜像，24.8 MB）
+[11-03 09:07:36] GoEmotions 抽样：10000 条，sha256 d1a094320c5f702b…
+[11-03 09:07:46] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 09:07:46] 起 vLLM 0.32.0：Qwen/Qwen3-8B，max-model-len 12288 （日志 /mnt/workspace/t59_A/logs/vllm_qwen3_8b_1103_090746.log）
+[11-03 09:13:26] vLLM 已就绪：serve Qwen/Qwen3-8B --served-model-name Qwen/Qwen3-8B --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser hermes --no-enable-prefix-caching
+[11-03 09:13:26] 试跑 Qwen/Qwen3-8B：前 64 份读两遍
+[11-03 09:13:58] 试跑结果：第一遍成功 64/64，两遍都成功 64 份里逐字相同 62 份；预计全部 1.4 小时 → 可行
+[11-03 09:13:59] ge_qwen3_8b_r1：第 1 遍，10000 份
+[11-03 09:46:51] ge_qwen3_8b_r2：第 1 遍，10000 份
+[11-03 10:19:57] ge_qwen3_8b_r1：第 2 遍，4 份
+[11-03 10:20:05] ge_qwen3_8b_r2：第 2 遍，4 份
+[11-03 10:20:29] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 10:20:29] 起 vLLM 0.32.0：Qwen/Qwen2.5-7B-Instruct，max-model-len 12288 （日志 /mnt/workspace/t59_A/logs/vllm_qwen25_7b_1103_102029.log）
+[11-03 10:24:19] vLLM 已就绪：serve Qwen/Qwen2.5-7B-Instruct --served-model-name Qwen/Qwen2.5-7B-Instruct --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser hermes --no-enable-prefix-caching
+[11-03 10:24:19] ge_qwen25_7b_r1：第 1 遍，10000 份
+[11-03 10:57:28] ge_qwen25_7b_r1：第 2 遍，135 份
+[11-03 10:58:53] ge_qwen25_7b_r1: 10000 份试过，9886 份成功，114 份两次都失败
+[11-03 10:58:53] ge_qwen3_8b_r1: 10000 份试过，9997 份成功，3 份两次都失败
+[11-03 10:58:53] ge_qwen3_8b_r2: 10000 份试过，9997 份成功，3 份两次都失败
+[11-03 10:58:53] pilot_qwen3_8b_a: 64 份试过，64 份成功，0 份两次都失败
+[11-03 10:58:53] pilot_qwen3_8b_b: 64 份试过，64 份成功，0 份两次都失败

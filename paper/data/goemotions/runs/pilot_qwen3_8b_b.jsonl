@@ -1,0 +1,64 @@
+{"record_id": "eeaj0q5", "status": "succeeded", "labels": ["approval"], "input_tokens": 659, "output_tokens": 21, "finished_at": "2026-11-03T01:13:49+00:00"}
+{"record_id": "edjar8h", "status": "succeeded", "labels": ["annoyance"], "input_tokens": 670, "output_tokens": 23, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "edpr9ig", "status": "succeeded", "labels": ["sadness"], "input_tokens": 661, "output_tokens": 22, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "eeua67u", "status": "succeeded", "labels": ["amusement", "curiosity"], "input_tokens": 665, "output_tokens": 26, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "ed51u06", "status": "succeeded", "labels": ["admiration", "approval"], "input_tokens": 657, "output_tokens": 25, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "edxaf6n", "status": "succeeded", "labels": ["curiosity", "desire"], "input_tokens": 669, "output_tokens": 26, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "eelracf", "status": "succeeded", "labels": ["curiosity"], "input_tokens": 664, "output_tokens": 22, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "eev73fs", "status": "succeeded", "labels": ["gratitude"], "input_tokens": 659, "output_tokens": 22, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "edk4u56", "status": "succeeded", "labels": ["disapproval", "anger"], "input_tokens": 666, "output_tokens": 25, "finished_at": "2026-11-03T01:13:50+00:00"}
+{"record_id": "ee3qrdt", "status": "succeeded", "labels": ["admiration", "annoyance"], "input_tokens": 662, "output_tokens": 27, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "eedzx8f", "status": "succeeded", "labels": ["curiosity", "annoyance"], "input_tokens": 677, "output_tokens": 27, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "ednhqcn", "status": "succeeded", "labels": ["approval", "gratitude"], "input_tokens": 679, "output_tokens": 25, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "eczrn7t", "status": "succeeded", "labels": ["annoyance"], "input_tokens": 676, "output_tokens": 23, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "ef1oguz", "status": "succeeded", "labels": ["admiration"], "input_tokens": 659, "output_tokens": 22, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "eevznke", "status": "succeeded", "labels": ["amusement"], "input_tokens": 657, "output_tokens": 22, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "eelc39p", "status": "succeeded", "labels": ["annoyance", "disapproval"], "input_tokens": 679, "output_tokens": 27, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "ed8khhp", "status": "succeeded", "labels": ["amusement", "surprise"], "input_tokens": 673, "output_tokens": 26, "finished_at": "2026-11-03T01:13:51+00:00"}
+{"record_id": "ef4o768", "status": "succeeded", "labels": ["curiosity", "confusion"], "input_tokens": 675, "output_tokens": 26, "finished_at": "2026-11-03T01:13:52+00:00"}
+{"record_id": "eegly1s", "status": "succeeded", "labels": ["curiosity", "approval"], "input_tokens": 667, "output_tokens": 25, "finished_at": "2026-11-03T01:13:52+00:00"}
+{"record_id": "eeokqjh", "status": "succeeded", "labels": ["fear"], "input_tokens": 655, "output_tokens": 22, "finished_at": "2026-11-03T01:13:52+00:00"}
+{"record_id": "ee95h38", "status": "succeeded", "labels": ["disappointment"], "input_tokens": 658, "output_tokens": 22, "finished_at": "2026-11-03T01:13:52+00:00"}
+{"record_id": "eeyl6gu", "status": "succeeded", "labels": ["sadness", "annoyance"], "input_tokens": 661, "output_tokens": 27, "finished_at": "2026-11-03T01:13:53+00:00"}
+{"record_id": "efey3id", "status": "succeeded", "labels": ["admiration", "approval"], "input_tokens": 661, "output_tokens": 25, "finished_at": "2026-11-03T01:13:53+00:00"}
+{"record_id": "efhbbj9", "status": "succeeded", "labels": ["disapproval", "annoyance"], "input_tokens": 677, "output_tokens": 27, "finished_at": "2026-11-03T01:13:53+00:00"}
+{"record_id": "ef08epk", "status": "succeeded", "labels": ["excitement", "desire"], "input_tokens": 670, "output_tokens": 27, "finished_at": "2026-11-03T01:13:53+00:00"}
+{"record_id": "ed0g64t", "status": "succeeded", "labels": ["amusement", "annoyance"], "input_tokens": 671, "output_tokens": 27, "finished_at": "2026-11-03T01:13:53+00:00"}
+{"record_id": "efbujch", "status": "succeeded", "labels": ["annoyance", "disapproval"], "input_tokens": 685, "output_tokens": 27, "finished_at": "2026-11-03T01:13:54+00:00"}
+{"record_id": "eea38en", "status": "succeeded", "labels": ["annoyance", "disapproval"], "input_tokens": 660, "output_tokens": 27, "finished_at": "2026-11-03T01:13:54+00:00"}
+{"record_id": "edcf4w1", "status": "succeeded", "labels": ["approval", "desire"], "input_tokens": 669, "output_tokens": 25, "finished_at": "2026-11-03T01:13:54+00:00"}
+{"record_id": "eek89ki", "status": "succeeded", "labels": ["anger"], "input_tokens": 653, "output_tokens": 21, "finished_at": "2026-11-03T01:13:55+00:00"}
+{"record_id": "eew4e6v", "status": "succeeded", "labels": ["surprise"], "input_tokens": 654, "output_tokens": 22, "finished_at": "2026-11-03T01:13:55+00:00"}
+{"record_id": "eda1hzg", "status": "succeeded", "labels": ["curiosity"], "input_tokens": 668, "output_tokens": 22, "finished_at": "2026-11-03T01:13:55+00:00"}
+{"record_id": "eemvsju", "status": "succeeded", "labels": ["curiosity", "neutral"], "input_tokens": 676, "output_tokens": 25, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "edwy61c", "status": "succeeded", "labels": ["neutral"], "input_tokens": 967, "output_tokens": 21, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "eeb9eiy", "status": "succeeded", "labels": ["disappointment", "annoyance"], "input_tokens": 674, "output_tokens": 27, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "ed2mhte", "status": "succeeded", "labels": ["surprise", "amusement"], "input_tokens": 669, "output_tokens": 26, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "eebf9mz", "status": "succeeded", "labels": ["amusement", "approval"], "input_tokens": 677, "output_tokens": 25, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "edsr9re", "status": "succeeded", "labels": ["confusion"], "input_tokens": 662, "output_tokens": 22, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "ef2bgll", "status": "succeeded", "labels": ["sadness"], "input_tokens": 666, "output_tokens": 22, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "ee0rs1r", "status": "succeeded", "labels": ["admiration", "annoyance"], "input_tokens": 673, "output_tokens": 27, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "efee97e", "status": "succeeded", "labels": ["sadness", "disappointment"], "input_tokens": 654, "output_tokens": 26, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "ef2gmf8", "status": "succeeded", "labels": ["annoyance", "anger"], "input_tokens": 660, "output_tokens": 26, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "ee3azqa", "status": "succeeded", "labels": ["anger", "disapproval"], "input_tokens": 674, "output_tokens": 25, "finished_at": "2026-11-03T01:13:56+00:00"}
+{"record_id": "edjquuw", "status": "succeeded", "labels": ["admiration", "love"], "input_tokens": 664, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef2rdrz", "status": "succeeded", "labels": ["approval", "desire"], "input_tokens": 663, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eens3mp", "status": "succeeded", "labels": ["admiration", "approval", "caring"], "input_tokens": 672, "output_tokens": 29, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "edd6sjf", "status": "succeeded", "labels": ["gratitude", "sadness"], "input_tokens": 675, "output_tokens": 26, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "edg7kgm", "status": "succeeded", "labels": ["anger", "disapproval"], "input_tokens": 664, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef587r3", "status": "succeeded", "labels": ["caring", "approval"], "input_tokens": 1569, "output_tokens": 52, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "efhaz2y", "status": "succeeded", "labels": ["disapproval", "anger"], "input_tokens": 675, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "efge9g2", "status": "succeeded", "labels": ["approval", "pride"], "input_tokens": 671, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef9zjbx", "status": "succeeded", "labels": ["annoyance"], "input_tokens": 666, "output_tokens": 23, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef19gbc", "status": "succeeded", "labels": ["disapproval"], "input_tokens": 663, "output_tokens": 22, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "edl1ah3", "status": "succeeded", "labels": ["amusement", "surprise"], "input_tokens": 663, "output_tokens": 26, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef60uaz", "status": "succeeded", "labels": ["admiration", "approval", "joy"], "input_tokens": 667, "output_tokens": 28, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "edejuyt", "status": "succeeded", "labels": ["annoyance", "disapproval"], "input_tokens": 679, "output_tokens": 27, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eevxet6", "status": "succeeded", "labels": ["disapproval", "annoyance"], "input_tokens": 670, "output_tokens": 27, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eejm7u2", "status": "succeeded", "labels": ["remorse", "disapproval"], "input_tokens": 683, "output_tokens": 26, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eeipiga", "status": "succeeded", "labels": ["approval", "desire"], "input_tokens": 656, "output_tokens": 25, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "ef7fdzj", "status": "succeeded", "labels": ["disapproval", "annoyance"], "input_tokens": 680, "output_tokens": 27, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "edojdyf", "status": "succeeded", "labels": ["desire", "amusement"], "input_tokens": 669, "output_tokens": 26, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eevlqk0", "status": "succeeded", "labels": ["amusement", "confusion"], "input_tokens": 665, "output_tokens": 26, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eejxccd", "status": "succeeded", "labels": ["annoyance", "disappointment"], "input_tokens": 677, "output_tokens": 27, "finished_at": "2026-11-03T01:13:57+00:00"}
+{"record_id": "eexy1zy", "status": "succeeded", "labels": ["desire"], "input_tokens": 1529, "output_tokens": 43, "finished_at": "2026-11-03T01:13:58+00:00"}

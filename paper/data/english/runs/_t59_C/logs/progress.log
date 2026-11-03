@@ -1,0 +1,14 @@
+[11-03 10:23:33] T59–T61 第 C 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_C
+[11-03 11:01:39] T59–T61 第 C 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_C
+[11-03 11:02:15] T59–T61 第 C 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_C
+[11-03 11:03:06] T59–T61 第 C 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_C
+[11-03 11:07:51] T59–T61 第 C 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_C
+[11-03 11:07:51] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 11:08:12] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 11:08:12] 起 vLLM 0.32.0：Qwen/Qwen3.5-9B，max-model-len 12288 （日志 /mnt/workspace/t59_C/logs/vllm_qwen35_9b_1103_110812.log）
+[11-03 11:13:32] vLLM 已就绪：serve Qwen/Qwen3.5-9B --served-model-name Qwen/Qwen3.5-9B --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser qwen3_coder --no-enable-prefix-caching --language-model-only --max-num-seqs 16
+[11-03 11:13:32] 试跑 Qwen/Qwen3.5-9B：前 32 份读两遍
+[11-03 11:30:58] 试跑结果：第一遍成功 32/32，两遍都成功 32 份里逐字相同 20 份；预计全部 17.6 小时 → 不可行：预计要 17.6 小时（上限 12）
+[11-03 11:31:04] 按计划：Qwen/Qwen3.5-9B 不可行，这一组停在这里（记录已保存）。
+[11-03 11:31:04] pilot_qwen35_9b_a: 32 份试过，32 份成功，0 份两次都失败
+[11-03 11:31:04] pilot_qwen35_9b_b: 32 份试过，32 份成功，0 份两次都失败

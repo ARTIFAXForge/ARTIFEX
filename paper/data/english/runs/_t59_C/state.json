@@ -1,0 +1,26 @@
+{
+ "arm": "C",
+ "rung": [
+  12288,
+  []
+ ],
+ "pilot": {
+  "qwen35_9b": {
+   "n": 32,
+   "done_a": 32,
+   "done_b": 32,
+   "ok_a": 32,
+   "ok_b": 32,
+   "both_ok": 32,
+   "identical": 20,
+   "sec_per_doc": 16.233,
+   "projected_h": 17.55,
+   "feasible": false,
+   "why": [
+    "预计要 17.6 小时（上限 12）"
+   ],
+   "decided": "2026-11-03T11:30:58+08:00"
+  }
+ },
+ "stopped": "qwen35_9b infeasible"
+}

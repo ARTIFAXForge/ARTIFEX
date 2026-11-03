@@ -1,0 +1,26 @@
+[11-03 11:48:52] T59–T61 第 B 组（t59-modelscope/1.0.0），工作目录 /mnt/workspace/t59_B
+[11-03 11:48:52] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 11:49:13] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 11:49:13] 起 vLLM 0.32.0：Qwen/Qwen3-8B，max-model-len 12288 （日志 /mnt/workspace/t59_B/logs/vllm_qwen3_8b_1103_114913.log）
+[11-03 11:52:53] vLLM 已就绪：serve Qwen/Qwen3-8B --served-model-name Qwen/Qwen3-8B --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser hermes --no-enable-prefix-caching
+[11-03 11:52:53] ss_qwen3_8b_def_r1：第 1 遍，263 份
+[11-03 12:04:29] nyc_qwen3_8b_def_r1：第 1 遍，1315 份
+[11-03 13:02:31] uj_qwen3_8b_def_r1：第 1 遍，1000 份
+[11-03 14:06:21] ss_qwen3_8b_def_r1：第 2 遍，2 份
+[11-03 14:12:25] nyc_qwen3_8b_def_r1：第 2 遍，18 份
+[11-03 14:24:11] uj_qwen3_8b_def_r1：第 2 遍，9 份
+[11-03 14:35:29] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 14:35:29] 起 vLLM 0.32.0：Qwen/Qwen2.5-7B-Instruct，max-model-len 12288 （日志 /mnt/workspace/t59_B/logs/vllm_qwen25_7b_1103_143529.log）
+[11-03 14:39:09] vLLM 已就绪：serve Qwen/Qwen2.5-7B-Instruct --served-model-name Qwen/Qwen2.5-7B-Instruct --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser hermes --no-enable-prefix-caching
+[11-03 14:39:09] ss_qwen25_7b_def_r1：第 1 遍，263 份
+[11-03 14:44:11] nyc_qwen25_7b_def_r1：第 1 遍，1315 份
+[11-03 15:14:03] uj_qwen25_7b_def_r1：第 1 遍，1000 份
+[11-03 15:45:10] ss_qwen25_7b_def_r1：第 2 遍，1 份
+[11-03 15:46:00] nyc_qwen25_7b_def_r1：第 2 遍，24 份
+[11-03 15:52:22] uj_qwen25_7b_def_r1：第 2 遍，52 份
+[11-03 15:57:05] nyc_qwen25_7b_def_r1: 1315 份试过，1302 份成功，13 份两次都失败
+[11-03 15:57:05] nyc_qwen3_8b_def_r1: 1315 份试过，1301 份成功，14 份两次都失败
+[11-03 15:57:05] ss_qwen25_7b_def_r1: 263 份试过，262 份成功，1 份两次都失败
+[11-03 15:57:05] ss_qwen3_8b_def_r1: 263 份试过，261 份成功，2 份两次都失败
+[11-03 15:57:05] uj_qwen25_7b_def_r1: 1000 份试过，963 份成功，37 份两次都失败
+[11-03 15:57:06] uj_qwen3_8b_def_r1: 1000 份试过，996 份成功，4 份两次都失败

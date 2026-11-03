@@ -1,0 +1,14 @@
+Qwen/Qwen3.5-9B · 第 C 组 · 第 1 遍 32 份 → pilot_qwen35_9b_a.jsonl · 并发 16
+  1/32  成功 1  失败 0  等待重试 0 次
+  10/32  成功 10  失败 0  等待重试 0 次
+  20/32  成功 20  失败 0  等待重试 0 次
+  30/32  成功 30  失败 0  等待重试 0 次
+  32/32  成功 32  失败 0  等待重试 0 次
+完成： {'skipped_already_done': 0, 'succeeded': 32, 'failed': 0, 'transient_retries': 0}
+Qwen/Qwen3.5-9B · 第 C 组 · 第 1 遍 32 份 → pilot_qwen35_9b_b.jsonl · 并发 16
+  1/32  成功 1  失败 0  等待重试 0 次
+  10/32  成功 10  失败 0  等待重试 0 次
+  20/32  成功 20  失败 0  等待重试 0 次
+  30/32  成功 30  失败 0  等待重试 0 次
+  32/32  成功 32  失败 0  等待重试 0 次
+完成： {'skipped_already_done': 0, 'succeeded': 32, 'failed': 0, 'transient_retries': 0}

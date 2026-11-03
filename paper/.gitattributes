@@ -2,3 +2,4 @@
 data/t8/** -text
 data/english/** -text
 data/t33/plan_sha256.txt -text
+data/goemotions/** -text
