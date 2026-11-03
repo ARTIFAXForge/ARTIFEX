@@ -1,0 +1,443 @@
+{
+  "b_run": "data\\model_runs\\4b_ckpt2100\\pool_r1.jsonl",
+  "n_done": 4774,
+  "n_skills": 200,
+  "R": 200,
+  "seed": 20261030,
+  "exploratory": false,
+  "skills_sha256": "209c651d085981d17673b09754da32a2f80e6f2d2a7082bfd282c79ede4db58c",
+  "results": {
+    "400": {
+      "0.1": {
+        "testable_share": 0.003,
+        "naive": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.045
+        },
+        "remeasure": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_only": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "ratio": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        }
+      },
+      "0.3": {
+        "testable_share": 0.019,
+        "naive": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.045
+        },
+        "remeasure": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_only": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "ratio": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        }
+      },
+      "0.5": {
+        "testable_share": 0.039,
+        "naive": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.045
+        },
+        "remeasure": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_only": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "ratio": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.02
+        }
+      }
+    },
+    "1000": {
+      "0.1": {
+        "testable_share": 0.015,
+        "naive": {
+          "share_splits_any": 0.075,
+          "mean_false_changes": 0.085
+        },
+        "remeasure": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.02
+        },
+        "bridge_only": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "ratio": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        }
+      },
+      "0.3": {
+        "testable_share": 0.063,
+        "naive": {
+          "share_splits_any": 0.075,
+          "mean_false_changes": 0.085
+        },
+        "remeasure": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.02
+        },
+        "bridge_only": {
+          "share_splits_any": 0.025,
+          "mean_false_changes": 0.025
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "ratio": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.02
+        }
+      },
+      "0.5": {
+        "testable_share": 0.107,
+        "naive": {
+          "share_splits_any": 0.075,
+          "mean_false_changes": 0.085
+        },
+        "remeasure": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.02
+        },
+        "bridge_only": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.005,
+          "mean_false_changes": 0.005
+        },
+        "ratio": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.02
+        }
+      }
+    },
+    "2000": {
+      "0.1": {
+        "testable_share": 0.039,
+        "naive": {
+          "share_splits_any": 0.395,
+          "mean_false_changes": 0.67
+        },
+        "remeasure": {
+          "share_splits_any": 0.025,
+          "mean_false_changes": 0.025
+        },
+        "bridge_only": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.03,
+          "mean_false_changes": 0.03
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "ratio": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        }
+      },
+      "0.3": {
+        "testable_share": 0.13,
+        "naive": {
+          "share_splits_any": 0.395,
+          "mean_false_changes": 0.67
+        },
+        "remeasure": {
+          "share_splits_any": 0.025,
+          "mean_false_changes": 0.025
+        },
+        "bridge_only": {
+          "share_splits_any": 0.035,
+          "mean_false_changes": 0.035
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.015,
+          "mean_false_changes": 0.015
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.01,
+          "mean_false_changes": 0.01
+        },
+        "ratio": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.045
+        }
+      },
+      "0.5": {
+        "testable_share": 0.212,
+        "naive": {
+          "share_splits_any": 0.395,
+          "mean_false_changes": 0.67
+        },
+        "remeasure": {
+          "share_splits_any": 0.025,
+          "mean_false_changes": 0.025
+        },
+        "bridge_only": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.045
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.03,
+          "mean_false_changes": 0.03
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.03,
+          "mean_false_changes": 0.03
+        },
+        "ratio": {
+          "share_splits_any": 0.055,
+          "mean_false_changes": 0.055
+        }
+      }
+    },
+    "4774": {
+      "0.1": {
+        "testable_share": 0.101,
+        "naive": {
+          "share_splits_any": 0.955,
+          "mean_false_changes": 3.98
+        },
+        "remeasure": {
+          "share_splits_any": 0.035,
+          "mean_false_changes": 0.035
+        },
+        "bridge_only": {
+          "share_splits_any": 0.03,
+          "mean_false_changes": 0.035
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.13,
+          "mean_false_changes": 0.135
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.025,
+          "mean_false_changes": 0.025
+        },
+        "ratio": {
+          "share_splits_any": 0.03,
+          "mean_false_changes": 0.03
+        }
+      },
+      "0.3": {
+        "testable_share": 0.303,
+        "naive": {
+          "share_splits_any": 0.955,
+          "mean_false_changes": 3.98
+        },
+        "remeasure": {
+          "share_splits_any": 0.035,
+          "mean_false_changes": 0.035
+        },
+        "bridge_only": {
+          "share_splits_any": 0.08,
+          "mean_false_changes": 0.1
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.035,
+          "mean_false_changes": 0.04
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.02,
+          "mean_false_changes": 0.025
+        },
+        "ratio": {
+          "share_splits_any": 0.06,
+          "mean_false_changes": 0.07
+        }
+      },
+      "0.5": {
+        "testable_share": 0.538,
+        "naive": {
+          "share_splits_any": 0.955,
+          "mean_false_changes": 3.98
+        },
+        "remeasure": {
+          "share_splits_any": 0.035,
+          "mean_false_changes": 0.035
+        },
+        "bridge_only": {
+          "share_splits_any": 0.065,
+          "mean_false_changes": 0.07
+        },
+        "bridge_ppi": {
+          "share_splits_any": 0.055,
+          "mean_false_changes": 0.055
+        },
+        "bridge_reg": {
+          "share_splits_any": 0.04,
+          "mean_false_changes": 0.04
+        },
+        "ratio": {
+          "share_splits_any": 0.12,
+          "mean_false_changes": 0.155
+        }
+      }
+    }
+  },
+  "verdicts": {
+    "controlled_threshold": 0.0808,
+    "H1_naive_fails_and_worsens": false,
+    "H2_bridge_reg_controlled_at_30pct": true,
+    "H4_ratio_uncontrolled": false
+  },
+  "paired": {
+    "n_docs": 4774,
+    "skills_tested": 200,
+    "significant": 28,
+    "share_significant": 0.14,
+    "abs_diff_median": 0.0015,
+    "abs_diff_p90": 0.0054,
+    "top": [
+      {
+        "skill": "数据分析能力",
+        "rate_A": 0.1259,
+        "rate_B": 0.0855,
+        "diff": -0.0404,
+        "p": 5.79e-23
+      },
+      {
+        "skill": "数据分析",
+        "rate_A": 0.4801,
+        "rate_B": 0.5358,
+        "diff": 0.0557,
+        "p": 2.14e-18
+      },
+      {
+        "skill": "责任心",
+        "rate_A": 0.1764,
+        "rate_B": 0.2021,
+        "diff": 0.0258,
+        "p": 1.69e-12
+      },
+      {
+        "skill": "沟通能力",
+        "rate_A": 0.3412,
+        "rate_B": 0.3695,
+        "diff": 0.0283,
+        "p": 5.09e-10
+      },
+      {
+        "skill": "office",
+        "rate_A": 0.0163,
+        "rate_B": 0.0264,
+        "diff": 0.0101,
+        "p": 1.39e-08
+      },
+      {
+        "skill": "抗压能力",
+        "rate_A": 0.1864,
+        "rate_B": 0.2032,
+        "diff": 0.0168,
+        "p": 4.03e-08
+      },
+      {
+        "skill": "英语能力",
+        "rate_A": 0.009,
+        "rate_B": 0.0023,
+        "diff": -0.0067,
+        "p": 4.43e-07
+      },
+      {
+        "skill": "英语",
+        "rate_A": 0.0501,
+        "rate_B": 0.0622,
+        "diff": 0.0121,
+        "p": 1.24e-06
+      },
+      {
+        "skill": "团队管理能力",
+        "rate_A": 0.0119,
+        "rate_B": 0.0052,
+        "diff": -0.0067,
+        "p": 1.83e-06
+      },
+      {
+        "skill": "excel",
+        "rate_A": 0.0926,
+        "rate_B": 0.101,
+        "diff": 0.0084,
+        "p": 6.42e-06
+      },
+      {
+        "skill": "团队管理",
+        "rate_A": 0.0712,
+        "rate_B": 0.0838,
+        "diff": 0.0126,
+        "p": 3.5e-05
+      },
+      {
+        "skill": "市场分析",
+        "rate_A": 0.0241,
+        "rate_B": 0.0155,
+        "diff": -0.0086,
+        "p": 6.6e-05
+      }
+    ]
+  }
+}

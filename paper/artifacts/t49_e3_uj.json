@@ -1,0 +1,308 @@
+{
+ "data": "uj",
+ "title": "USAJOBS",
+ "a": "uj_glm47_r1",
+ "b": "uj_glm53_r1",
+ "n_docs": 1000,
+ "failed_a": 0,
+ "failed_b": 0,
+ "months": [
+  "2025-03",
+  "2026-03"
+ ],
+ "skill": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 99,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.0,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 65.09
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     }
+    },
+    "0.3": {
+     "testable_share": 0.023,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 65.09
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "ratio": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     }
+    },
+    "0.5": {
+     "testable_share": 0.057,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 65.09
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "ratio": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 500,
+   "n_late": 500,
+   "units": 99,
+   "reference": [
+    "english proficiency",
+    "institutional security",
+    "written and spoken english"
+   ],
+   "naive_extra": [
+    "attention to detail",
+    "background and security investigation",
+    "background investigation",
+    "communication",
+    "covid-19 vaccination",
+    "credit check",
+    "customer satisfaction",
+    "customer service",
+    "direct deposit",
+    "direct deposit pay program",
+    "direct patient care",
+    "driver's license",
+    "drug screening",
+    "drug testing",
+    "e-verify employment verification",
+    "english language proficiency",
+    "financial disclosure",
+    "government credit card",
+    "interdisciplinary collaboration",
+    "interdisciplinary team collaboration",
+    "interdisciplinary teamwork",
+    "leadership",
+    "motor vehicle operation",
+    "online onboarding",
+    "online onboarding process",
+    "oral and written communication",
+    "patient care",
+    "personal protective equipment",
+    "physical examination",
+    "pre-employment physical",
+    "pre-employment physical examination",
+    "probationary period",
+    "problem solving",
+    "seasonal influenza vaccination",
+    "seasonal influenza vaccination program",
+    "security clearance",
+    "selective service registration",
+    "shift work",
+    "spoken english",
+    "spoken english proficiency",
+    "state driver's license",
+    "strategic planning",
+    "suitability determination",
+    "supervision",
+    "teamwork",
+    "time-in-grade requirements",
+    "training",
+    "travel",
+    "u.s. citizenship",
+    "urinalysis screening",
+    "us citizenship",
+    "written and spoken english proficiency",
+    "written communication",
+    "written english proficiency"
+   ],
+   "naive_missed": [
+    "institutional security"
+   ],
+   "naive_jaccard": 0.0351,
+   "bridge_jaccard_mean": 0.3135,
+   "bridge_jaccard_p10_p90": [
+    0.0,
+    0.6667
+   ],
+   "holds": true
+  }
+ },
+ "category": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 12,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.677,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 2.835
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.075,
+      "mean_false_changes": 0.085
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.09,
+      "mean_false_changes": 0.095
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.07,
+      "mean_false_changes": 0.08
+     }
+    },
+    "0.3": {
+     "testable_share": 0.834,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 2.835
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     },
+     "ratio": {
+      "share_splits_any": 0.07,
+      "mean_false_changes": 0.07
+     }
+    },
+    "0.5": {
+     "testable_share": 0.858,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 2.835
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.035
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.05
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     },
+     "ratio": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 500,
+   "n_late": 500,
+   "units": 12,
+   "reference": [
+    "cognitive",
+    "financial",
+    "language",
+    "software"
+   ],
+   "naive_extra": [
+    "people_management",
+    "social"
+   ],
+   "naive_missed": [
+    "financial",
+    "software"
+   ],
+   "naive_jaccard": 0.3333,
+   "bridge_jaccard_mean": 0.6022,
+   "bridge_jaccard_p10_p90": [
+    0.25,
+    0.75
+   ],
+   "holds": true
+  }
+ },
+ "meta": {
+  "run_at": "2026-10-31T17:47:25",
+  "R": 200,
+  "seed_e3a": 20261104,
+  "reps_e3b": 200,
+  "seed_e3b": 20261107,
+  "frac_e3b": 0.3,
+  "min_skill": 20
+ }
+}

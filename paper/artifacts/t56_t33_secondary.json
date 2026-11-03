@@ -1,0 +1,3385 @@
+{
+ "R": 200,
+ "seed": 20261030,
+ "min_industry": 200,
+ "controlled_threshold": 0.0808,
+ "pairs": {
+  "4b": {
+   "title": "DeepSeek → 4B（蒸馏）",
+   "b_run": "data\\model_runs\\4b_ckpt2100\\pool_r1.jsonl",
+   "n_docs": 4774,
+   "by_industry": {
+    "建筑与房地产": {
+     "n": 736,
+     "results": {
+      "0.1": {
+       "testable_share": 0.011,
+       "naive": {
+        "share_splits_any": 0.33,
+        "mean_false_changes": 0.465
+       },
+       "remeasure": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.025
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.049,
+       "naive": {
+        "share_splits_any": 0.33,
+        "mean_false_changes": 0.465
+       },
+       "remeasure": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       },
+       "ratio": {
+        "share_splits_any": 0.03,
+        "mean_false_changes": 0.03
+       }
+      },
+      "0.5": {
+       "testable_share": 0.085,
+       "naive": {
+        "share_splits_any": 0.33,
+        "mean_false_changes": 0.465
+       },
+       "remeasure": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 736,
+      "skills_tested": 81,
+      "significant": 4,
+      "share_significant": 0.049,
+      "abs_diff_median": 0.0054,
+      "abs_diff_p90": 0.019,
+      "top": [
+       {
+        "skill": "数据分析",
+        "rate_A": 0.4701,
+        "rate_B": 0.5829,
+        "diff": 0.1128,
+        "p": 6.8e-11
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.159,
+        "rate_B": 0.091,
+        "diff": -0.0679,
+        "p": 8.58e-09
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1481,
+        "rate_B": 0.1807,
+        "diff": 0.0326,
+        "p": 3.86e-05
+       },
+       {
+        "skill": "工作积极主动",
+        "rate_A": 0.0136,
+        "rate_B": 0.038,
+        "diff": 0.0245,
+        "p": 0.000912
+       },
+       {
+        "skill": "诚实守信",
+        "rate_A": 0.0516,
+        "rate_B": 0.0639,
+        "diff": 0.0122,
+        "p": 0.00391
+       },
+       {
+        "skill": "办公软件",
+        "rate_A": 0.0842,
+        "rate_B": 0.1033,
+        "diff": 0.019,
+        "p": 0.00661
+       },
+       {
+        "skill": "客户服务意识",
+        "rate_A": 0.034,
+        "rate_B": 0.0489,
+        "diff": 0.0149,
+        "p": 0.00739
+       },
+       {
+        "skill": "情绪调节能力",
+        "rate_A": 0.0394,
+        "rate_B": 0.0503,
+        "diff": 0.0109,
+        "p": 0.00781
+       },
+       {
+        "skill": "财务管理",
+        "rate_A": 0.0054,
+        "rate_B": 0.0149,
+        "diff": 0.0095,
+        "p": 0.0156
+       },
+       {
+        "skill": "职业操守",
+        "rate_A": 0.0095,
+        "rate_B": 0.0204,
+        "diff": 0.0109,
+        "p": 0.0215
+       },
+       {
+        "skill": "职业道德",
+        "rate_A": 0.0163,
+        "rate_B": 0.0272,
+        "diff": 0.0109,
+        "p": 0.0215
+       },
+       {
+        "skill": "团队合作",
+        "rate_A": 0.1726,
+        "rate_B": 0.1929,
+        "diff": 0.0204,
+        "p": 0.0237
+       }
+      ]
+     }
+    },
+    "消费品与零售": {
+     "n": 523,
+     "results": {
+      "0.1": {
+       "testable_share": 0.007,
+       "naive": {
+        "share_splits_any": 0.045,
+        "mean_false_changes": 0.05
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.036,
+       "naive": {
+        "share_splits_any": 0.045,
+        "mean_false_changes": 0.05
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.067,
+       "naive": {
+        "share_splits_any": 0.045,
+        "mean_false_changes": 0.05
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 523,
+      "skills_tested": 76,
+      "significant": 2,
+      "share_significant": 0.026,
+      "abs_diff_median": 0.0057,
+      "abs_diff_p90": 0.0134,
+      "top": [
+       {
+        "skill": "数据分析",
+        "rate_A": 0.6023,
+        "rate_B": 0.6883,
+        "diff": 0.086,
+        "p": 1.07e-05
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1587,
+        "rate_B": 0.1071,
+        "diff": -0.0516,
+        "p": 0.000269
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.2333,
+        "rate_B": 0.2696,
+        "diff": 0.0363,
+        "p": 0.00256
+       },
+       {
+        "skill": "责任感",
+        "rate_A": 0.021,
+        "rate_B": 0.0363,
+        "diff": 0.0153,
+        "p": 0.0215
+       },
+       {
+        "skill": "市场分析",
+        "rate_A": 0.0516,
+        "rate_B": 0.0306,
+        "diff": -0.021,
+        "p": 0.0266
+       },
+       {
+        "skill": "淘宝客",
+        "rate_A": 0.0287,
+        "rate_B": 0.0172,
+        "diff": -0.0115,
+        "p": 0.0313
+       },
+       {
+        "skill": "创新能力",
+        "rate_A": 0.0344,
+        "rate_B": 0.021,
+        "diff": -0.0134,
+        "p": 0.0654
+       },
+       {
+        "skill": "团队管理能力",
+        "rate_A": 0.021,
+        "rate_B": 0.0096,
+        "diff": -0.0115,
+        "p": 0.109
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.0975,
+        "rate_B": 0.1071,
+        "diff": 0.0096,
+        "p": 0.125
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0268,
+        "rate_B": 0.0363,
+        "diff": 0.0096,
+        "p": 0.125
+       },
+       {
+        "skill": "执行能力",
+        "rate_A": 0.0516,
+        "rate_B": 0.0612,
+        "diff": 0.0096,
+        "p": 0.125
+       },
+       {
+        "skill": "耐心",
+        "rate_A": 0.0229,
+        "rate_B": 0.0134,
+        "diff": -0.0096,
+        "p": 0.125
+       }
+      ]
+     }
+    },
+    "医疗健康与生物医药": {
+     "n": 497,
+     "results": {
+      "0.1": {
+       "testable_share": 0.005,
+       "naive": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.3": {
+       "testable_share": 0.024,
+       "naive": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.047,
+       "naive": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 497,
+      "skills_tested": 52,
+      "significant": 1,
+      "share_significant": 0.019,
+      "abs_diff_median": 0.006,
+      "abs_diff_p90": 0.0161,
+      "top": [
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1308,
+        "rate_B": 0.0805,
+        "diff": -0.0503,
+        "p": 7.03e-05
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1529,
+        "rate_B": 0.1811,
+        "diff": 0.0282,
+        "p": 0.0161
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3179,
+        "rate_B": 0.3501,
+        "diff": 0.0322,
+        "p": 0.0166
+       },
+       {
+        "skill": "市场分析",
+        "rate_A": 0.0282,
+        "rate_B": 0.0121,
+        "diff": -0.0161,
+        "p": 0.0386
+       },
+       {
+        "skill": "吃苦耐劳",
+        "rate_A": 0.0322,
+        "rate_B": 0.0181,
+        "diff": -0.0141,
+        "p": 0.0391
+       },
+       {
+        "skill": "适应出差",
+        "rate_A": 0.0121,
+        "rate_B": 0.0262,
+        "diff": 0.0141,
+        "p": 0.0391
+       },
+       {
+        "skill": "office办公软件",
+        "rate_A": 0.0503,
+        "rate_B": 0.0402,
+        "diff": -0.0101,
+        "p": 0.0625
+       },
+       {
+        "skill": "office",
+        "rate_A": 0.0141,
+        "rate_B": 0.0241,
+        "diff": 0.0101,
+        "p": 0.0625
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.2052,
+        "rate_B": 0.2254,
+        "diff": 0.0201,
+        "p": 0.0872
+       },
+       {
+        "skill": "销售数据分析",
+        "rate_A": 0.0161,
+        "rate_B": 0.0262,
+        "diff": 0.0101,
+        "p": 0.125
+       },
+       {
+        "skill": "沟通表达能力",
+        "rate_A": 0.0382,
+        "rate_B": 0.0302,
+        "diff": -0.008,
+        "p": 0.125
+       },
+       {
+        "skill": "分析能力",
+        "rate_A": 0.0161,
+        "rate_B": 0.0241,
+        "diff": 0.008,
+        "p": 0.125
+       }
+      ]
+     }
+    },
+    "制造业与工业": {
+     "n": 463,
+     "results": {
+      "0.1": {
+       "testable_share": 0.003,
+       "naive": {
+        "share_splits_any": 0.03,
+        "mean_false_changes": 0.03
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.019,
+       "naive": {
+        "share_splits_any": 0.03,
+        "mean_false_changes": 0.03
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.5": {
+       "testable_share": 0.04,
+       "naive": {
+        "share_splits_any": 0.03,
+        "mean_false_changes": 0.03
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 463,
+      "skills_tested": 46,
+      "significant": 3,
+      "share_significant": 0.065,
+      "abs_diff_median": 0.0043,
+      "abs_diff_p90": 0.0173,
+      "top": [
+       {
+        "skill": "责任心",
+        "rate_A": 0.1663,
+        "rate_B": 0.2073,
+        "diff": 0.041,
+        "p": 0.000311
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1382,
+        "rate_B": 0.0886,
+        "diff": -0.0497,
+        "p": 0.000824
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.419,
+        "rate_B": 0.4946,
+        "diff": 0.0756,
+        "p": 0.00115
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.2786,
+        "rate_B": 0.3175,
+        "diff": 0.0389,
+        "p": 0.00643
+       },
+       {
+        "skill": "团队管理",
+        "rate_A": 0.0346,
+        "rate_B": 0.054,
+        "diff": 0.0194,
+        "p": 0.0225
+       },
+       {
+        "skill": "吃苦耐劳",
+        "rate_A": 0.0324,
+        "rate_B": 0.0173,
+        "diff": -0.0151,
+        "p": 0.0654
+       },
+       {
+        "skill": "绩效管理",
+        "rate_A": 0.0108,
+        "rate_B": 0.0259,
+        "diff": 0.0151,
+        "p": 0.0654
+       },
+       {
+        "skill": "逻辑思维能力",
+        "rate_A": 0.041,
+        "rate_B": 0.0259,
+        "diff": -0.0151,
+        "p": 0.118
+       },
+       {
+        "skill": "表达能力",
+        "rate_A": 0.0302,
+        "rate_B": 0.041,
+        "diff": 0.0108,
+        "p": 0.125
+       },
+       {
+        "skill": "office",
+        "rate_A": 0.0151,
+        "rate_B": 0.0259,
+        "diff": 0.0108,
+        "p": 0.125
+       },
+       {
+        "skill": "组织协调能力",
+        "rate_A": 0.0454,
+        "rate_B": 0.054,
+        "diff": 0.0086,
+        "p": 0.125
+       },
+       {
+        "skill": "谈判能力",
+        "rate_A": 0.0216,
+        "rate_B": 0.0302,
+        "diff": 0.0086,
+        "p": 0.125
+       }
+      ]
+     }
+    },
+    "专业与商务服务": {
+     "n": 431,
+     "results": {
+      "0.1": {
+       "testable_share": 0.004,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.025,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.043,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 431,
+      "skills_tested": 51,
+      "significant": 1,
+      "share_significant": 0.02,
+      "abs_diff_median": 0.007,
+      "abs_diff_p90": 0.0232,
+      "top": [
+       {
+        "skill": "office",
+        "rate_A": 0.0278,
+        "rate_B": 0.058,
+        "diff": 0.0302,
+        "p": 0.000977
+       },
+       {
+        "skill": "市场分析",
+        "rate_A": 0.0232,
+        "rate_B": 0.0046,
+        "diff": -0.0186,
+        "p": 0.00781
+       },
+       {
+        "skill": "团队协作",
+        "rate_A": 0.0766,
+        "rate_B": 0.1021,
+        "diff": 0.0255,
+        "p": 0.0127
+       },
+       {
+        "skill": "团队管理",
+        "rate_A": 0.0626,
+        "rate_B": 0.0858,
+        "diff": 0.0232,
+        "p": 0.0129
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0278,
+        "rate_B": 0.0487,
+        "diff": 0.0209,
+        "p": 0.0225
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.2019,
+        "rate_B": 0.232,
+        "diff": 0.0302,
+        "p": 0.0294
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.0882,
+        "rate_B": 0.0626,
+        "diff": -0.0255,
+        "p": 0.0347
+       },
+       {
+        "skill": "powerpoint",
+        "rate_A": 0.0162,
+        "rate_B": 0.0325,
+        "diff": 0.0162,
+        "p": 0.0391
+       },
+       {
+        "skill": "word",
+        "rate_A": 0.0418,
+        "rate_B": 0.0557,
+        "diff": 0.0139,
+        "p": 0.0703
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.464,
+        "rate_B": 0.5012,
+        "diff": 0.0371,
+        "p": 0.113
+       },
+       {
+        "skill": "语言表达能力",
+        "rate_A": 0.0278,
+        "rate_B": 0.0394,
+        "diff": 0.0116,
+        "p": 0.125
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.0673,
+        "rate_B": 0.0766,
+        "diff": 0.0093,
+        "p": 0.125
+       }
+      ]
+     }
+    },
+    "信息技术与互联网": {
+     "n": 383,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "remeasure": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.021,
+       "naive": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "remeasure": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.041,
+       "naive": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "remeasure": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 383,
+      "skills_tested": 41,
+      "significant": 0,
+      "share_significant": 0.0,
+      "abs_diff_median": 0.0052,
+      "abs_diff_p90": 0.0131,
+      "top": [
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1436,
+        "rate_B": 0.1671,
+        "diff": 0.0235,
+        "p": 0.0636
+       },
+       {
+        "skill": "客户服务",
+        "rate_A": 0.0104,
+        "rate_B": 0.0261,
+        "diff": 0.0157,
+        "p": 0.0703
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.047,
+        "rate_B": 0.0574,
+        "diff": 0.0104,
+        "p": 0.125
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.0392,
+        "rate_B": 0.0235,
+        "diff": -0.0157,
+        "p": 0.18
+       },
+       {
+        "skill": "沟通协调能力",
+        "rate_A": 0.0757,
+        "rate_B": 0.0601,
+        "diff": -0.0157,
+        "p": 0.18
+       },
+       {
+        "skill": "问题解决能力",
+        "rate_A": 0.0339,
+        "rate_B": 0.0209,
+        "diff": -0.0131,
+        "p": 0.18
+       },
+       {
+        "skill": "普通话",
+        "rate_A": 0.0209,
+        "rate_B": 0.0313,
+        "diff": 0.0104,
+        "p": 0.219
+       },
+       {
+        "skill": "word",
+        "rate_A": 0.0183,
+        "rate_B": 0.0261,
+        "diff": 0.0078,
+        "p": 0.25
+       },
+       {
+        "skill": "组织协调能力",
+        "rate_A": 0.0235,
+        "rate_B": 0.0313,
+        "diff": 0.0078,
+        "p": 0.25
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0653,
+        "rate_B": 0.0757,
+        "diff": 0.0104,
+        "p": 0.289
+       },
+       {
+        "skill": "分析能力",
+        "rate_A": 0.0183,
+        "rate_B": 0.0261,
+        "diff": 0.0078,
+        "p": 0.375
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.235,
+        "rate_B": 0.2454,
+        "diff": 0.0104,
+        "p": 0.481
+       }
+      ]
+     }
+    },
+    "教育与科研": {
+     "n": 315,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.015
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.015
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.015
+       }
+      },
+      "0.3": {
+       "testable_share": 0.017,
+       "naive": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.036,
+       "naive": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 315,
+      "skills_tested": 43,
+      "significant": 0,
+      "share_significant": 0.0,
+      "abs_diff_median": 0.0127,
+      "abs_diff_p90": 0.0254,
+      "top": [
+       {
+        "skill": "问题解决能力",
+        "rate_A": 0.0095,
+        "rate_B": 0.0349,
+        "diff": 0.0254,
+        "p": 0.00781
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.4667,
+        "rate_B": 0.5206,
+        "diff": 0.054,
+        "p": 0.0331
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3746,
+        "rate_B": 0.419,
+        "diff": 0.0444,
+        "p": 0.0336
+       },
+       {
+        "skill": "团队合作",
+        "rate_A": 0.1683,
+        "rate_B": 0.1333,
+        "diff": -0.0349,
+        "p": 0.0347
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0667,
+        "rate_B": 0.0413,
+        "diff": -0.0254,
+        "p": 0.0574
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.0571,
+        "rate_B": 0.0762,
+        "diff": 0.019,
+        "p": 0.0703
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1397,
+        "rate_B": 0.1651,
+        "diff": 0.0254,
+        "p": 0.115
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0317,
+        "rate_B": 0.054,
+        "diff": 0.0222,
+        "p": 0.118
+       },
+       {
+        "skill": "表达能力",
+        "rate_A": 0.0349,
+        "rate_B": 0.0508,
+        "diff": 0.0159,
+        "p": 0.125
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.254,
+        "rate_B": 0.2762,
+        "diff": 0.0222,
+        "p": 0.167
+       },
+       {
+        "skill": "ppt",
+        "rate_A": 0.0159,
+        "rate_B": 0.0317,
+        "diff": 0.0159,
+        "p": 0.18
+       },
+       {
+        "skill": "文案写作",
+        "rate_A": 0.0254,
+        "rate_B": 0.0413,
+        "diff": 0.0159,
+        "p": 0.18
+       }
+      ]
+     }
+    },
+    "电子/半导体与通信": {
+     "n": 304,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.012,
+       "naive": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.026,
+       "naive": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 304,
+      "skills_tested": 28,
+      "significant": 1,
+      "share_significant": 0.036,
+      "abs_diff_median": 0.0099,
+      "abs_diff_p90": 0.025,
+      "top": [
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1217,
+        "rate_B": 0.0724,
+        "diff": -0.0493,
+        "p": 0.00149
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0691,
+        "rate_B": 0.0395,
+        "diff": -0.0296,
+        "p": 0.0225
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.3882,
+        "rate_B": 0.4375,
+        "diff": 0.0493,
+        "p": 0.0275
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1612,
+        "rate_B": 0.1842,
+        "diff": 0.023,
+        "p": 0.0391
+       },
+       {
+        "skill": "逻辑思维能力",
+        "rate_A": 0.0461,
+        "rate_B": 0.0296,
+        "diff": -0.0164,
+        "p": 0.0625
+       },
+       {
+        "skill": "团队合作",
+        "rate_A": 0.1086,
+        "rate_B": 0.1316,
+        "diff": 0.023,
+        "p": 0.189
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1414,
+        "rate_B": 0.1283,
+        "diff": -0.0132,
+        "p": 0.219
+       },
+       {
+        "skill": "沟通表达能力",
+        "rate_A": 0.0395,
+        "rate_B": 0.0263,
+        "diff": -0.0132,
+        "p": 0.289
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0724,
+        "rate_B": 0.0559,
+        "diff": -0.0164,
+        "p": 0.359
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.1217,
+        "rate_B": 0.1316,
+        "diff": 0.0099,
+        "p": 0.375
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1776,
+        "rate_B": 0.1974,
+        "diff": 0.0197,
+        "p": 0.377
+       },
+       {
+        "skill": "ppt",
+        "rate_A": 0.0395,
+        "rate_B": 0.0493,
+        "diff": 0.0099,
+        "p": 0.453
+       }
+      ]
+     }
+    },
+    "商贸与跨境": {
+     "n": 303,
+     "results": {
+      "0.1": {
+       "testable_share": 0.002,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.015,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.031,
+       "naive": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 303,
+      "skills_tested": 33,
+      "significant": 2,
+      "share_significant": 0.061,
+      "abs_diff_median": 0.0066,
+      "abs_diff_p90": 0.0317,
+      "top": [
+       {
+        "skill": "英语",
+        "rate_A": 0.1914,
+        "rate_B": 0.2574,
+        "diff": 0.066,
+        "p": 0.00018
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3003,
+        "rate_B": 0.3663,
+        "diff": 0.066,
+        "p": 0.000821
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.5941,
+        "rate_B": 0.6502,
+        "diff": 0.0561,
+        "p": 0.0241
+       },
+       {
+        "skill": "沟通表达能力",
+        "rate_A": 0.0363,
+        "rate_B": 0.0165,
+        "diff": -0.0198,
+        "p": 0.0313
+       },
+       {
+        "skill": "问题解决能力",
+        "rate_A": 0.0462,
+        "rate_B": 0.0264,
+        "diff": -0.0198,
+        "p": 0.0313
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1056,
+        "rate_B": 0.0726,
+        "diff": -0.033,
+        "p": 0.0525
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.198,
+        "rate_B": 0.2244,
+        "diff": 0.0264,
+        "p": 0.0768
+       },
+       {
+        "skill": "吃苦耐劳",
+        "rate_A": 0.0231,
+        "rate_B": 0.0396,
+        "diff": 0.0165,
+        "p": 0.125
+       },
+       {
+        "skill": "团队合作",
+        "rate_A": 0.1155,
+        "rate_B": 0.132,
+        "diff": 0.0165,
+        "p": 0.302
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0825,
+        "rate_B": 0.099,
+        "diff": 0.0165,
+        "p": 0.332
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0594,
+        "rate_B": 0.0462,
+        "diff": -0.0132,
+        "p": 0.344
+       },
+       {
+        "skill": "办公软件",
+        "rate_A": 0.0594,
+        "rate_B": 0.0693,
+        "diff": 0.0099,
+        "p": 0.375
+       }
+      ]
+     }
+    }
+   },
+   "gate": {
+    "400": {
+     "naive": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "1000": {
+     "naive": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "2000": {
+     "naive": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "4774": {
+     "naive": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    }
+   },
+   "main": {
+    "400": {
+     "naive": 0.04,
+     "remeasure": 0.015
+    },
+    "1000": {
+     "naive": 0.075,
+     "remeasure": 0.02
+    },
+    "2000": {
+     "naive": 0.395,
+     "remeasure": 0.025
+    },
+    "4774": {
+     "naive": 0.955,
+     "remeasure": 0.035
+    }
+   }
+  },
+  "glm": {
+   "title": "DeepSeek → GLM-5.3（独立）",
+   "b_run": "data\\t33\\glm_pool\\glm53flash_pool.jsonl",
+   "n_docs": 4774,
+   "by_industry": {
+    "建筑与房地产": {
+     "n": 736,
+     "results": {
+      "0.1": {
+       "testable_share": 0.005,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 21.905
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.028,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 21.905
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.025,
+        "mean_false_changes": 0.025
+       }
+      },
+      "0.5": {
+       "testable_share": 0.041,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 21.905
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 736,
+      "skills_tested": 75,
+      "significant": 58,
+      "share_significant": 0.773,
+      "abs_diff_median": 0.0177,
+      "abs_diff_p90": 0.0592,
+      "top": [
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3723,
+        "rate_B": 0.1467,
+        "diff": -0.2255,
+        "p": 2.86e-44
+       },
+       {
+        "skill": "亲和力",
+        "rate_A": 0.1359,
+        "rate_B": 0.0245,
+        "diff": -0.1114,
+        "p": 4.14e-25
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1481,
+        "rate_B": 0.0204,
+        "diff": -0.1277,
+        "p": 9.54e-24
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.0897,
+        "rate_B": 0.0204,
+        "diff": -0.0693,
+        "p": 1.2e-14
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0611,
+        "rate_B": 0.0014,
+        "diff": -0.0598,
+        "p": 1.14e-13
+       },
+       {
+        "skill": "表达能力",
+        "rate_A": 0.0598,
+        "rate_B": 0.0014,
+        "diff": -0.0584,
+        "p": 2.27e-13
+       },
+       {
+        "skill": "上进心",
+        "rate_A": 0.0584,
+        "rate_B": 0.0014,
+        "diff": -0.0571,
+        "p": 4.55e-13
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1997,
+        "rate_B": 0.1087,
+        "diff": -0.091,
+        "p": 6.22e-13
+       },
+       {
+        "skill": "理解能力",
+        "rate_A": 0.0584,
+        "rate_B": 0.0014,
+        "diff": -0.0571,
+        "p": 5.12e-12
+       },
+       {
+        "skill": "诚实守信",
+        "rate_A": 0.0516,
+        "rate_B": 0.0,
+        "diff": -0.0516,
+        "p": 7.28e-12
+       },
+       {
+        "skill": "积极主动",
+        "rate_A": 0.0462,
+        "rate_B": 0.0014,
+        "diff": -0.0448,
+        "p": 2.1e-09
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.159,
+        "rate_B": 0.0856,
+        "diff": -0.0734,
+        "p": 3.21e-09
+       }
+      ]
+     }
+    },
+    "消费品与零售": {
+     "n": 523,
+     "results": {
+      "0.1": {
+       "testable_share": 0.004,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 13.45
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.016,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 13.45
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.035,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 13.45
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.035,
+        "mean_false_changes": 0.04
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 523,
+      "skills_tested": 69,
+      "significant": 54,
+      "share_significant": 0.783,
+      "abs_diff_median": 0.0229,
+      "abs_diff_p90": 0.062,
+      "top": [
+       {
+        "skill": "责任心",
+        "rate_A": 0.2333,
+        "rate_B": 0.0153,
+        "diff": -0.218,
+        "p": 2.82e-33
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3652,
+        "rate_B": 0.1511,
+        "diff": -0.2141,
+        "p": 1.28e-29
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1338,
+        "rate_B": 0.0306,
+        "diff": -0.1033,
+        "p": 1.11e-16
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.2333,
+        "rate_B": 0.1109,
+        "diff": -0.1224,
+        "p": 1.38e-13
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.1262,
+        "rate_B": 0.0344,
+        "diff": -0.0918,
+        "p": 3.5e-11
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.6023,
+        "rate_B": 0.4379,
+        "diff": -0.1644,
+        "p": 1.72e-10
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.065,
+        "rate_B": 0.0038,
+        "diff": -0.0612,
+        "p": 4.66e-10
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.0975,
+        "rate_B": 0.0363,
+        "diff": -0.0612,
+        "p": 4.07e-09
+       },
+       {
+        "skill": "执行能力",
+        "rate_A": 0.0516,
+        "rate_B": 0.0076,
+        "diff": -0.044,
+        "p": 2.38e-07
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0612,
+        "rate_B": 0.0115,
+        "diff": -0.0497,
+        "p": 2.56e-06
+       },
+       {
+        "skill": "word",
+        "rate_A": 0.0459,
+        "rate_B": 0.0096,
+        "diff": -0.0363,
+        "p": 3.81e-06
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0478,
+        "rate_B": 0.0076,
+        "diff": -0.0402,
+        "p": 5.72e-06
+       }
+      ]
+     }
+    },
+    "医疗健康与生物医药": {
+     "n": 497,
+     "results": {
+      "0.1": {
+       "testable_share": 0.001,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 7.59
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.3": {
+       "testable_share": 0.011,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 7.59
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.027,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 7.59
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.025,
+        "mean_false_changes": 0.025
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 497,
+      "skills_tested": 48,
+      "significant": 37,
+      "share_significant": 0.771,
+      "abs_diff_median": 0.0221,
+      "abs_diff_p90": 0.0543,
+      "top": [
+       {
+        "skill": "责任心",
+        "rate_A": 0.2052,
+        "rate_B": 0.0121,
+        "diff": -0.1932,
+        "p": 2.52e-29
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3179,
+        "rate_B": 0.1408,
+        "diff": -0.1771,
+        "p": 1.4e-23
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1348,
+        "rate_B": 0.0402,
+        "diff": -0.0946,
+        "p": 1.42e-14
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.4829,
+        "rate_B": 0.326,
+        "diff": -0.1569,
+        "p": 1.22e-10
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.0765,
+        "rate_B": 0.0221,
+        "diff": -0.0543,
+        "p": 1.12e-07
+       },
+       {
+        "skill": "办公软件",
+        "rate_A": 0.0885,
+        "rate_B": 0.0342,
+        "diff": -0.0543,
+        "p": 1.12e-07
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0543,
+        "rate_B": 0.006,
+        "diff": -0.0483,
+        "p": 1.19e-07
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.0744,
+        "rate_B": 0.0241,
+        "diff": -0.0503,
+        "p": 4.17e-07
+       },
+       {
+        "skill": "责任感",
+        "rate_A": 0.0342,
+        "rate_B": 0.0,
+        "diff": -0.0342,
+        "p": 1.53e-05
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0423,
+        "rate_B": 0.004,
+        "diff": -0.0382,
+        "p": 2.1e-05
+       },
+       {
+        "skill": "word",
+        "rate_A": 0.0382,
+        "rate_B": 0.006,
+        "diff": -0.0322,
+        "p": 3.05e-05
+       },
+       {
+        "skill": "团队精神",
+        "rate_A": 0.0322,
+        "rate_B": 0.0,
+        "diff": -0.0322,
+        "p": 3.05e-05
+       }
+      ]
+     }
+    },
+    "制造业与工业": {
+     "n": 463,
+     "results": {
+      "0.1": {
+       "testable_share": 0.001,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.725
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.008,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.725
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.019,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.725
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 463,
+      "skills_tested": 41,
+      "significant": 28,
+      "share_significant": 0.683,
+      "abs_diff_median": 0.0259,
+      "abs_diff_p90": 0.0626,
+      "top": [
+       {
+        "skill": "责任心",
+        "rate_A": 0.1663,
+        "rate_B": 0.0238,
+        "diff": -0.1425,
+        "p": 2.64e-17
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.2786,
+        "rate_B": 0.1296,
+        "diff": -0.149,
+        "p": 2.91e-16
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1533,
+        "rate_B": 0.0778,
+        "diff": -0.0756,
+        "p": 1.05e-08
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.1058,
+        "rate_B": 0.0475,
+        "diff": -0.0583,
+        "p": 1.49e-08
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0734,
+        "rate_B": 0.0194,
+        "diff": -0.054,
+        "p": 4.17e-07
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.095,
+        "rate_B": 0.0367,
+        "diff": -0.0583,
+        "p": 1.4e-06
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0475,
+        "rate_B": 0.0043,
+        "diff": -0.0432,
+        "p": 1.91e-06
+       },
+       {
+        "skill": "办公软件",
+        "rate_A": 0.095,
+        "rate_B": 0.0497,
+        "diff": -0.0454,
+        "p": 5.72e-06
+       },
+       {
+        "skill": "逻辑思维能力",
+        "rate_A": 0.041,
+        "rate_B": 0.0022,
+        "diff": -0.0389,
+        "p": 4.01e-05
+       },
+       {
+        "skill": "数据分析能力",
+        "rate_A": 0.1382,
+        "rate_B": 0.0756,
+        "diff": -0.0626,
+        "p": 5.7e-05
+       },
+       {
+        "skill": "吃苦耐劳",
+        "rate_A": 0.0324,
+        "rate_B": 0.0,
+        "diff": -0.0324,
+        "p": 6.1e-05
+       },
+       {
+        "skill": "表达能力",
+        "rate_A": 0.0302,
+        "rate_B": 0.0,
+        "diff": -0.0302,
+        "p": 0.000122
+       }
+      ]
+     }
+    },
+    "专业与商务服务": {
+     "n": 431,
+     "results": {
+      "0.1": {
+       "testable_share": 0.001,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.185
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.01,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.185
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.025,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.185
+       },
+       "remeasure": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.02,
+        "mean_false_changes": 0.02
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 431,
+      "skills_tested": 47,
+      "significant": 30,
+      "share_significant": 0.638,
+      "abs_diff_median": 0.0255,
+      "abs_diff_p90": 0.0793,
+      "top": [
+       {
+        "skill": "责任心",
+        "rate_A": 0.2019,
+        "rate_B": 0.0186,
+        "diff": -0.1833,
+        "p": 3.31e-24
+       },
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3735,
+        "rate_B": 0.1601,
+        "diff": -0.2135,
+        "p": 6.45e-24
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1624,
+        "rate_B": 0.0487,
+        "diff": -0.1137,
+        "p": 3.18e-13
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.1555,
+        "rate_B": 0.0835,
+        "diff": -0.0719,
+        "p": 9.31e-10
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.464,
+        "rate_B": 0.3086,
+        "diff": -0.1555,
+        "p": 6.6e-09
+       },
+       {
+        "skill": "办公软件",
+        "rate_A": 0.0951,
+        "rate_B": 0.0302,
+        "diff": -0.065,
+        "p": 7.45e-09
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.2111,
+        "rate_B": 0.1206,
+        "diff": -0.0905,
+        "p": 7.6e-09
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.0673,
+        "rate_B": 0.0139,
+        "diff": -0.0534,
+        "p": 2.38e-07
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0441,
+        "rate_B": 0.0046,
+        "diff": -0.0394,
+        "p": 1.53e-05
+       },
+       {
+        "skill": "ppt",
+        "rate_A": 0.058,
+        "rate_B": 0.0186,
+        "diff": -0.0394,
+        "p": 1.53e-05
+       },
+       {
+        "skill": "亲和力",
+        "rate_A": 0.0418,
+        "rate_B": 0.007,
+        "diff": -0.0348,
+        "p": 6.1e-05
+       },
+       {
+        "skill": "吃苦耐劳",
+        "rate_A": 0.0325,
+        "rate_B": 0.0,
+        "diff": -0.0325,
+        "p": 0.000122
+       }
+      ]
+     }
+    },
+    "信息技术与互联网": {
+     "n": 383,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.525
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.3": {
+       "testable_share": 0.007,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.525
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.019,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.525
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 383,
+      "skills_tested": 37,
+      "significant": 26,
+      "share_significant": 0.703,
+      "abs_diff_median": 0.0261,
+      "abs_diff_p90": 0.0836,
+      "top": [
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3446,
+        "rate_B": 0.1253,
+        "diff": -0.2193,
+        "p": 2.53e-23
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.235,
+        "rate_B": 0.047,
+        "diff": -0.188,
+        "p": 7.94e-21
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1723,
+        "rate_B": 0.0104,
+        "diff": -0.1619,
+        "p": 7.05e-18
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.094,
+        "rate_B": 0.0104,
+        "diff": -0.0836,
+        "p": 4.66e-10
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1436,
+        "rate_B": 0.0601,
+        "diff": -0.0836,
+        "p": 6.68e-08
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.0653,
+        "rate_B": 0.0078,
+        "diff": -0.0574,
+        "p": 2.98e-06
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0862,
+        "rate_B": 0.0235,
+        "diff": -0.0627,
+        "p": 8.43e-06
+       },
+       {
+        "skill": "自驱力",
+        "rate_A": 0.0444,
+        "rate_B": 0.0,
+        "diff": -0.0444,
+        "p": 1.53e-05
+       },
+       {
+        "skill": "逻辑思维能力",
+        "rate_A": 0.0601,
+        "rate_B": 0.0131,
+        "diff": -0.047,
+        "p": 4.01e-05
+       },
+       {
+        "skill": "项目管理",
+        "rate_A": 0.0679,
+        "rate_B": 0.0261,
+        "diff": -0.0418,
+        "p": 0.000145
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.3003,
+        "rate_B": 0.2245,
+        "diff": -0.0757,
+        "p": 0.000264
+       },
+       {
+        "skill": "linux",
+        "rate_A": 0.0548,
+        "rate_B": 0.0235,
+        "diff": -0.0313,
+        "p": 0.000488
+       }
+      ]
+     }
+    },
+    "教育与科研": {
+     "n": 315,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 4.575
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.007,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 4.575
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.019,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 4.575
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 315,
+      "skills_tested": 38,
+      "significant": 23,
+      "share_significant": 0.605,
+      "abs_diff_median": 0.0317,
+      "abs_diff_p90": 0.094,
+      "top": [
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3746,
+        "rate_B": 0.1651,
+        "diff": -0.2095,
+        "p": 1.29e-16
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1397,
+        "rate_B": 0.0063,
+        "diff": -0.1333,
+        "p": 4.55e-13
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1651,
+        "rate_B": 0.0349,
+        "diff": -0.1302,
+        "p": 9.09e-13
+       },
+       {
+        "skill": "亲和力",
+        "rate_A": 0.1016,
+        "rate_B": 0.0032,
+        "diff": -0.0984,
+        "p": 9.31e-10
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.1302,
+        "rate_B": 0.0381,
+        "diff": -0.0921,
+        "p": 4.87e-06
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0603,
+        "rate_B": 0.0063,
+        "diff": -0.054,
+        "p": 1.53e-05
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.254,
+        "rate_B": 0.1651,
+        "diff": -0.0889,
+        "p": 9.02e-05
+       },
+       {
+        "skill": "执行能力",
+        "rate_A": 0.0508,
+        "rate_B": 0.0063,
+        "diff": -0.0444,
+        "p": 0.000122
+       },
+       {
+        "skill": "责任感",
+        "rate_A": 0.0444,
+        "rate_B": 0.0032,
+        "diff": -0.0413,
+        "p": 0.000244
+       },
+       {
+        "skill": "应变能力",
+        "rate_A": 0.0667,
+        "rate_B": 0.019,
+        "diff": -0.0476,
+        "p": 0.000729
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0667,
+        "rate_B": 0.0254,
+        "diff": -0.0413,
+        "p": 0.000977
+       },
+       {
+        "skill": "表达能力",
+        "rate_A": 0.0349,
+        "rate_B": 0.0,
+        "diff": -0.0349,
+        "p": 0.000977
+       }
+      ]
+     }
+    },
+    "电子/半导体与通信": {
+     "n": 304,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.435
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       },
+       "ratio": {
+        "share_splits_any": 0.01,
+        "mean_false_changes": 0.01
+       }
+      },
+      "0.3": {
+       "testable_share": 0.005,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.435
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      },
+      "0.5": {
+       "testable_share": 0.009,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 3.435
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 304,
+      "skills_tested": 27,
+      "significant": 17,
+      "share_significant": 0.63,
+      "abs_diff_median": 0.0329,
+      "abs_diff_p90": 0.1,
+      "top": [
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3224,
+        "rate_B": 0.1316,
+        "diff": -0.1908,
+        "p": 1.06e-16
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1776,
+        "rate_B": 0.0132,
+        "diff": -0.1645,
+        "p": 2.35e-14
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1414,
+        "rate_B": 0.0395,
+        "diff": -0.102,
+        "p": 7.92e-09
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.125,
+        "rate_B": 0.0263,
+        "diff": -0.0987,
+        "p": 2.27e-07
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0724,
+        "rate_B": 0.0066,
+        "diff": -0.0658,
+        "p": 1.91e-06
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.0691,
+        "rate_B": 0.0066,
+        "diff": -0.0625,
+        "p": 3.81e-06
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.1217,
+        "rate_B": 0.0625,
+        "diff": -0.0592,
+        "p": 4.01e-05
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.1612,
+        "rate_B": 0.0921,
+        "diff": -0.0691,
+        "p": 4.92e-05
+       },
+       {
+        "skill": "协调能力",
+        "rate_A": 0.0526,
+        "rate_B": 0.0033,
+        "diff": -0.0493,
+        "p": 6.1e-05
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0691,
+        "rate_B": 0.0132,
+        "diff": -0.0559,
+        "p": 7.63e-05
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.3882,
+        "rate_B": 0.2961,
+        "diff": -0.0921,
+        "p": 0.00176
+       },
+       {
+        "skill": "word",
+        "rate_A": 0.0461,
+        "rate_B": 0.0132,
+        "diff": -0.0329,
+        "p": 0.00195
+       }
+      ]
+     }
+    },
+    "商贸与跨境": {
+     "n": 303,
+     "results": {
+      "0.1": {
+       "testable_share": 0.0,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.71
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.3": {
+       "testable_share": 0.005,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.71
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.005,
+        "mean_false_changes": 0.005
+       }
+      },
+      "0.5": {
+       "testable_share": 0.009,
+       "naive": {
+        "share_splits_any": 1.0,
+        "mean_false_changes": 5.71
+       },
+       "remeasure": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_only": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_ppi": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "bridge_reg": {
+        "share_splits_any": 0.0,
+        "mean_false_changes": 0.0
+       },
+       "ratio": {
+        "share_splits_any": 0.015,
+        "mean_false_changes": 0.015
+       }
+      }
+     },
+     "paired": {
+      "n_docs": 303,
+      "skills_tested": 31,
+      "significant": 24,
+      "share_significant": 0.774,
+      "abs_diff_median": 0.0363,
+      "abs_diff_p90": 0.1518,
+      "top": [
+       {
+        "skill": "沟通能力",
+        "rate_A": 0.3003,
+        "rate_B": 0.1188,
+        "diff": -0.1815,
+        "p": 5.55e-17
+       },
+       {
+        "skill": "责任心",
+        "rate_A": 0.1716,
+        "rate_B": 0.0198,
+        "diff": -0.1518,
+        "p": 3.48e-13
+       },
+       {
+        "skill": "英语",
+        "rate_A": 0.1914,
+        "rate_B": 0.0264,
+        "diff": -0.165,
+        "p": 8.14e-13
+       },
+       {
+        "skill": "数据分析",
+        "rate_A": 0.5941,
+        "rate_B": 0.3795,
+        "diff": -0.2145,
+        "p": 5.68e-10
+       },
+       {
+        "skill": "学习能力",
+        "rate_A": 0.1452,
+        "rate_B": 0.0528,
+        "diff": -0.0924,
+        "p": 2.46e-07
+       },
+       {
+        "skill": "逻辑思维",
+        "rate_A": 0.0825,
+        "rate_B": 0.0132,
+        "diff": -0.0693,
+        "p": 9.54e-07
+       },
+       {
+        "skill": "抗压能力",
+        "rate_A": 0.198,
+        "rate_B": 0.099,
+        "diff": -0.099,
+        "p": 1.38e-06
+       },
+       {
+        "skill": "执行力",
+        "rate_A": 0.1023,
+        "rate_B": 0.0132,
+        "diff": -0.0891,
+        "p": 1.4e-06
+       },
+       {
+        "skill": "团队合作精神",
+        "rate_A": 0.0594,
+        "rate_B": 0.0,
+        "diff": -0.0594,
+        "p": 7.63e-06
+       },
+       {
+        "skill": "问题解决能力",
+        "rate_A": 0.0462,
+        "rate_B": 0.0033,
+        "diff": -0.0429,
+        "p": 0.000244
+       },
+       {
+        "skill": "excel",
+        "rate_A": 0.0891,
+        "rate_B": 0.0396,
+        "diff": -0.0495,
+        "p": 0.000275
+       },
+       {
+        "skill": "谈判能力",
+        "rate_A": 0.0561,
+        "rate_B": 0.0132,
+        "diff": -0.0429,
+        "p": 0.000977
+       }
+      ]
+     }
+    }
+   },
+   "gate": {
+    "400": {
+     "naive": {
+      "share_splits_any": 0.995,
+      "mean_false_changes": 2.675
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "1000": {
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 3.365
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "2000": {
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 3.23
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    },
+    "4774": {
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 3.225
+     },
+     "remeasure": {
+      "share_splits_any": 0.0,
+      "mean_false_changes": 0.0
+     }
+    }
+   },
+   "main": {
+    "400": {
+     "naive": 1.0,
+     "remeasure": 0.005
+    },
+    "1000": {
+     "naive": 1.0,
+     "remeasure": 0.005
+    },
+    "2000": {
+     "naive": 1.0,
+     "remeasure": 0.0
+    },
+    "4774": {
+     "naive": 1.0,
+     "remeasure": 0.02
+    }
+   }
+  }
+ },
+ "meta": {
+  "run_at": "2026-11-03T00:09:29"
+ }
+}

@@ -1,0 +1,3308 @@
+{
+  "instruments": {
+    "DeepSeek": 299,
+    "4B_r1": 300,
+    "4B_r2": 300,
+    "GLM_r1": 300,
+    "GLM_r2": 300
+  },
+  "n_gold": 300,
+  "n_double": 67,
+  "skills_on_doubles": {
+    "人1 vs 人2": {
+      "n": 67,
+      "mean_jaccard": 0.2461,
+      "ci": [
+        0.2075,
+        0.2828
+      ],
+      "micro_f1": 0.3945
+    },
+    "人1 vs 4B_r1": {
+      "n": 67,
+      "mean_jaccard": 0.232,
+      "ci": [
+        0.1984,
+        0.2656
+      ],
+      "micro_f1": 0.3745
+    },
+    "人2 vs 4B_r1": {
+      "n": 67,
+      "mean_jaccard": 0.2352,
+      "ci": [
+        0.2023,
+        0.2692
+      ],
+      "micro_f1": 0.3747
+    },
+    "人1 vs 4B_r2": {
+      "n": 67,
+      "mean_jaccard": 0.232,
+      "ci": [
+        0.1999,
+        0.2639
+      ],
+      "micro_f1": 0.3745
+    },
+    "人2 vs 4B_r2": {
+      "n": 67,
+      "mean_jaccard": 0.2352,
+      "ci": [
+        0.2011,
+        0.2675
+      ],
+      "micro_f1": 0.3747
+    },
+    "人1 vs DeepSeek": {
+      "n": 67,
+      "mean_jaccard": 0.236,
+      "ci": [
+        0.2028,
+        0.2731
+      ],
+      "micro_f1": 0.3641
+    },
+    "人2 vs DeepSeek": {
+      "n": 67,
+      "mean_jaccard": 0.2297,
+      "ci": [
+        0.1933,
+        0.2664
+      ],
+      "micro_f1": 0.3654
+    },
+    "人1 vs GLM_r1": {
+      "n": 67,
+      "mean_jaccard": 0.163,
+      "ci": [
+        0.1389,
+        0.1883
+      ],
+      "micro_f1": 0.2874
+    },
+    "人2 vs GLM_r1": {
+      "n": 67,
+      "mean_jaccard": 0.1673,
+      "ci": [
+        0.1415,
+        0.1957
+      ],
+      "micro_f1": 0.2938
+    },
+    "人1 vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.1754,
+      "ci": [
+        0.1505,
+        0.2016
+      ],
+      "micro_f1": 0.2983
+    },
+    "人2 vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.1756,
+      "ci": [
+        0.1461,
+        0.2035
+      ],
+      "micro_f1": 0.2985
+    },
+    "4B_r1 vs 4B_r2": {
+      "n": 67,
+      "mean_jaccard": 1.0,
+      "ci": [
+        1.0,
+        1.0
+      ],
+      "micro_f1": 1.0
+    },
+    "4B_r1 vs DeepSeek": {
+      "n": 67,
+      "mean_jaccard": 0.5228,
+      "ci": [
+        0.463,
+        0.58
+      ],
+      "micro_f1": 0.6518
+    },
+    "4B_r1 vs GLM_r1": {
+      "n": 67,
+      "mean_jaccard": 0.294,
+      "ci": [
+        0.2526,
+        0.335
+      ],
+      "micro_f1": 0.4313
+    },
+    "4B_r1 vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.2842,
+      "ci": [
+        0.2453,
+        0.3241
+      ],
+      "micro_f1": 0.4205
+    },
+    "4B_r2 vs DeepSeek": {
+      "n": 67,
+      "mean_jaccard": 0.5228,
+      "ci": [
+        0.4664,
+        0.5784
+      ],
+      "micro_f1": 0.6518
+    },
+    "4B_r2 vs GLM_r1": {
+      "n": 67,
+      "mean_jaccard": 0.294,
+      "ci": [
+        0.2554,
+        0.3362
+      ],
+      "micro_f1": 0.4313
+    },
+    "4B_r2 vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.2842,
+      "ci": [
+        0.2476,
+        0.3281
+      ],
+      "micro_f1": 0.4205
+    },
+    "DeepSeek vs GLM_r1": {
+      "n": 67,
+      "mean_jaccard": 0.2955,
+      "ci": [
+        0.2558,
+        0.3322
+      ],
+      "micro_f1": 0.4354
+    },
+    "DeepSeek vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.2887,
+      "ci": [
+        0.2521,
+        0.3235
+      ],
+      "micro_f1": 0.4269
+    },
+    "GLM_r1 vs GLM_r2": {
+      "n": 67,
+      "mean_jaccard": 0.3952,
+      "ci": [
+        0.349,
+        0.4418
+      ],
+      "micro_f1": 0.5484
+    }
+  },
+  "skills_on_all": {
+    "人工首标 vs 4B_r1": {
+      "n": 300,
+      "mean_jaccard": 0.2191,
+      "ci": [
+        0.203,
+        0.2357
+      ],
+      "micro_f1": 0.3473
+    },
+    "4B_r1 vs 4B_r2": {
+      "n": 300,
+      "mean_jaccard": 1.0,
+      "ci": [
+        1.0,
+        1.0
+      ],
+      "micro_f1": 1.0
+    },
+    "4B_r1 vs DeepSeek": {
+      "n": 299,
+      "mean_jaccard": 0.5078,
+      "ci": [
+        0.4817,
+        0.5348
+      ],
+      "micro_f1": 0.6445
+    },
+    "4B_r1 vs GLM_r1": {
+      "n": 300,
+      "mean_jaccard": 0.2975,
+      "ci": [
+        0.2778,
+        0.3172
+      ],
+      "micro_f1": 0.4354
+    },
+    "4B_r1 vs GLM_r2": {
+      "n": 300,
+      "mean_jaccard": 0.3062,
+      "ci": [
+        0.2878,
+        0.3258
+      ],
+      "micro_f1": 0.4454
+    },
+    "人工首标 vs 4B_r2": {
+      "n": 300,
+      "mean_jaccard": 0.2191,
+      "ci": [
+        0.203,
+        0.2351
+      ],
+      "micro_f1": 0.3473
+    },
+    "4B_r2 vs DeepSeek": {
+      "n": 299,
+      "mean_jaccard": 0.5078,
+      "ci": [
+        0.4807,
+        0.5325
+      ],
+      "micro_f1": 0.6445
+    },
+    "4B_r2 vs GLM_r1": {
+      "n": 300,
+      "mean_jaccard": 0.2975,
+      "ci": [
+        0.278,
+        0.3181
+      ],
+      "micro_f1": 0.4354
+    },
+    "4B_r2 vs GLM_r2": {
+      "n": 300,
+      "mean_jaccard": 0.3062,
+      "ci": [
+        0.2874,
+        0.3249
+      ],
+      "micro_f1": 0.4454
+    },
+    "人工首标 vs DeepSeek": {
+      "n": 299,
+      "mean_jaccard": 0.2189,
+      "ci": [
+        0.2032,
+        0.2359
+      ],
+      "micro_f1": 0.3424
+    },
+    "DeepSeek vs GLM_r1": {
+      "n": 299,
+      "mean_jaccard": 0.2895,
+      "ci": [
+        0.2693,
+        0.3098
+      ],
+      "micro_f1": 0.423
+    },
+    "DeepSeek vs GLM_r2": {
+      "n": 299,
+      "mean_jaccard": 0.2979,
+      "ci": [
+        0.279,
+        0.3167
+      ],
+      "micro_f1": 0.4302
+    },
+    "人工首标 vs GLM_r1": {
+      "n": 300,
+      "mean_jaccard": 0.1677,
+      "ci": [
+        0.1551,
+        0.1803
+      ],
+      "micro_f1": 0.2837
+    },
+    "GLM_r1 vs GLM_r2": {
+      "n": 300,
+      "mean_jaccard": 0.4133,
+      "ci": [
+        0.3886,
+        0.4377
+      ],
+      "micro_f1": 0.5559
+    },
+    "人工首标 vs GLM_r2": {
+      "n": 300,
+      "mean_jaccard": 0.1707,
+      "ci": [
+        0.1582,
+        0.1828
+      ],
+      "micro_f1": 0.2846
+    }
+  },
+  "labels": {
+    "人工首标 vs 4B_r1": {
+      "field": {
+        "n": 299,
+        "agreement": 0.6856,
+        "kappa": 0.6733
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.699,
+        "kappa": 0.5879
+      }
+    },
+    "4B_r1 vs 4B_r2": {
+      "field": {
+        "n": 299,
+        "agreement": 1.0,
+        "kappa": 1.0
+      },
+      "level": {
+        "n": 299,
+        "agreement": 1.0,
+        "kappa": 1.0
+      }
+    },
+    "4B_r1 vs DeepSeek": {
+      "field": {
+        "n": 298,
+        "agreement": 0.7785,
+        "kappa": 0.7707
+      },
+      "level": {
+        "n": 298,
+        "agreement": 0.7886,
+        "kappa": 0.703
+      }
+    },
+    "4B_r1 vs GLM_r1": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7726,
+        "kappa": 0.7639
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7324,
+        "kappa": 0.6388
+      }
+    },
+    "4B_r1 vs GLM_r2": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7759,
+        "kappa": 0.7675
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7659,
+        "kappa": 0.6816
+      }
+    },
+    "人工首标 vs 4B_r2": {
+      "field": {
+        "n": 299,
+        "agreement": 0.6856,
+        "kappa": 0.6733
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.699,
+        "kappa": 0.5879
+      }
+    },
+    "4B_r2 vs DeepSeek": {
+      "field": {
+        "n": 298,
+        "agreement": 0.7785,
+        "kappa": 0.7707
+      },
+      "level": {
+        "n": 298,
+        "agreement": 0.7886,
+        "kappa": 0.703
+      }
+    },
+    "4B_r2 vs GLM_r1": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7726,
+        "kappa": 0.7639
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7324,
+        "kappa": 0.6388
+      }
+    },
+    "4B_r2 vs GLM_r2": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7759,
+        "kappa": 0.7675
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7659,
+        "kappa": 0.6816
+      }
+    },
+    "人工首标 vs DeepSeek": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7023,
+        "kappa": 0.6916
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.6522,
+        "kappa": 0.5336
+      }
+    },
+    "DeepSeek vs GLM_r1": {
+      "field": {
+        "n": 299,
+        "agreement": 0.7993,
+        "kappa": 0.7921
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7258,
+        "kappa": 0.628
+      }
+    },
+    "DeepSeek vs GLM_r2": {
+      "field": {
+        "n": 299,
+        "agreement": 0.796,
+        "kappa": 0.7887
+      },
+      "level": {
+        "n": 299,
+        "agreement": 0.7692,
+        "kappa": 0.6834
+      }
+    },
+    "人工首标 vs GLM_r1": {
+      "field": {
+        "n": 300,
+        "agreement": 0.7367,
+        "kappa": 0.7263
+      },
+      "level": {
+        "n": 300,
+        "agreement": 0.63,
+        "kappa": 0.5089
+      }
+    },
+    "GLM_r1 vs GLM_r2": {
+      "field": {
+        "n": 300,
+        "agreement": 0.8967,
+        "kappa": 0.8926
+      },
+      "level": {
+        "n": 300,
+        "agreement": 0.78,
+        "kappa": 0.7088
+      }
+    },
+    "人工首标 vs GLM_r2": {
+      "field": {
+        "n": 300,
+        "agreement": 0.72,
+        "kappa": 0.7092
+      },
+      "level": {
+        "n": 300,
+        "agreement": 0.63,
+        "kappa": 0.51
+      }
+    },
+    "人1 vs 人2（双标）": {
+      "field": {
+        "n": 67,
+        "agreement": 0.6716,
+        "kappa": 0.653
+      },
+      "level": {
+        "n": 67,
+        "agreement": 0.6418,
+        "kappa": 0.4932
+      }
+    }
+  },
+  "rho": {
+    "4B_r1 vs 4B_r2": {
+      "skills": 31,
+      "rho_median": 1.0,
+      "rho_q25": 1.0,
+      "rho_q75": 1.0,
+      "bridge_share_eps0.5_at_median": 0.0,
+      "bridge_share_eps1_at_median": 0.0,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 1.0,
+          "n_a": 127,
+          "n_b": 127
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 1.0,
+          "n_a": 96,
+          "n_b": 96
+        },
+        {
+          "skill": "责任心",
+          "rho": 1.0,
+          "n_a": 53,
+          "n_b": 53
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 1.0,
+          "n_a": 52,
+          "n_b": 52
+        },
+        {
+          "skill": "学习能力",
+          "rho": 1.0,
+          "n_a": 42,
+          "n_b": 42
+        },
+        {
+          "skill": "c++",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        },
+        {
+          "skill": "excel",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        },
+        {
+          "skill": "python",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        }
+      ]
+    },
+    "4B_r1 vs DeepSeek": {
+      "skills": 28,
+      "rho_median": 0.828,
+      "rho_q25": 0.712,
+      "rho_q75": 0.936,
+      "bridge_share_eps0.5_at_median": 0.386,
+      "bridge_share_eps1_at_median": 0.239,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.677,
+          "n_a": 127,
+          "n_b": 114
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.798,
+          "n_a": 96,
+          "n_b": 90
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.862,
+          "n_a": 53,
+          "n_b": 53
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.835,
+          "n_a": 52,
+          "n_b": 50
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.93,
+          "n_a": 42,
+          "n_b": 41
+        },
+        {
+          "skill": "c++",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        },
+        {
+          "skill": "excel",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "python",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r1": {
+      "skills": 22,
+      "rho_median": 0.654,
+      "rho_q25": 0.594,
+      "rho_q75": 0.869,
+      "bridge_share_eps0.5_at_median": 0.534,
+      "bridge_share_eps1_at_median": 0.364,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.573,
+          "n_a": 127,
+          "n_b": 113
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.633,
+          "n_a": 96,
+          "n_b": 57
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.587,
+          "n_a": 53,
+          "n_b": 27
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.715,
+          "n_a": 52,
+          "n_b": 41
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.697,
+          "n_a": 42,
+          "n_b": 22
+        },
+        {
+          "skill": "c++",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "excel",
+          "rho": 0.651,
+          "n_a": 27,
+          "n_b": 16
+        },
+        {
+          "skill": "python",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r2": {
+      "skills": 22,
+      "rho_median": 0.649,
+      "rho_q25": 0.594,
+      "rho_q75": 0.835,
+      "bridge_share_eps0.5_at_median": 0.536,
+      "bridge_share_eps1_at_median": 0.366,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.622,
+          "n_a": 127,
+          "n_b": 112
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.592,
+          "n_a": 96,
+          "n_b": 52
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.461,
+          "n_a": 53,
+          "n_b": 25
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.653,
+          "n_a": 52,
+          "n_b": 42
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.666,
+          "n_a": 42,
+          "n_b": 30
+        },
+        {
+          "skill": "c++",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "excel",
+          "rho": 0.593,
+          "n_a": 27,
+          "n_b": 14
+        },
+        {
+          "skill": "python",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        }
+      ]
+    },
+    "4B_r2 vs DeepSeek": {
+      "skills": 28,
+      "rho_median": 0.828,
+      "rho_q25": 0.712,
+      "rho_q75": 0.936,
+      "bridge_share_eps0.5_at_median": 0.386,
+      "bridge_share_eps1_at_median": 0.239,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.677,
+          "n_a": 127,
+          "n_b": 114
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.798,
+          "n_a": 96,
+          "n_b": 90
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.862,
+          "n_a": 53,
+          "n_b": 53
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.835,
+          "n_a": 52,
+          "n_b": 50
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.93,
+          "n_a": 42,
+          "n_b": 41
+        },
+        {
+          "skill": "c++",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        },
+        {
+          "skill": "excel",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "python",
+          "rho": 1.0,
+          "n_a": 27,
+          "n_b": 27
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r1": {
+      "skills": 22,
+      "rho_median": 0.654,
+      "rho_q25": 0.594,
+      "rho_q75": 0.869,
+      "bridge_share_eps0.5_at_median": 0.534,
+      "bridge_share_eps1_at_median": 0.364,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.573,
+          "n_a": 127,
+          "n_b": 113
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.633,
+          "n_a": 96,
+          "n_b": 57
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.587,
+          "n_a": 53,
+          "n_b": 27
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.715,
+          "n_a": 52,
+          "n_b": 41
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.697,
+          "n_a": 42,
+          "n_b": 22
+        },
+        {
+          "skill": "c++",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "excel",
+          "rho": 0.651,
+          "n_a": 27,
+          "n_b": 16
+        },
+        {
+          "skill": "python",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r2": {
+      "skills": 22,
+      "rho_median": 0.649,
+      "rho_q25": 0.594,
+      "rho_q75": 0.835,
+      "bridge_share_eps0.5_at_median": 0.536,
+      "bridge_share_eps1_at_median": 0.366,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.622,
+          "n_a": 127,
+          "n_b": 112
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.592,
+          "n_a": 96,
+          "n_b": 52
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.461,
+          "n_a": 53,
+          "n_b": 25
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.653,
+          "n_a": 52,
+          "n_b": 42
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.666,
+          "n_a": 42,
+          "n_b": 30
+        },
+        {
+          "skill": "c++",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        },
+        {
+          "skill": "excel",
+          "rho": 0.593,
+          "n_a": 27,
+          "n_b": 14
+        },
+        {
+          "skill": "python",
+          "rho": 0.98,
+          "n_a": 27,
+          "n_b": 26
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r1": {
+      "skills": 21,
+      "rho_median": 0.665,
+      "rho_q25": 0.559,
+      "rho_q75": 0.91,
+      "bridge_share_eps0.5_at_median": 0.527,
+      "bridge_share_eps1_at_median": 0.358,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.567,
+          "n_a": 114,
+          "n_b": 113
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.628,
+          "n_a": 90,
+          "n_b": 57
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.526,
+          "n_a": 53,
+          "n_b": 27
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.681,
+          "n_a": 50,
+          "n_b": 41
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.67,
+          "n_a": 41,
+          "n_b": 22
+        },
+        {
+          "skill": "数据分析能力",
+          "rho": 0.443,
+          "n_a": 32,
+          "n_b": 25
+        },
+        {
+          "skill": "团队合作",
+          "rho": 0.657,
+          "n_a": 28,
+          "n_b": 30
+        },
+        {
+          "skill": "沟通协调能力",
+          "rho": 0.705,
+          "n_a": 28,
+          "n_b": 38
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r2": {
+      "skills": 22,
+      "rho_median": 0.631,
+      "rho_q25": 0.587,
+      "rho_q75": 0.848,
+      "bridge_share_eps0.5_at_median": 0.546,
+      "bridge_share_eps1_at_median": 0.376,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.63,
+          "n_a": 114,
+          "n_b": 112
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.622,
+          "n_a": 90,
+          "n_b": 52
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.461,
+          "n_a": 53,
+          "n_b": 25
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.593,
+          "n_a": 50,
+          "n_b": 42
+        },
+        {
+          "skill": "学习能力",
+          "rho": 0.676,
+          "n_a": 41,
+          "n_b": 30
+        },
+        {
+          "skill": "数据分析能力",
+          "rho": 0.557,
+          "n_a": 32,
+          "n_b": 20
+        },
+        {
+          "skill": "团队合作",
+          "rho": 0.632,
+          "n_a": 28,
+          "n_b": 29
+        },
+        {
+          "skill": "沟通协调能力",
+          "rho": 0.796,
+          "n_a": 28,
+          "n_b": 39
+        }
+      ]
+    },
+    "GLM_r1 vs GLM_r2": {
+      "skills": 23,
+      "rho_median": 0.754,
+      "rho_q25": 0.624,
+      "rho_q75": 0.83,
+      "bridge_share_eps0.5_at_median": 0.463,
+      "bridge_share_eps1_at_median": 0.301,
+      "examples": [
+        {
+          "skill": "数据分析",
+          "rho": 0.694,
+          "n_a": 113,
+          "n_b": 112
+        },
+        {
+          "skill": "沟通能力",
+          "rho": 0.721,
+          "n_a": 57,
+          "n_b": 52
+        },
+        {
+          "skill": "抗压能力",
+          "rho": 0.734,
+          "n_a": 41,
+          "n_b": 42
+        },
+        {
+          "skill": "沟通协调能力",
+          "rho": 0.806,
+          "n_a": 38,
+          "n_b": 39
+        },
+        {
+          "skill": "团队协作",
+          "rho": 0.714,
+          "n_a": 37,
+          "n_b": 43
+        },
+        {
+          "skill": "团队合作",
+          "rho": 0.793,
+          "n_a": 30,
+          "n_b": 29
+        },
+        {
+          "skill": "责任心",
+          "rho": 0.622,
+          "n_a": 27,
+          "n_b": 25
+        },
+        {
+          "skill": "c++",
+          "rho": 0.958,
+          "n_a": 26,
+          "n_b": 26
+        }
+      ]
+    }
+  },
+  "verbatim": {
+    "4B_r1": {
+      "n_docs": 67,
+      "share_verbatim": 0.7841,
+      "precision_all": 0.6566,
+      "precision_verbatim": 0.7665,
+      "recall_all": 0.2415,
+      "recall_verbatim": 0.2211
+    },
+    "4B_r2": {
+      "n_docs": 67,
+      "share_verbatim": 0.7841,
+      "precision_all": 0.6566,
+      "precision_verbatim": 0.7665,
+      "recall_all": 0.2415,
+      "recall_verbatim": 0.2211
+    },
+    "DeepSeek": {
+      "n_docs": 67,
+      "share_verbatim": 0.7891,
+      "precision_all": 0.6481,
+      "precision_verbatim": 0.7787,
+      "recall_all": 0.2327,
+      "recall_verbatim": 0.2206
+    },
+    "GLM_r1": {
+      "n_docs": 67,
+      "share_verbatim": 0.6702,
+      "precision_all": 0.5266,
+      "precision_verbatim": 0.7202,
+      "recall_all": 0.1839,
+      "recall_verbatim": 0.1686
+    },
+    "GLM_r2": {
+      "n_docs": 67,
+      "share_verbatim": 0.6328,
+      "precision_all": 0.5248,
+      "precision_verbatim": 0.751,
+      "recall_all": 0.1918,
+      "recall_verbatim": 0.1737
+    },
+    "人1": {
+      "n_docs": 67,
+      "share_verbatim": 0.7378,
+      "precision_all": 1.0,
+      "precision_verbatim": 1.0,
+      "recall_all": 0.6591,
+      "recall_verbatim": 0.4863
+    },
+    "人2": {
+      "n_docs": 67,
+      "share_verbatim": 0.8044,
+      "precision_all": 1.0,
+      "precision_verbatim": 1.0,
+      "recall_all": 0.5866,
+      "recall_verbatim": 0.4719
+    }
+  },
+  "recall_vs_primary": {
+    "4B_r1": {
+      "precision": 0.5068,
+      "recall": 0.2642,
+      "f1": 0.3473,
+      "omission_rate": 0.7358,
+      "extra_rate": 0.4932
+    },
+    "4B_r2": {
+      "precision": 0.5068,
+      "recall": 0.2642,
+      "f1": 0.3473,
+      "omission_rate": 0.7358,
+      "extra_rate": 0.4932
+    },
+    "DeepSeek": {
+      "precision": 0.5045,
+      "recall": 0.2592,
+      "f1": 0.3424,
+      "omission_rate": 0.7408,
+      "extra_rate": 0.4955
+    },
+    "GLM_r1": {
+      "precision": 0.4119,
+      "recall": 0.2164,
+      "f1": 0.2837,
+      "omission_rate": 0.7836,
+      "extra_rate": 0.5881
+    },
+    "GLM_r2": {
+      "precision": 0.4086,
+      "recall": 0.2184,
+      "f1": 0.2846,
+      "omission_rate": 0.7816,
+      "extra_rate": 0.5914
+    }
+  },
+  "omission_asymmetry": {
+    "4B_r1 vs 4B_r2": {
+      "omission_gap": 0.0,
+      "extra_rate_gap": 0.0,
+      "beyond_critical_at": []
+    },
+    "4B_r1 vs DeepSeek": {
+      "omission_gap": 0.005,
+      "extra_rate_gap": 0.0023,
+      "beyond_critical_at": []
+    },
+    "4B_r1 vs GLM_r1": {
+      "omission_gap": 0.0478,
+      "extra_rate_gap": 0.0949,
+      "beyond_critical_at": []
+    },
+    "4B_r1 vs GLM_r2": {
+      "omission_gap": 0.0458,
+      "extra_rate_gap": 0.0982,
+      "beyond_critical_at": []
+    },
+    "4B_r2 vs DeepSeek": {
+      "omission_gap": 0.005,
+      "extra_rate_gap": 0.0023,
+      "beyond_critical_at": []
+    },
+    "4B_r2 vs GLM_r1": {
+      "omission_gap": 0.0478,
+      "extra_rate_gap": 0.0949,
+      "beyond_critical_at": []
+    },
+    "4B_r2 vs GLM_r2": {
+      "omission_gap": 0.0458,
+      "extra_rate_gap": 0.0982,
+      "beyond_critical_at": []
+    },
+    "DeepSeek vs GLM_r1": {
+      "omission_gap": 0.0428,
+      "extra_rate_gap": 0.0926,
+      "beyond_critical_at": []
+    },
+    "DeepSeek vs GLM_r2": {
+      "omission_gap": 0.0408,
+      "extra_rate_gap": 0.0959,
+      "beyond_critical_at": []
+    },
+    "GLM_r1 vs GLM_r2": {
+      "omission_gap": 0.002,
+      "extra_rate_gap": 0.0033,
+      "beyond_critical_at": []
+    }
+  },
+  "paired_prevalence": {
+    "4B_r1 vs 4B_r2": {
+      "n_docs": 300,
+      "skills_tested": 31,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "c",
+          "rate_a": 0.057,
+          "rate_b": 0.057,
+          "p": 1.0
+        },
+        {
+          "skill": "c++",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "java",
+          "rate_a": 0.063,
+          "rate_b": 0.063,
+          "p": 1.0
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.033,
+          "p": 1.0
+        },
+        {
+          "skill": "python",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "sql",
+          "rate_a": 0.037,
+          "rate_b": 0.037,
+          "p": 1.0
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.083,
+          "p": 1.0
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.06,
+          "rate_b": 0.06,
+          "p": 1.0
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        }
+      ]
+    },
+    "4B_r1 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 36,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "英语",
+          "rate_a": 0.064,
+          "rate_b": 0.037,
+          "p": 0.00781
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.425,
+          "rate_b": 0.381,
+          "p": 0.0789
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.077,
+          "rate_b": 0.107,
+          "p": 0.0931
+        },
+        {
+          "skill": "敬业精神",
+          "rate_a": 0.02,
+          "rate_b": 0.033,
+          "p": 0.219
+        },
+        {
+          "skill": "问题解决能力",
+          "rate_a": 0.03,
+          "rate_b": 0.043,
+          "p": 0.219
+        },
+        {
+          "skill": "团队协作能力",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.25
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.09,
+          "rate_b": 0.074,
+          "p": 0.267
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.067,
+          "p": 0.289
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.321,
+          "rate_b": 0.301,
+          "p": 0.327
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 35,
+      "significant": 10,
+      "share_significant": 0.286,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.32,
+          "rate_b": 0.19,
+          "p": 2.78e-09
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.14,
+          "rate_b": 0.073,
+          "p": 1.91e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 2.56e-06
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.07,
+          "p": 2.1e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.063,
+          "rate_b": 0.013,
+          "p": 0.000729
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.04,
+          "p": 0.000977
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.053,
+          "p": 0.00739
+        },
+        {
+          "skill": "问题分析能力",
+          "rate_a": 0.037,
+          "rate_b": 0.01,
+          "p": 0.00781
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 36,
+      "significant": 13,
+      "share_significant": 0.361,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.32,
+          "rate_b": 0.173,
+          "p": 1.31e-10
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.083,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.067,
+          "p": 4.01e-05
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.033,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.063,
+          "rate_b": 0.013,
+          "p": 0.000275
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.09,
+          "rate_b": 0.143,
+          "p": 0.000855
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.047,
+          "p": 0.00235
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.05,
+          "rate_b": 0.02,
+          "p": 0.00391
+        }
+      ]
+    },
+    "4B_r2 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 36,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "英语",
+          "rate_a": 0.064,
+          "rate_b": 0.037,
+          "p": 0.00781
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.425,
+          "rate_b": 0.381,
+          "p": 0.0789
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.077,
+          "rate_b": 0.107,
+          "p": 0.0931
+        },
+        {
+          "skill": "敬业精神",
+          "rate_a": 0.02,
+          "rate_b": 0.033,
+          "p": 0.219
+        },
+        {
+          "skill": "问题解决能力",
+          "rate_a": 0.03,
+          "rate_b": 0.043,
+          "p": 0.219
+        },
+        {
+          "skill": "团队协作能力",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.25
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.09,
+          "rate_b": 0.074,
+          "p": 0.267
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.067,
+          "p": 0.289
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.321,
+          "rate_b": 0.301,
+          "p": 0.327
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 35,
+      "significant": 10,
+      "share_significant": 0.286,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.32,
+          "rate_b": 0.19,
+          "p": 2.78e-09
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.14,
+          "rate_b": 0.073,
+          "p": 1.91e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 2.56e-06
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.07,
+          "p": 2.1e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.063,
+          "rate_b": 0.013,
+          "p": 0.000729
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.04,
+          "p": 0.000977
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.053,
+          "p": 0.00739
+        },
+        {
+          "skill": "问题分析能力",
+          "rate_a": 0.037,
+          "rate_b": 0.01,
+          "p": 0.00781
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 36,
+      "significant": 13,
+      "share_significant": 0.361,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.32,
+          "rate_b": 0.173,
+          "p": 1.31e-10
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.083,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.067,
+          "p": 4.01e-05
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.033,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.063,
+          "rate_b": 0.013,
+          "p": 0.000275
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.09,
+          "rate_b": 0.143,
+          "p": 0.000855
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.047,
+          "p": 0.00235
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.05,
+          "rate_b": 0.02,
+          "p": 0.00391
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r1": {
+      "n_docs": 299,
+      "skills_tested": 38,
+      "significant": 10,
+      "share_significant": 0.263,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.301,
+          "rate_b": 0.191,
+          "p": 5.42e-07
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 1.29e-05
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.137,
+          "rate_b": 0.074,
+          "p": 2.1e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.07,
+          "p": 6.6e-05
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.067,
+          "rate_b": 0.03,
+          "p": 0.000977
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "敬业精神",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.00391
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.074,
+          "rate_b": 0.124,
+          "p": 0.00592
+        },
+        {
+          "skill": "问题分析能力",
+          "rate_a": 0.04,
+          "rate_b": 0.01,
+          "p": 0.0117
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.087,
+          "rate_b": 0.054,
+          "p": 0.0129
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r2": {
+      "n_docs": 299,
+      "skills_tested": 38,
+      "significant": 13,
+      "share_significant": 0.342,
+      "top": [
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.301,
+          "rate_b": 0.174,
+          "p": 5.1e-09
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.084,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.067,
+          "p": 0.000121
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.074,
+          "rate_b": 0.144,
+          "p": 0.000324
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.067,
+          "rate_b": 0.027,
+          "p": 0.000488
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.04,
+          "rate_b": 0.0,
+          "p": 0.000488
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.067,
+          "rate_b": 0.033,
+          "p": 0.00195
+        },
+        {
+          "skill": "敬业精神",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.054,
+          "rate_b": 0.02,
+          "p": 0.00195
+        },
+        {
+          "skill": "沟通协调能力",
+          "rate_a": 0.094,
+          "rate_b": 0.13,
+          "p": 0.00342
+        }
+      ]
+    },
+    "GLM_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 30,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "逻辑思维",
+          "rate_a": 0.03,
+          "rate_b": 0.067,
+          "p": 0.00739
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.047,
+          "rate_b": 0.02,
+          "p": 0.00781
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.073,
+          "rate_b": 0.1,
+          "p": 0.0386
+        },
+        {
+          "skill": "解决问题能力",
+          "rate_a": 0.033,
+          "rate_b": 0.013,
+          "p": 0.0703
+        },
+        {
+          "skill": "office办公软件",
+          "rate_a": 0.02,
+          "rate_b": 0.033,
+          "p": 0.219
+        },
+        {
+          "skill": "分析能力",
+          "rate_a": 0.037,
+          "rate_b": 0.023,
+          "p": 0.219
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.123,
+          "rate_b": 0.143,
+          "p": 0.263
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.083,
+          "rate_b": 0.067,
+          "p": 0.332
+        },
+        {
+          "skill": "商务谈判",
+          "rate_a": 0.02,
+          "rate_b": 0.033,
+          "p": 0.344
+        },
+        {
+          "skill": "算法",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.375
+        }
+      ]
+    }
+  },
+  "paired_prevalence_loose": {
+    "4B_r1 vs 4B_r2": {
+      "n_docs": 300,
+      "skills_tested": 30,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "c",
+          "rate_a": 0.057,
+          "rate_b": 0.057,
+          "p": 1.0
+        },
+        {
+          "skill": "c++",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "java",
+          "rate_a": 0.063,
+          "rate_b": 0.063,
+          "p": 1.0
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.033,
+          "p": 1.0
+        },
+        {
+          "skill": "python",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "sql",
+          "rate_a": 0.037,
+          "rate_b": 0.037,
+          "p": 1.0
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.033,
+          "rate_b": 0.033,
+          "p": 1.0
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.083,
+          "p": 1.0
+        },
+        {
+          "skill": "协调",
+          "rate_a": 0.063,
+          "rate_b": 0.063,
+          "p": 1.0
+        }
+      ]
+    },
+    "4B_r1 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 34,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.054,
+          "p": 0.125
+        },
+        {
+          "skill": "敬业",
+          "rate_a": 0.023,
+          "rate_b": 0.037,
+          "p": 0.219
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.328,
+          "rate_b": 0.308,
+          "p": 0.286
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.067,
+          "p": 0.289
+        },
+        {
+          "skill": "项目管理",
+          "rate_a": 0.043,
+          "rate_b": 0.057,
+          "p": 0.344
+        },
+        {
+          "skill": "office办公软件",
+          "rate_a": 0.03,
+          "rate_b": 0.04,
+          "p": 0.375
+        },
+        {
+          "skill": "解决",
+          "rate_a": 0.03,
+          "rate_b": 0.04,
+          "p": 0.508
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.502,
+          "rate_b": 0.488,
+          "p": 0.572
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 31,
+      "significant": 9,
+      "share_significant": 0.29,
+      "top": [
+        {
+          "skill": "学习",
+          "rate_a": 0.14,
+          "rate_b": 0.073,
+          "p": 1.91e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 2.56e-06
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.05,
+          "rate_b": 0.003,
+          "p": 0.000122
+        },
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.17,
+          "p": 0.000157
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.04,
+          "p": 0.000977
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.327,
+          "rate_b": 0.26,
+          "p": 0.00166
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.053,
+          "p": 0.00739
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.03,
+          "p": 0.00739
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        },
+        {
+          "skill": "问题分析",
+          "rate_a": 0.043,
+          "rate_b": 0.017,
+          "p": 0.0215
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 34,
+      "significant": 10,
+      "share_significant": 0.294,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.083,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.033,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.327,
+          "rate_b": 0.24,
+          "p": 6.88e-05
+        },
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.17,
+          "p": 0.000157
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.05,
+          "rate_b": 0.01,
+          "p": 0.000488
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.047,
+          "p": 0.00235
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.5,
+          "rate_b": 0.44,
+          "p": 0.00393
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.027,
+          "p": 0.00418
+        },
+        {
+          "skill": "协调",
+          "rate_a": 0.063,
+          "rate_b": 0.027,
+          "p": 0.0127
+        }
+      ]
+    },
+    "4B_r2 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 34,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.054,
+          "p": 0.125
+        },
+        {
+          "skill": "敬业",
+          "rate_a": 0.023,
+          "rate_b": 0.037,
+          "p": 0.219
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.328,
+          "rate_b": 0.308,
+          "p": 0.286
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.067,
+          "p": 0.289
+        },
+        {
+          "skill": "项目管理",
+          "rate_a": 0.043,
+          "rate_b": 0.057,
+          "p": 0.344
+        },
+        {
+          "skill": "office办公软件",
+          "rate_a": 0.03,
+          "rate_b": 0.04,
+          "p": 0.375
+        },
+        {
+          "skill": "解决",
+          "rate_a": 0.03,
+          "rate_b": 0.04,
+          "p": 0.508
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.502,
+          "rate_b": 0.488,
+          "p": 0.572
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 31,
+      "significant": 9,
+      "share_significant": 0.29,
+      "top": [
+        {
+          "skill": "学习",
+          "rate_a": 0.14,
+          "rate_b": 0.073,
+          "p": 1.91e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 2.56e-06
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.05,
+          "rate_b": 0.003,
+          "p": 0.000122
+        },
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.17,
+          "p": 0.000157
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.04,
+          "p": 0.000977
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.327,
+          "rate_b": 0.26,
+          "p": 0.00166
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.053,
+          "p": 0.00739
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.03,
+          "p": 0.00739
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        },
+        {
+          "skill": "问题分析",
+          "rate_a": 0.043,
+          "rate_b": 0.017,
+          "p": 0.0215
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 34,
+      "significant": 10,
+      "share_significant": 0.294,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.083,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.083,
+          "rate_b": 0.033,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.327,
+          "rate_b": 0.24,
+          "p": 6.88e-05
+        },
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.17,
+          "p": 0.000157
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.05,
+          "rate_b": 0.01,
+          "p": 0.000488
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.047,
+          "p": 0.00235
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.5,
+          "rate_b": 0.44,
+          "p": 0.00393
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.067,
+          "rate_b": 0.027,
+          "p": 0.00418
+        },
+        {
+          "skill": "协调",
+          "rate_a": 0.063,
+          "rate_b": 0.027,
+          "p": 0.0127
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r1": {
+      "n_docs": 299,
+      "skills_tested": 33,
+      "significant": 9,
+      "share_significant": 0.273,
+      "top": [
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.171,
+          "p": 3.81e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.09,
+          "p": 1.29e-05
+        },
+        {
+          "skill": "学习",
+          "rate_a": 0.137,
+          "rate_b": 0.074,
+          "p": 2.1e-05
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.047,
+          "rate_b": 0.003,
+          "p": 0.000244
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.017,
+          "rate_b": 0.064,
+          "p": 0.00131
+        },
+        {
+          "skill": "敬业",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "协调",
+          "rate_a": 0.07,
+          "rate_b": 0.033,
+          "p": 0.00342
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.087,
+          "rate_b": 0.054,
+          "p": 0.0129
+        },
+        {
+          "skill": "问题分析",
+          "rate_a": 0.05,
+          "rate_b": 0.017,
+          "p": 0.0129
+        },
+        {
+          "skill": "解决",
+          "rate_a": 0.04,
+          "rate_b": 0.013,
+          "p": 0.0215
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r2": {
+      "n_docs": 299,
+      "skills_tested": 35,
+      "significant": 8,
+      "share_significant": 0.229,
+      "top": [
+        {
+          "skill": "沟通协调",
+          "rate_a": 0.107,
+          "rate_b": 0.171,
+          "p": 3.81e-06
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.084,
+          "p": 8.36e-06
+        },
+        {
+          "skill": "协调",
+          "rate_a": 0.07,
+          "rate_b": 0.027,
+          "p": 0.000244
+        },
+        {
+          "skill": "团队",
+          "rate_a": 0.047,
+          "rate_b": 0.01,
+          "p": 0.000977
+        },
+        {
+          "skill": "敬业",
+          "rate_a": 0.037,
+          "rate_b": 0.0,
+          "p": 0.000977
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.308,
+          "rate_b": 0.241,
+          "p": 0.00119
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.067,
+          "rate_b": 0.033,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.087,
+          "rate_b": 0.047,
+          "p": 0.00418
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.017,
+          "rate_b": 0.05,
+          "p": 0.0129
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.488,
+          "rate_b": 0.441,
+          "p": 0.0201
+        }
+      ]
+    },
+    "GLM_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 30,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "学习",
+          "rate_a": 0.073,
+          "rate_b": 0.1,
+          "p": 0.0386
+        },
+        {
+          "skill": "解决问题",
+          "rate_a": 0.033,
+          "rate_b": 0.013,
+          "p": 0.0703
+        },
+        {
+          "skill": "问题分析",
+          "rate_a": 0.017,
+          "rate_b": 0.033,
+          "p": 0.18
+        },
+        {
+          "skill": "office办公软件",
+          "rate_a": 0.02,
+          "rate_b": 0.033,
+          "p": 0.219
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.26,
+          "rate_b": 0.24,
+          "p": 0.307
+        },
+        {
+          "skill": "抗压",
+          "rate_a": 0.14,
+          "rate_b": 0.157,
+          "p": 0.332
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.46,
+          "rate_b": 0.44,
+          "p": 0.345
+        },
+        {
+          "skill": "算法",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.375
+        },
+        {
+          "skill": "问题解决",
+          "rate_a": 0.033,
+          "rate_b": 0.023,
+          "p": 0.375
+        },
+        {
+          "skill": "分析",
+          "rate_a": 0.063,
+          "rate_b": 0.05,
+          "p": 0.454
+        }
+      ]
+    }
+  },
+  "paired_prevalence_verbatim": {
+    "4B_r1 vs 4B_r2": {
+      "n_docs": 300,
+      "skills_tested": 28,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "c",
+          "rate_a": 0.057,
+          "rate_b": 0.057,
+          "p": 1.0
+        },
+        {
+          "skill": "c++",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "java",
+          "rate_a": 0.063,
+          "rate_b": 0.063,
+          "p": 1.0
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.033,
+          "p": 1.0
+        },
+        {
+          "skill": "python",
+          "rate_a": 0.09,
+          "rate_b": 0.09,
+          "p": 1.0
+        },
+        {
+          "skill": "sql",
+          "rate_a": 0.037,
+          "rate_b": 0.037,
+          "p": 1.0
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.08,
+          "p": 1.0
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.043,
+          "rate_b": 0.043,
+          "p": 1.0
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.07,
+          "rate_b": 0.07,
+          "p": 1.0
+        }
+      ]
+    },
+    "4B_r1 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 29,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.037,
+          "p": 0.0156
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.07,
+          "rate_b": 0.05,
+          "p": 0.0312
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.415,
+          "rate_b": 0.371,
+          "p": 0.066
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.074,
+          "rate_b": 0.104,
+          "p": 0.0784
+        },
+        {
+          "skill": "团队协作能力",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.25
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.077,
+          "rate_b": 0.067,
+          "p": 0.453
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.043,
+          "rate_b": 0.054,
+          "p": 0.453
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.181,
+          "p": 0.625
+        },
+        {
+          "skill": "沟通表达能力",
+          "rate_a": 0.037,
+          "rate_b": 0.03,
+          "p": 0.625
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 29,
+      "significant": 10,
+      "share_significant": 0.345,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.087,
+          "p": 4.63e-07
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.067,
+          "p": 3.05e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.007,
+          "p": 3.05e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.06,
+          "p": 0.000145
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.14,
+          "p": 0.000519
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.05,
+          "p": 0.00183
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.04,
+          "p": 0.00183
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        },
+        {
+          "skill": "执行力",
+          "rate_a": 0.077,
+          "rate_b": 0.047,
+          "p": 0.0117
+        }
+      ]
+    },
+    "4B_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 30,
+      "significant": 12,
+      "share_significant": 0.4,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.077,
+          "p": 6.04e-07
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.13,
+          "p": 1.53e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.01,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.063,
+          "p": 7.63e-05
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.033,
+          "p": 0.000122
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.073,
+          "p": 0.000122
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.043,
+          "p": 0.000519
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.05,
+          "rate_b": 0.02,
+          "p": 0.00391
+        }
+      ]
+    },
+    "4B_r2 vs DeepSeek": {
+      "n_docs": 299,
+      "skills_tested": 29,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.037,
+          "p": 0.0156
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.07,
+          "rate_b": 0.05,
+          "p": 0.0312
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.017,
+          "p": 0.0625
+        },
+        {
+          "skill": "数据分析",
+          "rate_a": 0.415,
+          "rate_b": 0.371,
+          "p": 0.066
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.074,
+          "rate_b": 0.104,
+          "p": 0.0784
+        },
+        {
+          "skill": "团队协作能力",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.25
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.077,
+          "rate_b": 0.067,
+          "p": 0.453
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.043,
+          "rate_b": 0.054,
+          "p": 0.453
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.181,
+          "p": 0.625
+        },
+        {
+          "skill": "沟通表达能力",
+          "rate_a": 0.037,
+          "rate_b": 0.03,
+          "p": 0.625
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r1": {
+      "n_docs": 300,
+      "skills_tested": 29,
+      "significant": 10,
+      "share_significant": 0.345,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.087,
+          "p": 4.63e-07
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.067,
+          "p": 3.05e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.007,
+          "p": 3.05e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.06,
+          "p": 0.000145
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.14,
+          "p": 0.000519
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.05,
+          "p": 0.00183
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.04,
+          "p": 0.00183
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.003,
+          "p": 0.0117
+        },
+        {
+          "skill": "执行力",
+          "rate_a": 0.077,
+          "rate_b": 0.047,
+          "p": 0.0117
+        }
+      ]
+    },
+    "4B_r2 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 30,
+      "significant": 12,
+      "share_significant": 0.4,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.177,
+          "rate_b": 0.077,
+          "p": 6.04e-07
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.187,
+          "rate_b": 0.13,
+          "p": 1.53e-05
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.06,
+          "rate_b": 0.01,
+          "p": 6.1e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.063,
+          "p": 7.63e-05
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.08,
+          "rate_b": 0.033,
+          "p": 0.000122
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.073,
+          "p": 0.000122
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.09,
+          "rate_b": 0.043,
+          "p": 0.000519
+        },
+        {
+          "skill": "office",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.033,
+          "rate_b": 0.0,
+          "p": 0.00195
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.05,
+          "rate_b": 0.02,
+          "p": 0.00391
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r1": {
+      "n_docs": 299,
+      "skills_tested": 27,
+      "significant": 10,
+      "share_significant": 0.37,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.174,
+          "rate_b": 0.087,
+          "p": 6.16e-06
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.067,
+          "p": 3.05e-05
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.06,
+          "p": 0.000402
+        },
+        {
+          "skill": "团队精神",
+          "rate_a": 0.037,
+          "rate_b": 0.003,
+          "p": 0.00195
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.087,
+          "rate_b": 0.05,
+          "p": 0.00342
+        },
+        {
+          "skill": "英语",
+          "rate_a": 0.037,
+          "rate_b": 0.007,
+          "p": 0.00391
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.181,
+          "rate_b": 0.14,
+          "p": 0.00754
+        },
+        {
+          "skill": "团队协作能力",
+          "rate_a": 0.033,
+          "rate_b": 0.007,
+          "p": 0.00781
+        },
+        {
+          "skill": "执行力",
+          "rate_a": 0.08,
+          "rate_b": 0.047,
+          "p": 0.0129
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.054,
+          "rate_b": 0.03,
+          "p": 0.0156
+        }
+      ]
+    },
+    "DeepSeek vs GLM_r2": {
+      "n_docs": 299,
+      "skills_tested": 28,
+      "significant": 15,
+      "share_significant": 0.536,
+      "top": [
+        {
+          "skill": "责任心",
+          "rate_a": 0.174,
+          "rate_b": 0.077,
+          "p": 1.08e-06
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.12,
+          "rate_b": 0.074,
+          "p": 0.000122
+        },
+        {
+          "skill": "沟通",
+          "rate_a": 0.007,
+          "rate_b": 0.064,
+          "p": 0.000221
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.181,
+          "rate_b": 0.13,
+          "p": 0.000275
+        },
+        {
+          "skill": "团队合作精神",
+          "rate_a": 0.04,
+          "rate_b": 0.0,
+          "p": 0.000488
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.087,
+          "rate_b": 0.043,
+          "p": 0.000977
+        },
+        {
+          "skill": "办公软件",
+          "rate_a": 0.067,
+          "rate_b": 0.033,
+          "p": 0.00195
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.054,
+          "rate_b": 0.02,
+          "p": 0.00195
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.05,
+          "rate_b": 0.087,
+          "p": 0.00739
+        },
+        {
+          "skill": "协调能力",
+          "rate_a": 0.054,
+          "rate_b": 0.027,
+          "p": 0.00781
+        }
+      ]
+    },
+    "GLM_r1 vs GLM_r2": {
+      "n_docs": 300,
+      "skills_tested": 23,
+      "significant": 0,
+      "share_significant": 0.0,
+      "top": [
+        {
+          "skill": "逻辑思维",
+          "rate_a": 0.023,
+          "rate_b": 0.05,
+          "p": 0.00781
+        },
+        {
+          "skill": "逻辑思维能力",
+          "rate_a": 0.04,
+          "rate_b": 0.02,
+          "p": 0.0312
+        },
+        {
+          "skill": "算法",
+          "rate_a": 0.023,
+          "rate_b": 0.033,
+          "p": 0.375
+        },
+        {
+          "skill": "沟通协调能力",
+          "rate_a": 0.077,
+          "rate_b": 0.087,
+          "p": 0.453
+        },
+        {
+          "skill": "团队协作",
+          "rate_a": 0.077,
+          "rate_b": 0.087,
+          "p": 0.508
+        },
+        {
+          "skill": "数据分析能力",
+          "rate_a": 0.077,
+          "rate_b": 0.067,
+          "p": 0.607
+        },
+        {
+          "skill": "沟通能力",
+          "rate_a": 0.14,
+          "rate_b": 0.13,
+          "p": 0.607
+        },
+        {
+          "skill": "责任心",
+          "rate_a": 0.087,
+          "rate_b": 0.077,
+          "p": 0.607
+        },
+        {
+          "skill": "excel",
+          "rate_a": 0.05,
+          "rate_b": 0.043,
+          "p": 0.688
+        },
+        {
+          "skill": "学习能力",
+          "rate_a": 0.067,
+          "rate_b": 0.073,
+          "p": 0.688
+        }
+      ]
+    }
+  }
+}

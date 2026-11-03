@@ -1,0 +1,697 @@
+{
+ "n_docs": {
+  "u1": 300,
+  "def": 300,
+  "all_four": 300
+ },
+ "D1": {
+  "n_docs": 300,
+  "delta_orig": -0.14,
+  "delta_def": -0.0133,
+  "abs_change": -0.1267,
+  "upper95_one_sided": -0.0733,
+  "bootstrap": {
+   "B": 10000,
+   "seed": 20261031,
+   "rng": "numpy default_rng, integers(0, n, (B, n))"
+  },
+  "holds": true,
+  "def_gap_itself": {
+   "n_docs": 300,
+   "rate_A": 0.5867,
+   "rate_B": 0.5733,
+   "diff": -0.0133,
+   "p": 0.541,
+   "significant": false
+  },
+  "delta_orig_u1_all": -0.14
+ },
+ "D2": {
+  "u1_significant": 10,
+  "u1_tested": 36,
+  "def_significant": 3,
+  "def_tested": 44,
+  "n_docs_u1": 300,
+  "n_docs_def": 300,
+  "fisher_p_one_sided": 0.0127,
+  "holds": true
+ },
+ "D3": {
+  "rates": {
+   "A_orig": 0.48,
+   "B_orig": 0.34,
+   "A_def": 0.5867,
+   "B_def": 0.5733
+  },
+  "glm47_not_lower": true,
+  "glm53_higher": true,
+  "both_not_lower": true
+ },
+ "descriptive": {
+  "social": {
+   "delta_orig": 0.0367,
+   "delta_def": 0.0033
+  },
+  "u1_significant_skills": [
+   {
+    "skill": "团队合作",
+    "u1_rate_a": 0.023,
+    "u1_rate_b": 0.1,
+    "def_rate_a": 0.017,
+    "def_rate_b": 0.023,
+    "def_p": null,
+    "def_significant": false
+   },
+   {
+    "skill": "办公软件",
+    "u1_rate_a": 0.1,
+    "u1_rate_b": 0.04,
+    "def_rate_a": 0.073,
+    "def_rate_b": 0.04,
+    "def_p": 0.00635,
+    "def_significant": false
+   },
+   {
+    "skill": "沟通",
+    "u1_rate_a": 0.007,
+    "u1_rate_b": 0.07,
+    "def_rate_a": 0.02,
+    "def_rate_b": 0.01,
+    "def_p": null,
+    "def_significant": false
+   },
+   {
+    "skill": "团队合作精神",
+    "u1_rate_a": 0.063,
+    "u1_rate_b": 0.01,
+    "def_rate_a": 0.083,
+    "def_rate_b": 0.087,
+    "def_p": 1.0,
+    "def_significant": false
+   },
+   {
+    "skill": "沟通协调能力",
+    "u1_rate_a": 0.067,
+    "u1_rate_b": 0.127,
+    "def_rate_a": 0.073,
+    "def_rate_b": 0.117,
+    "def_p": 0.000244,
+    "def_significant": true
+   },
+   {
+    "skill": "责任心",
+    "u1_rate_a": 0.157,
+    "u1_rate_b": 0.09,
+    "def_rate_a": 0.193,
+    "def_rate_b": 0.18,
+    "def_p": 0.344,
+    "def_significant": false
+   },
+   {
+    "skill": "团队精神",
+    "u1_rate_a": 0.037,
+    "u1_rate_b": 0.003,
+    "def_rate_a": 0.04,
+    "def_rate_b": 0.037,
+    "def_p": 1.0,
+    "def_significant": false
+   },
+   {
+    "skill": "沟通能力",
+    "u1_rate_a": 0.263,
+    "u1_rate_b": 0.19,
+    "def_rate_a": 0.267,
+    "def_rate_b": 0.253,
+    "def_p": 0.523,
+    "def_significant": false
+   },
+   {
+    "skill": "学习能力",
+    "u1_rate_a": 0.117,
+    "u1_rate_b": 0.073,
+    "def_rate_a": 0.12,
+    "def_rate_b": 0.13,
+    "def_p": 0.508,
+    "def_significant": false
+   },
+   {
+    "skill": "excel",
+    "u1_rate_a": 0.087,
+    "u1_rate_b": 0.053,
+    "def_rate_a": 0.093,
+    "def_rate_b": 0.063,
+    "def_p": 0.0117,
+    "def_significant": false
+   }
+  ],
+  "jaccard_orig_vs_def": {
+   "A": {
+    "n_docs": 300,
+    "mean": 0.5063,
+    "median": 0.4861
+   },
+   "B": {
+    "n_docs": 300,
+    "mean": 0.3452,
+    "median": 0.3182
+   }
+  },
+  "h8c_orig": [
+   {
+    "unit": "character",
+    "rate_A": 0.48,
+    "rate_B": 0.34,
+    "diff": -0.14,
+    "p": 3.71e-06,
+    "significant": true
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.04,
+    "rate_B": 0.06,
+    "diff": 0.02,
+    "p": 0.0703,
+    "significant": false
+   },
+   {
+    "unit": "social",
+    "rate_A": 0.6433,
+    "rate_B": 0.68,
+    "diff": 0.0367,
+    "p": 0.0708,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.2667,
+    "rate_B": 0.2833,
+    "diff": 0.0167,
+    "p": 0.125,
+    "significant": false
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.1333,
+    "rate_B": 0.1467,
+    "diff": 0.0133,
+    "p": 0.289,
+    "significant": false
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.1367,
+    "rate_B": 0.1567,
+    "diff": 0.02,
+    "p": 0.307,
+    "significant": false
+   },
+   {
+    "unit": "domain",
+    "rate_A": 0.92,
+    "rate_B": 0.9,
+    "diff": -0.02,
+    "p": 0.405,
+    "significant": false
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.2567,
+    "rate_B": 0.2467,
+    "diff": -0.01,
+    "p": 0.453,
+    "significant": false
+   },
+   {
+    "unit": "other",
+    "rate_A": 0.0067,
+    "rate_B": 0.0,
+    "diff": -0.0067,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1033,
+    "rate_B": 0.0967,
+    "diff": -0.0067,
+    "p": 0.824,
+    "significant": false
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.83,
+    "rate_B": 0.8267,
+    "diff": -0.0033,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.1,
+    "rate_B": 0.1,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.1067,
+    "rate_B": 0.1033,
+    "diff": -0.0033,
+    "p": 1.0,
+    "significant": false
+   }
+  ],
+  "h8c_def": [
+   {
+    "unit": "project_management",
+    "rate_A": 0.0367,
+    "rate_B": 0.0567,
+    "diff": 0.02,
+    "p": 0.0313,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.2633,
+    "rate_B": 0.28,
+    "diff": 0.0167,
+    "p": 0.0625,
+    "significant": false
+   },
+   {
+    "unit": "domain",
+    "rate_A": 0.9767,
+    "rate_B": 0.9533,
+    "diff": -0.0233,
+    "p": 0.0923,
+    "significant": false
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.26,
+    "rate_B": 0.2467,
+    "diff": -0.0133,
+    "p": 0.125,
+    "significant": false
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1433,
+    "rate_B": 0.12,
+    "diff": -0.0233,
+    "p": 0.143,
+    "significant": false
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.14,
+    "rate_B": 0.1533,
+    "diff": 0.0133,
+    "p": 0.219,
+    "significant": false
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.8667,
+    "rate_B": 0.85,
+    "diff": -0.0167,
+    "p": 0.405,
+    "significant": false
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.1733,
+    "rate_B": 0.19,
+    "diff": 0.0167,
+    "p": 0.424,
+    "significant": false
+   },
+   {
+    "unit": "other",
+    "rate_A": 0.0,
+    "rate_B": 0.0067,
+    "diff": 0.0067,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.5867,
+    "rate_B": 0.5733,
+    "diff": -0.0133,
+    "p": 0.541,
+    "significant": false
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.1133,
+    "rate_B": 0.1067,
+    "diff": -0.0067,
+    "p": 0.774,
+    "significant": false
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.1033,
+    "rate_B": 0.11,
+    "diff": 0.0067,
+    "p": 0.774,
+    "significant": false
+   },
+   {
+    "unit": "social",
+    "rate_A": 0.69,
+    "rate_B": 0.6933,
+    "diff": 0.0033,
+    "p": 1.0,
+    "significant": false
+   }
+  ],
+  "def_paired": [
+   {
+    "skill": "沟通协调能力",
+    "rate_a": 0.073,
+    "rate_b": 0.117,
+    "p": 0.000244,
+    "significant": true
+   },
+   {
+    "skill": "协调能力",
+    "rate_a": 0.077,
+    "rate_b": 0.037,
+    "p": 0.000488,
+    "significant": true
+   },
+   {
+    "skill": "出差",
+    "rate_a": 0.033,
+    "rate_b": 0.0,
+    "p": 0.00195,
+    "significant": true
+   },
+   {
+    "skill": "办公软件",
+    "rate_a": 0.073,
+    "rate_b": 0.04,
+    "p": 0.00635,
+    "significant": false
+   },
+   {
+    "skill": "沟通表达能力",
+    "rate_a": 0.033,
+    "rate_b": 0.06,
+    "p": 0.00781,
+    "significant": false
+   },
+   {
+    "skill": "excel",
+    "rate_a": 0.093,
+    "rate_b": 0.063,
+    "p": 0.0117,
+    "significant": false
+   },
+   {
+    "skill": "解决问题的能力",
+    "rate_a": 0.01,
+    "rate_b": 0.04,
+    "p": 0.0117,
+    "significant": false
+   },
+   {
+    "skill": "word",
+    "rate_a": 0.037,
+    "rate_b": 0.013,
+    "p": 0.0156,
+    "significant": false
+   },
+   {
+    "skill": "积极主动",
+    "rate_a": 0.037,
+    "rate_b": 0.013,
+    "p": 0.0156,
+    "significant": false
+   },
+   {
+    "skill": "问题解决能力",
+    "rate_a": 0.037,
+    "rate_b": 0.013,
+    "p": 0.0156,
+    "significant": false
+   },
+   {
+    "skill": "沟通协调",
+    "rate_a": 0.043,
+    "rate_b": 0.017,
+    "p": 0.0215,
+    "significant": false
+   },
+   {
+    "skill": "英语",
+    "rate_a": 0.033,
+    "rate_b": 0.007,
+    "p": 0.0215,
+    "significant": false
+   },
+   {
+    "skill": "组织协调能力",
+    "rate_a": 0.027,
+    "rate_b": 0.05,
+    "p": 0.0391,
+    "significant": false
+   },
+   {
+    "skill": "亲和力",
+    "rate_a": 0.033,
+    "rate_b": 0.017,
+    "p": 0.0625,
+    "significant": false
+   },
+   {
+    "skill": "团队协作",
+    "rate_a": 0.05,
+    "rate_b": 0.027,
+    "p": 0.0923,
+    "significant": false
+   },
+   {
+    "skill": "组织能力",
+    "rate_a": 0.033,
+    "rate_b": 0.017,
+    "p": 0.125,
+    "significant": false
+   },
+   {
+    "skill": "语言表达能力",
+    "rate_a": 0.03,
+    "rate_b": 0.043,
+    "p": 0.125,
+    "significant": false
+   },
+   {
+    "skill": "数据分析",
+    "rate_a": 0.35,
+    "rate_b": 0.31,
+    "p": 0.155,
+    "significant": false
+   },
+   {
+    "skill": "分析能力",
+    "rate_a": 0.027,
+    "rate_b": 0.043,
+    "p": 0.18,
+    "significant": false
+   },
+   {
+    "skill": "解决问题能力",
+    "rate_a": 0.02,
+    "rate_b": 0.037,
+    "p": 0.18,
+    "significant": false
+   },
+   {
+    "skill": "ppt",
+    "rate_a": 0.033,
+    "rate_b": 0.02,
+    "p": 0.219,
+    "significant": false
+   },
+   {
+    "skill": "逻辑思维能力",
+    "rate_a": 0.047,
+    "rate_b": 0.06,
+    "p": 0.219,
+    "significant": false
+   },
+   {
+    "skill": "逻辑思维",
+    "rate_a": 0.05,
+    "rate_b": 0.033,
+    "p": 0.227,
+    "significant": false
+   },
+   {
+    "skill": "c",
+    "rate_a": 0.047,
+    "rate_b": 0.057,
+    "p": 0.25,
+    "significant": false
+   },
+   {
+    "skill": "执行力",
+    "rate_a": 0.083,
+    "rate_b": 0.093,
+    "p": 0.25,
+    "significant": false
+   },
+   {
+    "skill": "责任心",
+    "rate_a": 0.193,
+    "rate_b": 0.18,
+    "p": 0.344,
+    "significant": false
+   },
+   {
+    "skill": "项目管理",
+    "rate_a": 0.027,
+    "rate_b": 0.037,
+    "p": 0.375,
+    "significant": false
+   },
+   {
+    "skill": "office办公软件",
+    "rate_a": 0.04,
+    "rate_b": 0.03,
+    "p": 0.453,
+    "significant": false
+   },
+   {
+    "skill": "java",
+    "rate_a": 0.063,
+    "rate_b": 0.057,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "skill": "团队协作精神",
+    "rate_a": 0.03,
+    "rate_b": 0.037,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "skill": "团队意识",
+    "rate_a": 0.033,
+    "rate_b": 0.027,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "skill": "服务意识",
+    "rate_a": 0.033,
+    "rate_b": 0.027,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "skill": "学习能力",
+    "rate_a": 0.12,
+    "rate_b": 0.13,
+    "p": 0.508,
+    "significant": false
+   },
+   {
+    "skill": "沟通能力",
+    "rate_a": 0.267,
+    "rate_b": 0.253,
+    "p": 0.523,
+    "significant": false
+   },
+   {
+    "skill": "抗压能力",
+    "rate_a": 0.167,
+    "rate_b": 0.177,
+    "p": 0.549,
+    "significant": false
+   },
+   {
+    "skill": "数据分析能力",
+    "rate_a": 0.14,
+    "rate_b": 0.147,
+    "p": 0.839,
+    "significant": false
+   },
+   {
+    "skill": "c++",
+    "rate_a": 0.09,
+    "rate_b": 0.087,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "python",
+    "rate_a": 0.09,
+    "rate_b": 0.09,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "sql",
+    "rate_a": 0.03,
+    "rate_b": 0.033,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "吃苦耐劳",
+    "rate_a": 0.047,
+    "rate_b": 0.047,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "团队协作能力",
+    "rate_a": 0.033,
+    "rate_b": 0.037,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "团队合作精神",
+    "rate_a": 0.083,
+    "rate_b": 0.087,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "团队精神",
+    "rate_a": 0.04,
+    "rate_b": 0.037,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "skill": "数据结构",
+    "rate_a": 0.04,
+    "rate_b": 0.04,
+    "p": 1.0,
+    "significant": false
+   }
+  ]
+ },
+ "failed": {
+  "A_orig": 0,
+  "B_orig": 0,
+  "A_def": 0,
+  "B_def": 0
+ },
+ "meta": {
+  "run_at": "2026-10-31T22:23:26",
+  "runs": {
+   "A_orig": "data\\t8\\runs\\glm47flash_r1.jsonl",
+   "B_orig": "data\\t8\\runs\\glm53flash_r1.jsonl",
+   "A_def": "data\\t8\\def_runs\\glm47flash_def_r1.jsonl",
+   "B_def": "data\\t8\\def_runs\\glm53flash_def_r1.jsonl"
+  }
+ }
+}

@@ -1,0 +1,370 @@
+{
+ "pair": "glm",
+ "n_doubles": 67,
+ "n_t5_common": 299,
+ "n_pool": 4774,
+ "table": [
+  {
+   "category": "domain",
+   "mentions": 1830,
+   "cat_agree": 0.955,
+   "skill_agree": 0.215,
+   "verbatim": {
+    "DeepSeek": 0.757,
+    "人工首标": 0.766,
+    "GLM-5.3": 0.629,
+    "4B": 0.766
+   },
+   "verbatim_n": {
+    "DeepSeek": 1729,
+    "人工首标": 4492,
+    "GLM-5.3": 1950,
+    "4B": 1761
+   },
+   "rate_A": 0.8747,
+   "rate_B": 0.8749,
+   "diff": 0.0002,
+   "significant": false,
+   "rho_median": 0.387,
+   "rho_n": 23
+  },
+  {
+   "category": "cognitive",
+   "mentions": 249,
+   "cat_agree": 0.877,
+   "skill_agree": 0.29,
+   "verbatim": {
+    "DeepSeek": 0.811,
+    "人工首标": 0.763,
+    "GLM-5.3": 0.725,
+    "4B": 0.831
+   },
+   "verbatim_n": {
+    "DeepSeek": 454,
+    "人工首标": 620,
+    "GLM-5.3": 408,
+    "4B": 443
+   },
+   "rate_A": 0.8454,
+   "rate_B": 0.8249,
+   "diff": -0.0205,
+   "significant": true,
+   "rho_median": 0.447,
+   "rho_n": 15
+  },
+  {
+   "category": "social",
+   "mentions": 163,
+   "cat_agree": 0.818,
+   "skill_agree": 0.417,
+   "verbatim": {
+    "DeepSeek": 0.758,
+    "人工首标": 0.808,
+    "GLM-5.3": 0.684,
+    "4B": 0.768
+   },
+   "verbatim_n": {
+    "DeepSeek": 347,
+    "人工首标": 334,
+    "GLM-5.3": 329,
+    "4B": 354
+   },
+   "rate_A": 0.7258,
+   "rate_B": 0.7377,
+   "diff": 0.0119,
+   "significant": true,
+   "rho_median": 0.431,
+   "rho_n": 20
+  },
+  {
+   "category": "character",
+   "mentions": 94,
+   "cat_agree": 0.387,
+   "skill_agree": 0.16,
+   "verbatim": {
+    "DeepSeek": 0.828,
+    "人工首标": 0.713,
+    "GLM-5.3": 0.711,
+    "4B": 0.821
+   },
+   "verbatim_n": {
+    "DeepSeek": 279,
+    "人工首标": 202,
+    "GLM-5.3": 180,
+    "4B": 280
+   },
+   "rate_A": 0.5352,
+   "rate_B": 0.3513,
+   "diff": -0.1839,
+   "significant": true,
+   "rho_median": 0.366,
+   "rho_n": 8
+  },
+  {
+   "category": "software",
+   "mentions": 77,
+   "cat_agree": 0.864,
+   "skill_agree": 0.571,
+   "verbatim": {
+    "DeepSeek": 0.947,
+    "人工首标": 0.939,
+    "GLM-5.3": 0.837,
+    "4B": 0.924
+   },
+   "verbatim_n": {
+    "DeepSeek": 170,
+    "人工首标": 179,
+    "GLM-5.3": 172,
+    "4B": 170
+   },
+   "rate_A": 0.1605,
+   "rate_B": 0.1736,
+   "diff": 0.0132,
+   "significant": true,
+   "rho_median": 0.81,
+   "rho_n": 15
+  },
+  {
+   "category": "customer_service",
+   "mentions": 64,
+   "cat_agree": 0.786,
+   "skill_agree": 0.164,
+   "verbatim": {
+    "DeepSeek": 0.795,
+    "人工首标": 0.582,
+    "GLM-5.3": 0.415,
+    "4B": 0.875
+   },
+   "verbatim_n": {
+    "DeepSeek": 39,
+    "人工首标": 146,
+    "GLM-5.3": 41,
+    "4B": 32
+   },
+   "rate_A": 0.1774,
+   "rate_B": 0.191,
+   "diff": 0.0136,
+   "significant": true,
+   "rho_median": 0.407,
+   "rho_n": 7
+  },
+  {
+   "category": "people_management",
+   "mentions": 61,
+   "cat_agree": 0.667,
+   "skill_agree": 0.245,
+   "verbatim": {
+    "DeepSeek": 0.589,
+    "人工首标": 0.6,
+    "GLM-5.3": 0.4,
+    "4B": 0.533
+   },
+   "verbatim_n": {
+    "DeepSeek": 73,
+    "人工首标": 155,
+    "GLM-5.3": 65,
+    "4B": 90
+   },
+   "rate_A": 0.2105,
+   "rate_B": 0.2193,
+   "diff": 0.0088,
+   "significant": false,
+   "rho_median": 0.415,
+   "rho_n": 12
+  },
+  {
+   "category": "computer",
+   "mentions": 58,
+   "cat_agree": 1.0,
+   "skill_agree": 0.611,
+   "verbatim": {
+    "DeepSeek": 0.842,
+    "人工首标": 0.919,
+    "GLM-5.3": 0.49,
+    "4B": 0.88
+   },
+   "verbatim_n": {
+    "DeepSeek": 95,
+    "人工首标": 99,
+    "GLM-5.3": 98,
+    "4B": 100
+   },
+   "rate_A": 0.284,
+   "rate_B": 0.2727,
+   "diff": -0.0113,
+   "significant": true,
+   "rho_median": 0.511,
+   "rho_n": 9
+  },
+  {
+   "category": "financial",
+   "mentions": 35,
+   "cat_agree": 0.889,
+   "skill_agree": 0.207,
+   "verbatim": {
+    "DeepSeek": 0.675,
+    "人工首标": 0.716,
+    "GLM-5.3": 0.745,
+    "4B": 0.776
+   },
+   "verbatim_n": {
+    "DeepSeek": 40,
+    "人工首标": 116,
+    "GLM-5.3": 47,
+    "4B": 49
+   },
+   "rate_A": 0.0779,
+   "rate_B": 0.1016,
+   "diff": 0.0237,
+   "significant": true,
+   "rho_median": 0.428,
+   "rho_n": 6
+  },
+  {
+   "category": "writing",
+   "mentions": 29,
+   "cat_agree": 0.5,
+   "skill_agree": 0.318,
+   "verbatim": {
+    "DeepSeek": 0.6,
+    "人工首标": 0.66,
+    "GLM-5.3": 0.333,
+    "4B": 0.633
+   },
+   "verbatim_n": {
+    "DeepSeek": 25,
+    "人工首标": 50,
+    "GLM-5.3": 36,
+    "4B": 30
+   },
+   "rate_A": 0.1364,
+   "rate_B": 0.1332,
+   "diff": -0.0031,
+   "significant": false,
+   "rho_median": 0.49,
+   "rho_n": 6
+  },
+  {
+   "category": "language",
+   "mentions": 21,
+   "cat_agree": 0.909,
+   "skill_agree": 0.235,
+   "verbatim": {
+    "DeepSeek": 0.821,
+    "人工首标": 0.929,
+    "GLM-5.3": 0.326,
+    "4B": 0.923
+   },
+   "verbatim_n": {
+    "DeepSeek": 39,
+    "人工首标": 42,
+    "GLM-5.3": 43,
+    "4B": 39
+   },
+   "rate_A": 0.1156,
+   "rate_B": 0.1183,
+   "diff": 0.0027,
+   "significant": false,
+   "rho_median": 0.27,
+   "rho_n": 4
+  },
+  {
+   "category": "project_management",
+   "mentions": 1,
+   "cat_agree": 0.0,
+   "skill_agree": 0.0,
+   "verbatim": {
+    "DeepSeek": 0.619,
+    "人工首标": 0.778,
+    "GLM-5.3": 0.579,
+    "4B": 0.769
+   },
+   "verbatim_n": {
+    "DeepSeek": 21,
+    "人工首标": 18,
+    "GLM-5.3": 19,
+    "4B": 13
+   },
+   "rate_A": 0.0436,
+   "rate_B": 0.0335,
+   "diff": -0.0101,
+   "significant": true,
+   "rho_median": 0.574,
+   "rho_n": 1
+  },
+  {
+   "category": "other",
+   "mentions": 0,
+   "cat_agree": null,
+   "skill_agree": null,
+   "verbatim": {
+    "DeepSeek": 0.2,
+    "人工首标": 0.0,
+    "GLM-5.3": 0.0,
+    "4B": 0.25
+   },
+   "verbatim_n": {
+    "DeepSeek": 5,
+    "人工首标": 2,
+    "GLM-5.3": 1,
+    "4B": 4
+   },
+   "rate_A": 0.014,
+   "rate_B": 0.0071,
+   "diff": -0.0069,
+   "significant": true,
+   "rho_median": 0.339,
+   "rho_n": 2
+  }
+ ],
+ "groups": {
+  "S": {
+   "cat_agree": 0.64,
+   "skill_agree": 0.311,
+   "verbatim": {
+    "DeepSeek": 0.789,
+    "人工首标": 0.772,
+    "GLM-5.3": 0.694,
+    "4B": 0.792
+   },
+   "rho_median": 0.379,
+   "rho_n": 28
+  },
+  "T": {
+   "cat_agree": 0.932,
+   "skill_agree": 0.588,
+   "verbatim": {
+    "DeepSeek": 0.909,
+    "人工首标": 0.932,
+    "GLM-5.3": 0.711,
+    "4B": 0.907
+   },
+   "rho_median": 0.637,
+   "rho_n": 24
+  }
+ },
+ "spearman": {
+  "categories": [
+   "domain",
+   "cognitive",
+   "social",
+   "character",
+   "software",
+   "customer_service",
+   "people_management",
+   "computer",
+   "financial",
+   "writing",
+   "language"
+  ],
+  "human_skill_agree_vs_rho": 0.818,
+  "verbatim_old_vs_rho": 0.173,
+  "human_skill_agree_vs_abs_diff": 0.318
+ },
+ "meta": {
+  "run_at": "2026-10-30T10:08:17",
+  "export": "T5_export_20261028-2256.json",
+  "min_mentions": 20,
+  "min_rho_skills": 3
+ }
+}

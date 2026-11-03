@@ -1,0 +1,505 @@
+{
+ "run_at": "2026-11-01 08:28",
+ "runs": [
+  {
+   "instrument": "DeepSeek-V4-Flash（7 月存档）",
+   "data": "中文 T5",
+   "file": "archive:t8/T8_docs.jsonl",
+   "target": 300,
+   "prices": [
+    "ds_off",
+    "ds_peak"
+   ],
+   "stats": {
+    "n": 299,
+    "source": "rows",
+    "input_mean": 3536.8,
+    "cache_hit_mean": 2050.6,
+    "output_mean": 4403.4,
+    "cost_per_1000": {
+     "ds_off": 19.14,
+     "ds_peak": 38.28
+    },
+    "latency_median_s": 32.2,
+    "extracted_between": [
+     "2026-07-24",
+     "2026-07-24"
+    ]
+   }
+  },
+  {
+   "instrument": "DeepSeek-V4-Flash（7 月存档）",
+   "data": "中文文档池",
+   "file": "archive:t33/pool_docs.jsonl",
+   "target": 4774,
+   "prices": [
+    "ds_off",
+    "ds_peak"
+   ],
+   "stats": {
+    "n": 4774,
+    "source": "rows",
+    "input_mean": 3727.7,
+    "cache_hit_mean": 2036.2,
+    "output_mean": 4737.7,
+    "cost_per_1000": {
+     "ds_off": 20.68,
+     "ds_peak": 41.37
+    },
+    "latency_median_s": 62.5,
+    "extracted_between": [
+     "2026-07-22",
+     "2026-07-24"
+    ]
+   }
+  },
+  {
+   "instrument": "GLM-5.3-Flash（低强度思考）",
+   "data": "中文 T5（r1）",
+   "file": "t8/runs/glm53flash_r1.jsonl",
+   "target": 300,
+   "prices": [
+    "glm53",
+    "glm53_half"
+   ],
+   "stats": {
+    "n": 300,
+    "source": "raw",
+    "requests_per_doc": 2.01,
+    "input_mean": 10908.0,
+    "cache_hit_mean": 4732.6,
+    "output_mean": 2284.3,
+    "reasoning_mean": 42.0,
+    "docs_with_requests": 300,
+    "requests_hist": {
+     "1": 11,
+     "2": 275,
+     "3": 14
+    },
+    "cost_per_1000": {
+     "glm53": 12.42,
+     "glm53_half": 6.21
+    },
+    "latency_median_s": 31.7
+   }
+  },
+  {
+   "instrument": "GLM-5.3-Flash（低强度思考）",
+   "data": "中文文档池",
+   "file": "t33/glm_pool/glm53flash_pool.jsonl",
+   "target": 4774,
+   "prices": [
+    "glm53",
+    "glm53_half"
+   ],
+   "stats": {
+    "n": 4774,
+    "source": "raw",
+    "requests_per_doc": 2.05,
+    "input_mean": 11018.1,
+    "cache_hit_mean": 5988.8,
+    "output_mean": 2240.6,
+    "reasoning_mean": 49.2,
+    "docs_with_requests": 4774,
+    "requests_hist": {
+     "1": 148,
+     "2": 4295,
+     "3": 311,
+     "4": 7,
+     "5": 12,
+     "6": 1
+    },
+    "cost_per_1000": {
+     "glm53": 11.67,
+     "glm53_half": 5.84
+    },
+    "latency_median_s": 30.0
+   }
+  },
+  {
+   "instrument": "GLM-5.3-Flash（低强度思考）",
+   "data": "英文 SkillSpan",
+   "file": "english/runs/ss_glm53_r1.jsonl",
+   "target": 263,
+   "prices": [
+    "glm53",
+    "glm53_half"
+   ],
+   "stats": {
+    "n": 263,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 1301.5,
+    "cache_hit_mean": 0.0,
+    "output_mean": 452.3,
+    "reasoning_mean": 3.0,
+    "docs_with_requests": 263,
+    "requests_hist": {
+     "1": 263
+    },
+    "cost_per_1000": {
+     "glm53": 2.31,
+     "glm53_half": 1.15
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "GLM-5.3-Flash（低强度思考）",
+   "data": "英文 NYC Jobs",
+   "file": "english/runs/nyc_glm53_r1.jsonl",
+   "target": 1315,
+   "prices": [
+    "glm53",
+    "glm53_half"
+   ],
+   "stats": {
+    "n": 1315,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 1488.5,
+    "cache_hit_mean": 7.5,
+    "output_mean": 499.3,
+    "reasoning_mean": 3.5,
+    "docs_with_requests": 1315,
+    "requests_hist": {
+     "1": 1315
+    },
+    "cost_per_1000": {
+     "glm53": 2.58,
+     "glm53_half": 1.29
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "GLM-5.3-Flash（低强度思考）",
+   "data": "英文 USAJOBS",
+   "file": "english/runs/uj_glm53_r1.jsonl",
+   "target": 1000,
+   "prices": [
+    "glm53",
+    "glm53_half"
+   ],
+   "stats": {
+    "n": 1000,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 2012.0,
+    "cache_hit_mean": 5.8,
+    "output_mean": 436.1,
+    "reasoning_mean": 11.4,
+    "docs_with_requests": 1000,
+    "requests_hist": {
+     "1": 1000
+    },
+    "cost_per_1000": {
+     "glm53": 2.83,
+     "glm53_half": 1.41
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "GLM-4.7-Flash（免费）",
+   "data": "中文 T5",
+   "file": "t8/runs/glm47flash_r1.jsonl",
+   "target": 300,
+   "prices": [
+    "free"
+   ],
+   "stats": {
+    "n": 300,
+    "source": "raw",
+    "requests_per_doc": 1.27,
+    "input_mean": 5177.2,
+    "cache_hit_mean": 1741.0,
+    "output_mean": 2210.5,
+    "reasoning_mean": 0.0,
+    "docs_with_requests": 300,
+    "requests_hist": {
+     "1": 249,
+     "2": 40,
+     "3": 6,
+     "4": 1,
+     "5": 1,
+     "8": 2,
+     "10": 1
+    },
+    "cost_per_1000": {
+     "free": 0.0
+    },
+    "latency_median_s": 74.0
+   }
+  },
+  {
+   "instrument": "GLM-4.7-Flash（免费）",
+   "data": "英文 SkillSpan",
+   "file": "english/runs/ss_glm47_r1.jsonl",
+   "target": 263,
+   "prices": [
+    "free"
+   ],
+   "stats": {
+    "n": 263,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 1299.5,
+    "cache_hit_mean": 373.1,
+    "output_mean": 613.2,
+    "reasoning_mean": 0.0,
+    "docs_with_requests": 263,
+    "requests_hist": {
+     "1": 263
+    },
+    "cost_per_1000": {
+     "free": 0.0
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "GLM-4.7-Flash（免费）",
+   "data": "英文 NYC Jobs",
+   "file": "english/runs/nyc_glm47_r1*.jsonl",
+   "target": 1315,
+   "prices": [
+    "free"
+   ],
+   "stats": {
+    "n": 1315,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 1486.5,
+    "cache_hit_mean": 301.4,
+    "output_mean": 739.3,
+    "reasoning_mean": 0.0,
+    "docs_with_requests": 1315,
+    "requests_hist": {
+     "1": 1315
+    },
+    "cost_per_1000": {
+     "free": 0.0
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "GLM-4.7-Flash（免费）",
+   "data": "英文 USAJOBS",
+   "file": "english/runs/uj_glm47_r1*.jsonl",
+   "target": 1000,
+   "prices": [
+    "free"
+   ],
+   "stats": {
+    "n": 1000,
+    "source": "raw",
+    "requests_per_doc": 1.0,
+    "input_mean": 2015.6,
+    "cache_hit_mean": 274.1,
+    "output_mean": 965.6,
+    "reasoning_mean": 0.0,
+    "docs_with_requests": 1000,
+    "requests_hist": {
+     "1": 998,
+     "2": 2
+    },
+    "cost_per_1000": {
+     "free": 0.0
+    },
+    "latency_median_s": null
+   }
+  },
+  {
+   "instrument": "4B 蒸馏（本机 GPU）",
+   "data": "中文 T5（r1）",
+   "file": "model_runs/4b_ckpt2100/T5_r1.jsonl",
+   "target": 300,
+   "prices": [],
+   "stats": {
+    "n": 300,
+    "source": "rows",
+    "input_mean": 2829.1,
+    "cache_hit_mean": 0.0,
+    "output_mean": 1154.8,
+    "latency_median_s": null,
+    "gpu_s_median": 80.4,
+    "gpu_s_mean": 83.8,
+    "gpu_hours_per_1000": 23.3,
+    "electricity_yuan_per_1000": [
+     1.4,
+     2.09
+    ]
+   }
+  },
+  {
+   "instrument": "4B 蒸馏（本机 GPU）",
+   "data": "中文文档池",
+   "file": "model_runs/4b_ckpt2100/pool_r1.jsonl",
+   "target": 4774,
+   "prices": [],
+   "stats": {
+    "n": 4774,
+    "source": "rows",
+    "input_mean": 2824.0,
+    "cache_hit_mean": 0.0,
+    "output_mean": 1103.0,
+    "latency_median_s": null,
+    "gpu_s_median": 43.2,
+    "gpu_s_mean": 49.1,
+    "gpu_hours_per_1000": 13.6,
+    "electricity_yuan_per_1000": [
+     0.82,
+     1.23
+    ]
+   }
+  }
+ ],
+ "first_pass": {
+  "glm53_pool_first_pass": 0.031,
+  "n_glm": 4774,
+  "deepseek_ratio_median": 0.662,
+  "deepseek_inferred_retry_share": 0.1175,
+  "n_ratio": 4774
+ },
+ "human": {
+  "n": 367,
+  "median_minutes": 3.4,
+  "hours_per_1000": 56.7
+ },
+ "agreement": [
+  {
+   "pair": "人对人（双标 67 条）",
+   "L1": 0.2461,
+   "L3": 0.4359,
+   "L5": 0.8202
+  },
+  {
+   "pair": "人工首标 vs DeepSeek（299 条）",
+   "L1": 0.2189,
+   "L3": 0.349,
+   "L5": 0.7739
+  },
+  {
+   "pair": "人工首标 vs 4B（299 条）",
+   "L1": 0.2194,
+   "L3": 0.354,
+   "L5": 0.7877
+  },
+  {
+   "pair": "人工首标 vs GLM-5.3（299 条）",
+   "L1": 0.1679,
+   "L3": 0.3297,
+   "L5": 0.7858
+  }
+ ],
+ "bridge": [
+  {
+   "f": 0.1,
+   "docs": 100,
+   "cost": {
+    "glm53": 1.17,
+    "glm53_half": 0.58
+   },
+   "eff": {
+    "all": 0.115,
+    "S": 0.108,
+    "T": 0.145
+   }
+  },
+  {
+   "f": 0.3,
+   "docs": 300,
+   "cost": {
+    "glm53": 3.5,
+    "glm53_half": 1.75
+   },
+   "eff": {
+    "all": 0.334,
+    "S": 0.319,
+    "T": 0.395
+   }
+  },
+  {
+   "f": 0.5,
+   "docs": 500,
+   "cost": {
+    "glm53": 5.83,
+    "glm53_half": 2.92
+   },
+   "eff": {
+    "all": 0.539,
+    "S": 0.522,
+    "T": 0.604
+   }
+  },
+  {
+   "f": 1.0,
+   "docs": 1000,
+   "cost": {
+    "glm53": 11.67,
+    "glm53_half": 5.84
+   },
+   "eff": {
+    "all": 1.0,
+    "S": 1.0,
+    "T": 1.0
+   }
+  }
+ ],
+ "distill_labels_yuan": {
+  "ds_off": 241,
+  "ds_peak": 482
+ },
+ "prices": {
+  "ds_off": {
+   "yuan_per_m": [
+    1.0,
+    0.02,
+    4.0
+   ],
+   "source": "DeepSeek 官方价格页（2026-10-29 17:13 查看）：旧名 deepseek-v4-flash 现由 DeepSeek-V4.1-Flash-1017 按 Flash 价服务"
+  },
+  "ds_peak": {
+   "yuan_per_m": [
+    2.0,
+    0.04,
+    8.0
+   ],
+   "source": "同上；高峰是北京时间工作日 9–12、14–18 点"
+  },
+  "glm53": {
+   "yuan_per_m": [
+    0.8,
+    0.23,
+    2.8
+   ],
+   "source": "bigmodel.cn/pricing（2026-10-30 13:10 查看）：GLM-5.3-Flash"
+  },
+  "glm53_half": {
+   "yuan_per_m": [
+    0.4,
+    0.115,
+    1.4
+   ],
+   "source": "同上，限时五折，页面没写截止日期"
+  },
+  "free": {
+   "yuan_per_m": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "source": "同上：GLM-4.7-Flash 输入、输出、缓存都免费"
+  }
+ },
+ "assumptions": {
+  "power_kw": [
+   0.1,
+   0.15
+  ],
+  "yuan_per_kwh": 0.6,
+  "n_train_4b": 11642
+ }
+}

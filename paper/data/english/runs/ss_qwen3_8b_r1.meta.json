@@ -1,0 +1,58 @@
+{
+ "label": "ss_qwen3_8b_r1",
+ "runner_version": "t55-qwen/1.0.0",
+ "model_name": "Qwen/Qwen3-8B",
+ "model_tag": "qwen3_8b",
+ "model_files_sha256": "209015d32bf8c9df44c6ab93bbb77f283898b4d2b26515dcc5a20750dac89957",
+ "endpoint": "vllm 127.0.0.1",
+ "server": {
+  "vllm": "0.32.0",
+  "args": [
+   "serve",
+   "Qwen/Qwen3-8B",
+   "--served-model-name",
+   "Qwen/Qwen3-8B",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "8000",
+   "--dtype",
+   "bfloat16",
+   "--max-model-len",
+   "12288",
+   "--gpu-memory-utilization",
+   "0.9",
+   "--generation-config",
+   "vllm",
+   "--seed",
+   "0",
+   "--enable-auto-tool-choice",
+   "--tool-call-parser",
+   "hermes",
+   "--no-enable-prefix-caching"
+  ],
+  "gpu": "NVIDIA A10"
+ },
+ "prompt_file": "prompts/english_skills_v1.md",
+ "prompt_sha256": "0001ac0ff76e3b4c7a7b3f4e9f48cd59725c34433be3f0917d24104764692724",
+ "request": {
+  "temperature": 0.0,
+  "extra_body": {
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "tool_choice": "auto",
+  "output": "tool final_result",
+  "validation_retries": 2,
+  "timeout_seconds": 1800,
+  "concurrency": 16
+ },
+ "versions": {
+  "pydantic_ai": "2.9.0",
+  "openai": "2.45.0"
+ },
+ "docs": "data/english/skillspan_docs.jsonl",
+ "docs_sha256": "b413deff8da37e2d4ef5cd6087c740184686ce187a93fed0489f44aaa3abd7a2",
+ "started_at": "2026-10-31T10:41:46+00:00"
+}

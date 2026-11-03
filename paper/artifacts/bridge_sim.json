@@ -1,0 +1,1590 @@
+{
+  "config": {
+    "skills": 200,
+    "prevalence": "LogUniform(0.02, 0.4)",
+    "sensitivity": {
+      "A": 0.5,
+      "B": 0.4
+    },
+    "sensitivity_sd": 0.12,
+    "precision": {
+      "A": 0.65,
+      "B": 0.8
+    },
+    "fdr_q": 0.05,
+    "seed": 20261029,
+    "trials": 200,
+    "min_bridge_events": 10,
+    "gate": "two_proportion_z / two_sided_p_value / benjamini_hochberg_rejections（仓库实现）"
+  },
+  "placebo": [
+    {
+      "n_window": 300,
+      "coupling": 0.0,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.002,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 48.705,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.175,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 48.705,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.265,
+            "share_trials_any_false": 0.265,
+            "false_per_trial": 0.325,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.329,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 48.705,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.22,
+            "share_trials_any_false": 0.22,
+            "false_per_trial": 0.29,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.03,
+            "power": null
+          }
+        }
+      }
+    },
+    {
+      "n_window": 300,
+      "coupling": 0.7,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.002,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 59.9,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.183,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 59.9,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.055,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.01,
+            "share_trials_any_false": 0.01,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.19,
+            "share_trials_any_false": 0.19,
+            "false_per_trial": 0.245,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.05,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.347,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 59.9,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.17,
+            "share_trials_any_false": 0.17,
+            "false_per_trial": 0.21,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.03,
+            "share_trials_any_false": 0.03,
+            "false_per_trial": 0.035,
+            "power": null
+          }
+        }
+      }
+    },
+    {
+      "n_window": 1000,
+      "coupling": 0.0,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.19,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 113.28,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.065,
+            "share_trials_any_false": 0.065,
+            "false_per_trial": 0.085,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.31,
+            "share_trials_any_false": 0.31,
+            "false_per_trial": 0.42,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.529,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 113.28,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.055,
+            "share_trials_any_false": 0.055,
+            "false_per_trial": 0.055,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.435,
+            "share_trials_any_false": 0.435,
+            "false_per_trial": 0.71,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.09,
+            "share_trials_any_false": 0.09,
+            "false_per_trial": 0.1,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.714,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 113.28,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.055,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.05,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.41,
+            "share_trials_any_false": 0.41,
+            "false_per_trial": 0.675,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.065,
+            "power": null
+          }
+        }
+      }
+    },
+    {
+      "n_window": 1000,
+      "coupling": 0.7,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.244,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.905,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.065,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.14,
+            "share_trials_any_false": 0.14,
+            "false_per_trial": 0.17,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.01,
+            "share_trials_any_false": 0.01,
+            "false_per_trial": 0.01,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.275,
+            "share_trials_any_false": 0.275,
+            "false_per_trial": 0.395,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.58,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.905,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.075,
+            "share_trials_any_false": 0.075,
+            "false_per_trial": 0.075,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.11,
+            "share_trials_any_false": 0.11,
+            "false_per_trial": 0.115,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.07,
+            "share_trials_any_false": 0.07,
+            "false_per_trial": 0.08,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.35,
+            "share_trials_any_false": 0.35,
+            "false_per_trial": 0.53,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.05,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.744,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.905,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.055,
+            "share_trials_any_false": 0.055,
+            "false_per_trial": 0.07,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.045,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.065,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.28,
+            "share_trials_any_false": 0.28,
+            "false_per_trial": 0.375,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.05,
+            "power": null
+          }
+        }
+      }
+    },
+    {
+      "n_window": 3000,
+      "coupling": 0.0,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.577,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 147.69,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.05,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.095,
+            "share_trials_any_false": 0.095,
+            "false_per_trial": 0.095,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.135,
+            "share_trials_any_false": 0.135,
+            "false_per_trial": 0.16,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.03,
+            "share_trials_any_false": 0.03,
+            "false_per_trial": 0.03,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.475,
+            "share_trials_any_false": 0.475,
+            "false_per_trial": 0.785,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.1,
+            "share_trials_any_false": 0.1,
+            "false_per_trial": 0.11,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.901,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 147.69,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.05,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.065,
+            "share_trials_any_false": 0.065,
+            "false_per_trial": 0.065,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.44,
+            "share_trials_any_false": 0.44,
+            "false_per_trial": 0.77,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.075,
+            "share_trials_any_false": 0.075,
+            "false_per_trial": 0.085,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.976,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 147.69,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.045,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.05,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.055,
+            "share_trials_any_false": 0.055,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.05,
+            "share_trials_any_false": 0.05,
+            "false_per_trial": 0.06,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.365,
+            "share_trials_any_false": 0.365,
+            "false_per_trial": 0.5,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.075,
+            "share_trials_any_false": 0.075,
+            "false_per_trial": 0.095,
+            "power": null
+          }
+        }
+      }
+    },
+    {
+      "n_window": 3000,
+      "coupling": 0.7,
+      "trials": 200,
+      "change_share": 0.0,
+      "change_rel": 0.0,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.607,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 151.335,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.07,
+            "share_trials_any_false": 0.07,
+            "false_per_trial": 0.08,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.37,
+            "share_trials_any_false": 0.37,
+            "false_per_trial": 0.495,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.33,
+            "share_trials_any_false": 0.33,
+            "false_per_trial": 0.485,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.08,
+            "share_trials_any_false": 0.08,
+            "false_per_trial": 0.1,
+            "power": null
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.916,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 151.335,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.025,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.07,
+            "share_trials_any_false": 0.07,
+            "false_per_trial": 0.105,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.01,
+            "share_trials_any_false": 0.01,
+            "false_per_trial": 0.01,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.28,
+            "share_trials_any_false": 0.28,
+            "false_per_trial": 0.39,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.06,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.085,
+            "power": null
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.984,
+          "naive": {
+            "fdr": 1.0,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 151.335,
+            "power": null
+          },
+          "remeasure": {
+            "fdr": 0.015,
+            "share_trials_any_false": 0.015,
+            "false_per_trial": 0.015,
+            "power": null
+          },
+          "bridge_only": {
+            "fdr": 0.01,
+            "share_trials_any_false": 0.01,
+            "false_per_trial": 0.01,
+            "power": null
+          },
+          "bridge_ppi": {
+            "fdr": 0.035,
+            "share_trials_any_false": 0.035,
+            "false_per_trial": 0.035,
+            "power": null
+          },
+          "bridge_reg": {
+            "fdr": 0.02,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": null
+          },
+          "ratio": {
+            "fdr": 0.26,
+            "share_trials_any_false": 0.26,
+            "false_per_trial": 0.31,
+            "power": null
+          },
+          "gold_ppi": {
+            "fdr": 0.085,
+            "share_trials_any_false": 0.085,
+            "false_per_trial": 0.085,
+            "power": null
+          }
+        }
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "n_window": 1000,
+      "coupling": 0.0,
+      "trials": 200,
+      "change_share": 0.1,
+      "change_rel": 0.5,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.148,
+          "naive": {
+            "fdr": 0.9229,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.435,
+            "power": 0.4288
+          },
+          "remeasure": {
+            "fdr": 0.0374,
+            "share_trials_any_false": 0.215,
+            "false_per_trial": 0.245,
+            "power": 0.2665
+          },
+          "bridge_only": {
+            "fdr": 0.0442,
+            "share_trials_any_false": 0.06,
+            "false_per_trial": 0.06,
+            "power": 0.0195
+          },
+          "bridge_ppi": {
+            "fdr": 0.04,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": 0.004
+          },
+          "bridge_reg": {
+            "fdr": 0.005,
+            "share_trials_any_false": 0.005,
+            "false_per_trial": 0.005,
+            "power": 0.0077
+          },
+          "ratio": {
+            "fdr": 0.1708,
+            "share_trials_any_false": 0.29,
+            "false_per_trial": 0.36,
+            "power": 0.047
+          },
+          "gold_ppi": {
+            "fdr": 0.0323,
+            "share_trials_any_false": 0.145,
+            "false_per_trial": 0.175,
+            "power": 0.1775
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.503,
+          "naive": {
+            "fdr": 0.9229,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.435,
+            "power": 0.4288
+          },
+          "remeasure": {
+            "fdr": 0.0374,
+            "share_trials_any_false": 0.215,
+            "false_per_trial": 0.245,
+            "power": 0.2665
+          },
+          "bridge_only": {
+            "fdr": 0.0568,
+            "share_trials_any_false": 0.16,
+            "false_per_trial": 0.175,
+            "power": 0.0955
+          },
+          "bridge_ppi": {
+            "fdr": 0.0242,
+            "share_trials_any_false": 0.04,
+            "false_per_trial": 0.04,
+            "power": 0.027
+          },
+          "bridge_reg": {
+            "fdr": 0.0168,
+            "share_trials_any_false": 0.045,
+            "false_per_trial": 0.045,
+            "power": 0.0695
+          },
+          "ratio": {
+            "fdr": 0.2395,
+            "share_trials_any_false": 0.605,
+            "false_per_trial": 1.055,
+            "power": 0.132
+          },
+          "gold_ppi": {
+            "fdr": 0.0574,
+            "share_trials_any_false": 0.26,
+            "false_per_trial": 0.295,
+            "power": 0.191
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.704,
+          "naive": {
+            "fdr": 0.9229,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 102.435,
+            "power": 0.4288
+          },
+          "remeasure": {
+            "fdr": 0.0374,
+            "share_trials_any_false": 0.215,
+            "false_per_trial": 0.245,
+            "power": 0.2665
+          },
+          "bridge_only": {
+            "fdr": 0.043,
+            "share_trials_any_false": 0.155,
+            "false_per_trial": 0.17,
+            "power": 0.1495
+          },
+          "bridge_ppi": {
+            "fdr": 0.0346,
+            "share_trials_any_false": 0.09,
+            "false_per_trial": 0.09,
+            "power": 0.0752
+          },
+          "bridge_reg": {
+            "fdr": 0.0185,
+            "share_trials_any_false": 0.08,
+            "false_per_trial": 0.08,
+            "power": 0.135
+          },
+          "ratio": {
+            "fdr": 0.2243,
+            "share_trials_any_false": 0.695,
+            "false_per_trial": 1.34,
+            "power": 0.1903
+          },
+          "gold_ppi": {
+            "fdr": 0.0523,
+            "share_trials_any_false": 0.225,
+            "false_per_trial": 0.275,
+            "power": 0.1782
+          }
+        }
+      }
+    },
+    {
+      "n_window": 1000,
+      "coupling": 0.7,
+      "trials": 200,
+      "change_share": 0.1,
+      "change_rel": 0.5,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.248,
+          "naive": {
+            "fdr": 0.8817,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 104.24,
+            "power": 0.6985
+          },
+          "remeasure": {
+            "fdr": 0.0428,
+            "share_trials_any_false": 0.23,
+            "false_per_trial": 0.305,
+            "power": 0.2727
+          },
+          "bridge_only": {
+            "fdr": 0.0675,
+            "share_trials_any_false": 0.08,
+            "false_per_trial": 0.09,
+            "power": 0.0138
+          },
+          "bridge_ppi": {
+            "fdr": 0.1182,
+            "share_trials_any_false": 0.14,
+            "false_per_trial": 0.19,
+            "power": 0.0118
+          },
+          "bridge_reg": {
+            "fdr": 0.0117,
+            "share_trials_any_false": 0.02,
+            "false_per_trial": 0.02,
+            "power": 0.0097
+          },
+          "ratio": {
+            "fdr": 0.2077,
+            "share_trials_any_false": 0.355,
+            "false_per_trial": 0.51,
+            "power": 0.0495
+          },
+          "gold_ppi": {
+            "fdr": 0.0507,
+            "share_trials_any_false": 0.255,
+            "false_per_trial": 0.285,
+            "power": 0.2135
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.634,
+          "naive": {
+            "fdr": 0.8817,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 104.24,
+            "power": 0.6985
+          },
+          "remeasure": {
+            "fdr": 0.0428,
+            "share_trials_any_false": 0.23,
+            "false_per_trial": 0.305,
+            "power": 0.2727
+          },
+          "bridge_only": {
+            "fdr": 0.0334,
+            "share_trials_any_false": 0.075,
+            "false_per_trial": 0.1,
+            "power": 0.0707
+          },
+          "bridge_ppi": {
+            "fdr": 0.0776,
+            "share_trials_any_false": 0.13,
+            "false_per_trial": 0.175,
+            "power": 0.0522
+          },
+          "bridge_reg": {
+            "fdr": 0.0419,
+            "share_trials_any_false": 0.105,
+            "false_per_trial": 0.13,
+            "power": 0.0742
+          },
+          "ratio": {
+            "fdr": 0.1852,
+            "share_trials_any_false": 0.495,
+            "false_per_trial": 0.76,
+            "power": 0.1288
+          },
+          "gold_ppi": {
+            "fdr": 0.0512,
+            "share_trials_any_false": 0.245,
+            "false_per_trial": 0.305,
+            "power": 0.2077
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.79,
+          "naive": {
+            "fdr": 0.8817,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 104.24,
+            "power": 0.6985
+          },
+          "remeasure": {
+            "fdr": 0.0428,
+            "share_trials_any_false": 0.23,
+            "false_per_trial": 0.305,
+            "power": 0.2727
+          },
+          "bridge_only": {
+            "fdr": 0.0365,
+            "share_trials_any_false": 0.145,
+            "false_per_trial": 0.17,
+            "power": 0.1407
+          },
+          "bridge_ppi": {
+            "fdr": 0.0446,
+            "share_trials_any_false": 0.155,
+            "false_per_trial": 0.185,
+            "power": 0.1242
+          },
+          "bridge_reg": {
+            "fdr": 0.0324,
+            "share_trials_any_false": 0.13,
+            "false_per_trial": 0.145,
+            "power": 0.1573
+          },
+          "ratio": {
+            "fdr": 0.1461,
+            "share_trials_any_false": 0.505,
+            "false_per_trial": 0.695,
+            "power": 0.1782
+          },
+          "gold_ppi": {
+            "fdr": 0.0696,
+            "share_trials_any_false": 0.31,
+            "false_per_trial": 0.4,
+            "power": 0.2167
+          }
+        }
+      }
+    },
+    {
+      "n_window": 3000,
+      "coupling": 0.0,
+      "trials": 200,
+      "change_share": 0.1,
+      "change_rel": 0.5,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.538,
+          "naive": {
+            "fdr": 0.8856,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 123.52,
+            "power": 0.7975
+          },
+          "remeasure": {
+            "fdr": 0.0418,
+            "share_trials_any_false": 0.45,
+            "false_per_trial": 0.615,
+            "power": 0.6412
+          },
+          "bridge_only": {
+            "fdr": 0.0488,
+            "share_trials_any_false": 0.105,
+            "false_per_trial": 0.12,
+            "power": 0.059
+          },
+          "bridge_ppi": {
+            "fdr": 0.1233,
+            "share_trials_any_false": 0.145,
+            "false_per_trial": 0.16,
+            "power": 0.0127
+          },
+          "bridge_reg": {
+            "fdr": 0.0142,
+            "share_trials_any_false": 0.025,
+            "false_per_trial": 0.025,
+            "power": 0.031
+          },
+          "ratio": {
+            "fdr": 0.2141,
+            "share_trials_any_false": 0.51,
+            "false_per_trial": 0.815,
+            "power": 0.1085
+          },
+          "gold_ppi": {
+            "fdr": 0.0804,
+            "share_trials_any_false": 0.225,
+            "false_per_trial": 0.29,
+            "power": 0.1025
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.924,
+          "naive": {
+            "fdr": 0.8856,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 123.52,
+            "power": 0.7975
+          },
+          "remeasure": {
+            "fdr": 0.0418,
+            "share_trials_any_false": 0.45,
+            "false_per_trial": 0.615,
+            "power": 0.6412
+          },
+          "bridge_only": {
+            "fdr": 0.0499,
+            "share_trials_any_false": 0.305,
+            "false_per_trial": 0.37,
+            "power": 0.284
+          },
+          "bridge_ppi": {
+            "fdr": 0.0604,
+            "share_trials_any_false": 0.17,
+            "false_per_trial": 0.23,
+            "power": 0.1232
+          },
+          "bridge_reg": {
+            "fdr": 0.0406,
+            "share_trials_any_false": 0.25,
+            "false_per_trial": 0.315,
+            "power": 0.2787
+          },
+          "ratio": {
+            "fdr": 0.1728,
+            "share_trials_any_false": 0.64,
+            "false_per_trial": 1.405,
+            "power": 0.276
+          },
+          "gold_ppi": {
+            "fdr": 0.0867,
+            "share_trials_any_false": 0.21,
+            "false_per_trial": 0.255,
+            "power": 0.1022
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.977,
+          "naive": {
+            "fdr": 0.8856,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 123.52,
+            "power": 0.7975
+          },
+          "remeasure": {
+            "fdr": 0.0418,
+            "share_trials_any_false": 0.45,
+            "false_per_trial": 0.615,
+            "power": 0.6412
+          },
+          "bridge_only": {
+            "fdr": 0.0432,
+            "share_trials_any_false": 0.37,
+            "false_per_trial": 0.47,
+            "power": 0.4417
+          },
+          "bridge_ppi": {
+            "fdr": 0.0439,
+            "share_trials_any_false": 0.26,
+            "false_per_trial": 0.35,
+            "power": 0.3105
+          },
+          "bridge_reg": {
+            "fdr": 0.0447,
+            "share_trials_any_false": 0.38,
+            "false_per_trial": 0.495,
+            "power": 0.4515
+          },
+          "ratio": {
+            "fdr": 0.1212,
+            "share_trials_any_false": 0.675,
+            "false_per_trial": 1.23,
+            "power": 0.3957
+          },
+          "gold_ppi": {
+            "fdr": 0.0736,
+            "share_trials_any_false": 0.195,
+            "false_per_trial": 0.255,
+            "power": 0.0978
+          }
+        }
+      }
+    },
+    {
+      "n_window": 3000,
+      "coupling": 0.7,
+      "trials": 200,
+      "change_share": 0.1,
+      "change_rel": 0.5,
+      "m_gold_per_window": 150,
+      "by_bridge_share": {
+        "0.1": {
+          "_testable_share": 0.581,
+          "naive": {
+            "fdr": 0.8855,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 130.78,
+            "power": 0.8458
+          },
+          "remeasure": {
+            "fdr": 0.0535,
+            "share_trials_any_false": 0.51,
+            "false_per_trial": 0.815,
+            "power": 0.6645
+          },
+          "bridge_only": {
+            "fdr": 0.0624,
+            "share_trials_any_false": 0.15,
+            "false_per_trial": 0.17,
+            "power": 0.0783
+          },
+          "bridge_ppi": {
+            "fdr": 0.222,
+            "share_trials_any_false": 0.4,
+            "false_per_trial": 0.555,
+            "power": 0.068
+          },
+          "bridge_reg": {
+            "fdr": 0.0337,
+            "share_trials_any_false": 0.105,
+            "false_per_trial": 0.12,
+            "power": 0.0885
+          },
+          "ratio": {
+            "fdr": 0.1777,
+            "share_trials_any_false": 0.515,
+            "false_per_trial": 0.965,
+            "power": 0.1665
+          },
+          "gold_ppi": {
+            "fdr": 0.0627,
+            "share_trials_any_false": 0.205,
+            "false_per_trial": 0.225,
+            "power": 0.1265
+          }
+        },
+        "0.3": {
+          "_testable_share": 0.893,
+          "naive": {
+            "fdr": 0.8855,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 130.78,
+            "power": 0.8458
+          },
+          "remeasure": {
+            "fdr": 0.0535,
+            "share_trials_any_false": 0.51,
+            "false_per_trial": 0.815,
+            "power": 0.6645
+          },
+          "bridge_only": {
+            "fdr": 0.052,
+            "share_trials_any_false": 0.335,
+            "false_per_trial": 0.43,
+            "power": 0.3417
+          },
+          "bridge_ppi": {
+            "fdr": 0.0607,
+            "share_trials_any_false": 0.35,
+            "false_per_trial": 0.475,
+            "power": 0.2975
+          },
+          "bridge_reg": {
+            "fdr": 0.0485,
+            "share_trials_any_false": 0.32,
+            "false_per_trial": 0.475,
+            "power": 0.3925
+          },
+          "ratio": {
+            "fdr": 0.125,
+            "share_trials_any_false": 0.64,
+            "false_per_trial": 1.145,
+            "power": 0.3545
+          },
+          "gold_ppi": {
+            "fdr": 0.0618,
+            "share_trials_any_false": 0.205,
+            "false_per_trial": 0.29,
+            "power": 0.146
+          }
+        },
+        "0.5": {
+          "_testable_share": 0.962,
+          "naive": {
+            "fdr": 0.8855,
+            "share_trials_any_false": 1.0,
+            "false_per_trial": 130.78,
+            "power": 0.8458
+          },
+          "remeasure": {
+            "fdr": 0.0535,
+            "share_trials_any_false": 0.51,
+            "false_per_trial": 0.815,
+            "power": 0.6645
+          },
+          "bridge_only": {
+            "fdr": 0.0473,
+            "share_trials_any_false": 0.415,
+            "false_per_trial": 0.535,
+            "power": 0.492
+          },
+          "bridge_ppi": {
+            "fdr": 0.0577,
+            "share_trials_any_false": 0.45,
+            "false_per_trial": 0.615,
+            "power": 0.4507
+          },
+          "bridge_reg": {
+            "fdr": 0.0456,
+            "share_trials_any_false": 0.445,
+            "false_per_trial": 0.555,
+            "power": 0.5335
+          },
+          "ratio": {
+            "fdr": 0.0823,
+            "share_trials_any_false": 0.585,
+            "false_per_trial": 0.98,
+            "power": 0.4913
+          },
+          "gold_ppi": {
+            "fdr": 0.0601,
+            "share_trials_any_false": 0.195,
+            "false_per_trial": 0.25,
+            "power": 0.1237
+          }
+        }
+      }
+    }
+  ],
+  "bridge_share": [
+    {
+      "coupling": 0.0,
+      "rho": 0.283,
+      "bridge_share_eps0.5": 0.648,
+      "bridge_share_eps1.0": 0.479,
+      "bridge_share_ppi_lambda1_eps0.5": 0.784,
+      "bridge_share_ppi_lambda1_eps1.0": 0.644
+    },
+    {
+      "coupling": 0.4,
+      "rho": 0.364,
+      "bridge_share_eps0.5": 0.634,
+      "bridge_share_eps1.0": 0.465,
+      "bridge_share_ppi_lambda1_eps0.5": 0.762,
+      "bridge_share_ppi_lambda1_eps1.0": 0.615
+    },
+    {
+      "coupling": 0.7,
+      "rho": 0.531,
+      "bridge_share_eps0.5": 0.589,
+      "bridge_share_eps1.0": 0.418,
+      "bridge_share_ppi_lambda1_eps0.5": 0.705,
+      "bridge_share_ppi_lambda1_eps1.0": 0.544
+    },
+    {
+      "coupling": 0.9,
+      "rho": 0.698,
+      "bridge_share_eps0.5": 0.507,
+      "bridge_share_eps1.0": 0.339,
+      "bridge_share_ppi_lambda1_eps0.5": 0.612,
+      "bridge_share_ppi_lambda1_eps1.0": 0.441
+    }
+  ],
+  "ratio_bias": [
+    {
+      "precision_A": 0.65,
+      "precision_B": 0.65,
+      "true_change_A_scale": 0.0235,
+      "ratio_population_bias": 0.0,
+      "ratio_bias_bridge_300": 0.151,
+      "regression_bias_B_scale": -0.021
+    },
+    {
+      "precision_A": 0.65,
+      "precision_B": 0.8,
+      "true_change_A_scale": 0.0235,
+      "ratio_population_bias": 0.273,
+      "ratio_bias_bridge_300": 0.54,
+      "regression_bias_B_scale": -0.028
+    },
+    {
+      "precision_A": 0.65,
+      "precision_B": 0.95,
+      "true_change_A_scale": 0.0235,
+      "ratio_population_bias": 0.545,
+      "ratio_bias_bridge_300": 0.978,
+      "regression_bias_B_scale": 0.007
+    }
+  ],
+  "latent_class": [
+    {
+      "coupling_A_Aprime": 0.0,
+      "p_true": 0.05,
+      "latent_class_mean": 0.0485,
+      "relative_bias": -0.029
+    },
+    {
+      "coupling_A_Aprime": 0.0,
+      "p_true": 0.15,
+      "latent_class_mean": 0.1555,
+      "relative_bias": 0.037
+    },
+    {
+      "coupling_A_Aprime": 0.0,
+      "p_true": 0.3,
+      "latent_class_mean": 0.2937,
+      "relative_bias": -0.021
+    },
+    {
+      "coupling_A_Aprime": 0.5,
+      "p_true": 0.05,
+      "latent_class_mean": 0.0443,
+      "relative_bias": -0.113
+    },
+    {
+      "coupling_A_Aprime": 0.5,
+      "p_true": 0.15,
+      "latent_class_mean": 0.1352,
+      "relative_bias": -0.099
+    },
+    {
+      "coupling_A_Aprime": 0.5,
+      "p_true": 0.3,
+      "latent_class_mean": 0.2673,
+      "relative_bias": -0.109
+    },
+    {
+      "coupling_A_Aprime": 0.8,
+      "p_true": 0.05,
+      "latent_class_mean": 0.0403,
+      "relative_bias": -0.194
+    },
+    {
+      "coupling_A_Aprime": 0.8,
+      "p_true": 0.15,
+      "latent_class_mean": 0.1207,
+      "relative_bias": -0.195
+    },
+    {
+      "coupling_A_Aprime": 0.8,
+      "p_true": 0.3,
+      "latent_class_mean": 0.2393,
+      "relative_bias": -0.202
+    }
+  ]
+}

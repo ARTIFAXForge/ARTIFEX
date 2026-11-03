@@ -1,0 +1,326 @@
+{
+ "data": "nyc",
+ "title": "NYC Jobs",
+ "a": "nyc_glm47_r1",
+ "b": "nyc_glm53_r1",
+ "n_docs": 1315,
+ "failed_a": 0,
+ "failed_b": 0,
+ "months": [
+  "2026-09",
+  "2026-10"
+ ],
+ "skill": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 159,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.021,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 72.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_only": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.055
+     }
+    },
+    "0.3": {
+     "testable_share": 0.115,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 72.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_only": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.095,
+      "mean_false_changes": 0.13
+     }
+    },
+    "0.5": {
+     "testable_share": 0.217,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 72.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_only": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.09,
+      "mean_false_changes": 0.1
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 560,
+   "n_late": 726,
+   "units": 159,
+   "reference": [
+    "construction project management",
+    "environmental health and safety",
+    "flexibility",
+    "oral and written communication",
+    "professional development",
+    "records management"
+   ],
+   "naive_extra": [
+    "administrative experience",
+    "analytical skills",
+    "attention to detail",
+    "baccalaureate degree",
+    "codes and standards",
+    "collaboration",
+    "collaborative teamwork",
+    "communication",
+    "community centered activities",
+    "community work",
+    "computer skills",
+    "contract documents",
+    "creative problem solving",
+    "critical thinking",
+    "customer service",
+    "data collection",
+    "deadline management",
+    "detail orientation",
+    "driver's license",
+    "excel",
+    "fast-paced environment",
+    "field visits",
+    "financial management system",
+    "independent and teamwork",
+    "independent judgment",
+    "independent work",
+    "interagency coordination",
+    "interpersonal communication",
+    "managerial experience",
+    "managing multiple priorities",
+    "microsoft office",
+    "motor vehicle driver license",
+    "motor vehicle operation",
+    "multi-tasking",
+    "new york state bar admission",
+    "oral communication",
+    "oral communication skills",
+    "organization and attention to detail",
+    "organizational skills",
+    "outlook",
+    "powerpoint",
+    "problem solving",
+    "problem-solving",
+    "problem-solving skills",
+    "process improvement",
+    "procurement",
+    "professional engineer license",
+    "public administration",
+    "public health",
+    "record keeping and reporting",
+    "record maintenance",
+    "relationship building",
+    "report writing",
+    "staff development",
+    "staff supervision",
+    "stakeholder collaboration",
+    "stakeholder coordination",
+    "stakeholder liaison",
+    "statistical reporting",
+    "supervisory capacity",
+    "supervisory experience",
+    "team collaboration",
+    "teamwork",
+    "teamwork and collaboration",
+    "technical assistance",
+    "verbal and written communication",
+    "verbal communication",
+    "verbal communication skills",
+    "word",
+    "working relationships",
+    "working under pressure",
+    "written and oral communication",
+    "written and verbal communication",
+    "written communication",
+    "written communication skills"
+   ],
+   "naive_missed": [
+    "construction project management",
+    "environmental health and safety"
+   ],
+   "naive_jaccard": 0.0494,
+   "bridge_jaccard_mean": 0.1776,
+   "bridge_jaccard_p10_p90": [
+    0.0,
+    0.4286
+   ],
+   "holds": true
+  }
+ },
+ "category": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 12,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.817,
+     "naive": {
+      "share_splits_any": 0.985,
+      "mean_false_changes": 3.82
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     },
+     "bridge_only": {
+      "share_splits_any": 0.09,
+      "mean_false_changes": 0.105
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.115,
+      "mean_false_changes": 0.13
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.05
+     },
+     "ratio": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     }
+    },
+    "0.3": {
+     "testable_share": 0.993,
+     "naive": {
+      "share_splits_any": 0.985,
+      "mean_false_changes": 3.82
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     },
+     "bridge_only": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.055
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "ratio": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.095
+     }
+    },
+    "0.5": {
+     "testable_share": 1.0,
+     "naive": {
+      "share_splits_any": 0.985,
+      "mean_false_changes": 3.82
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     },
+     "bridge_only": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "ratio": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.035
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 560,
+   "n_late": 726,
+   "units": 12,
+   "reference": [],
+   "naive_extra": [
+    "cognitive",
+    "people_management",
+    "social"
+   ],
+   "naive_missed": [],
+   "naive_jaccard": 0.0,
+   "bridge_jaccard_mean": 0.93,
+   "bridge_jaccard_p10_p90": [
+    1.0,
+    1.0
+   ],
+   "holds": true
+  }
+ },
+ "meta": {
+  "run_at": "2026-10-31T02:53:44",
+  "R": 200,
+  "seed_e3a": 20261104,
+  "reps_e3b": 200,
+  "seed_e3b": 20261107,
+  "frac_e3b": 0.3,
+  "min_skill": 20
+ }
+}

@@ -1,0 +1,50 @@
+{
+  "label": "glm53flash_head_r1",
+  "runner_version": "t58-head/1.0.0",
+  "model_name": "glm-5.3-flash",
+  "endpoint_hostname": "open.bigmodel.cn",
+  "head_commit": "7d8ac4d48563ec05e02ff769de1b09f51c551cbe",
+  "extractor_version": "llm-job-extractor/1.6.0",
+  "prompt_version": "1.3.3",
+  "schema_version": "1.3.0",
+  "runtime_version": "structured-llm-langgraph/1.2.0",
+  "graph_version": "structured-output-graph/1.1.0",
+  "system_prompt_sha256": "60d18e6505b0a6c2ad20a6394404d83be56079b58f95c9cb3acf383aa89f422b",
+  "regeneration_instructions_sha256": "30ffadbd62dee44fe33a8d78414f68b9661a634de7093c6ca63d4140ce4da6ae",
+  "field_catalog_sha256": "59921a089c5b58c9752ed9add6f09077426d01855fe2daddb5bc362bf06c9547",
+  "field_catalogs_distinct": 1,
+  "profile": {
+    "temperature": 0.0,
+    "max_retries": 2,
+    "timeout_seconds": 600.0,
+    "reasoning_effort": "low",
+    "body": {
+      "do_sample": false
+    },
+    "base_url": "https://open.bigmodel.cn/api/paas/v4/",
+    "model": "glm-5.3-flash"
+  },
+  "request": {
+    "model_settings": {
+      "extra_body": {
+        "do_sample": false
+      },
+      "thinking": true,
+      "reasoning_effort": "low",
+      "max_tokens": 4096
+    },
+    "retries": 2,
+    "output_strategy": "json_object",
+    "client": "AsyncOpenAI direct, max_retries 0",
+    "concurrency": 32
+  },
+  "versions": {
+    "openai": "2.45.0",
+    "langgraph": "1.2.11",
+    "pydantic": "2.13.4",
+    "python": "3.12.13"
+  },
+  "docs": 300,
+  "docs_sha256": "dcdbe7224bf5cb30af0f80d4f5b7965eb8282343c46488175cd56bf382123e05",
+  "started_at": "2026-11-02T23:12:32+00:00"
+}

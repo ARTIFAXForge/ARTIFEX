@@ -1,0 +1,783 @@
+{
+ "n_docs": 4774,
+ "skills": 128,
+ "spearman_verbatim_rho": 0.322,
+ "p_one_sided": 0.0003,
+ "holds": true,
+ "secondary_spearman_verbatim_relative_shift": 0.12,
+ "secondary_p_one_sided": 0.9124,
+ "rows": [
+  {
+   "skill": "招聘管理",
+   "verbatim_rate": 0.15,
+   "rho": 0.318,
+   "relative_shift": 0.4
+  },
+  {
+   "skill": "微信公众号运营",
+   "verbatim_rate": 0.1613,
+   "rho": 0.506,
+   "relative_shift": 0.097
+  },
+  {
+   "skill": "培训管理",
+   "verbatim_rate": 0.1935,
+   "rho": 0.192,
+   "relative_shift": 0.323
+  },
+  {
+   "skill": "抖音运营",
+   "verbatim_rate": 0.2,
+   "rho": 0.434,
+   "relative_shift": 0.571
+  },
+  {
+   "skill": "英语能力",
+   "verbatim_rate": 0.2093,
+   "rho": 0.088,
+   "relative_shift": 0.744
+  },
+  {
+   "skill": "电商平台运营",
+   "verbatim_rate": 0.2254,
+   "rho": 0.358,
+   "relative_shift": 0.704
+  },
+  {
+   "skill": "沟通协作",
+   "verbatim_rate": 0.2449,
+   "rho": 0.15,
+   "relative_shift": 0.612
+  },
+  {
+   "skill": "合同管理",
+   "verbatim_rate": 0.2593,
+   "rho": 0.387,
+   "relative_shift": 0.556
+  },
+  {
+   "skill": "客户关系管理",
+   "verbatim_rate": 0.2609,
+   "rho": 0.38,
+   "relative_shift": 0.283
+  },
+  {
+   "skill": "薪酬管理",
+   "verbatim_rate": 0.2632,
+   "rho": 0.403,
+   "relative_shift": 0.579
+  },
+  {
+   "skill": "问题解决能力",
+   "verbatim_rate": 0.2872,
+   "rho": 0.358,
+   "relative_shift": 0.723
+  },
+  {
+   "skill": "办公软件操作",
+   "verbatim_rate": 0.3,
+   "rho": 0.48,
+   "relative_shift": 1.225
+  },
+  {
+   "skill": "员工关系管理",
+   "verbatim_rate": 0.3191,
+   "rho": 0.547,
+   "relative_shift": 0.277
+  },
+  {
+   "skill": "培训能力",
+   "verbatim_rate": 0.3333,
+   "rho": 0.396,
+   "relative_shift": 0.689
+  },
+  {
+   "skill": "供应商管理",
+   "verbatim_rate": 0.3571,
+   "rho": 0.374,
+   "relative_shift": 0.286
+  },
+  {
+   "skill": "库存管理",
+   "verbatim_rate": 0.3696,
+   "rho": 0.247,
+   "relative_shift": 0.522
+  },
+  {
+   "skill": "竞品分析",
+   "verbatim_rate": 0.375,
+   "rho": 0.528,
+   "relative_shift": 0.5
+  },
+  {
+   "skill": "供应链管理",
+   "verbatim_rate": 0.4138,
+   "rho": 0.443,
+   "relative_shift": 0.276
+  },
+  {
+   "skill": "文案写作",
+   "verbatim_rate": 0.4286,
+   "rho": 0.433,
+   "relative_shift": 0.69
+  },
+  {
+   "skill": "photoshop",
+   "verbatim_rate": 0.4688,
+   "rho": 0.69,
+   "relative_shift": 0.271
+  },
+  {
+   "skill": "预算管理",
+   "verbatim_rate": 0.4722,
+   "rho": 0.438,
+   "relative_shift": 0.111
+  },
+  {
+   "skill": "文案撰写",
+   "verbatim_rate": 0.4845,
+   "rho": 0.536,
+   "relative_shift": 0.041
+  },
+  {
+   "skill": "沟通协调",
+   "verbatim_rate": 0.5301,
+   "rho": 0.242,
+   "relative_shift": 0.102
+  },
+  {
+   "skill": "团队管理",
+   "verbatim_rate": 0.55,
+   "rho": 0.551,
+   "relative_shift": 0.262
+  },
+  {
+   "skill": "用户运营",
+   "verbatim_rate": 0.5556,
+   "rho": 0.371,
+   "relative_shift": 0.37
+  },
+  {
+   "skill": "ppt制作",
+   "verbatim_rate": 0.56,
+   "rho": 0.402,
+   "relative_shift": 0.52
+  },
+  {
+   "skill": "销售管理",
+   "verbatim_rate": 0.56,
+   "rho": 0.407,
+   "relative_shift": 0.6
+  },
+  {
+   "skill": "报告撰写",
+   "verbatim_rate": 0.5652,
+   "rho": 0.48,
+   "relative_shift": 0.478
+  },
+  {
+   "skill": "抗压能力",
+   "verbatim_rate": 0.5663,
+   "rho": 0.578,
+   "relative_shift": 0.448
+  },
+  {
+   "skill": "内容策划",
+   "verbatim_rate": 0.5714,
+   "rho": 0.287,
+   "relative_shift": 0.696
+  },
+  {
+   "skill": "快速学习能力",
+   "verbatim_rate": 0.5769,
+   "rho": 0.506,
+   "relative_shift": 0.308
+  },
+  {
+   "skill": "新媒体运营",
+   "verbatim_rate": 0.5802,
+   "rho": 0.439,
+   "relative_shift": 0.123
+  },
+  {
+   "skill": "市场分析",
+   "verbatim_rate": 0.5913,
+   "rho": 0.282,
+   "relative_shift": 0.678
+  },
+  {
+   "skill": "销售能力",
+   "verbatim_rate": 0.5926,
+   "rho": 0.298,
+   "relative_shift": 0.259
+  },
+  {
+   "skill": "英语读写能力",
+   "verbatim_rate": 0.6,
+   "rho": 0.626,
+   "relative_shift": 0.156
+  },
+  {
+   "skill": "资源整合",
+   "verbatim_rate": 0.6061,
+   "rho": 0.131,
+   "relative_shift": 0.545
+  },
+  {
+   "skill": "powerpoint",
+   "verbatim_rate": 0.6071,
+   "rho": 0.297,
+   "relative_shift": 0.5
+  },
+  {
+   "skill": "电商运营",
+   "verbatim_rate": 0.6071,
+   "rho": 0.339,
+   "relative_shift": 0.464
+  },
+  {
+   "skill": "组织能力",
+   "verbatim_rate": 0.6105,
+   "rho": 0.309,
+   "relative_shift": 0.863
+  },
+  {
+   "skill": "沟通能力",
+   "verbatim_rate": 0.6274,
+   "rho": 0.526,
+   "relative_shift": 0.576
+  },
+  {
+   "skill": "审美能力",
+   "verbatim_rate": 0.6279,
+   "rho": 0.432,
+   "relative_shift": 0.767
+  },
+  {
+   "skill": "社群运营",
+   "verbatim_rate": 0.6327,
+   "rho": 0.703,
+   "relative_shift": 0.143
+  },
+  {
+   "skill": "销售经验",
+   "verbatim_rate": 0.6333,
+   "rho": 0.347,
+   "relative_shift": 0.1
+  },
+  {
+   "skill": "营销推广",
+   "verbatim_rate": 0.661,
+   "rho": 0.352,
+   "relative_shift": 0.559
+  },
+  {
+   "skill": "适应出差",
+   "verbatim_rate": 0.6667,
+   "rho": 0.246,
+   "relative_shift": 0.0
+  },
+  {
+   "skill": "营销策划",
+   "verbatim_rate": 0.6716,
+   "rho": 0.417,
+   "relative_shift": 0.343
+  },
+  {
+   "skill": "绩效管理",
+   "verbatim_rate": 0.6744,
+   "rho": 0.373,
+   "relative_shift": 0.256
+  },
+  {
+   "skill": "活动策划",
+   "verbatim_rate": 0.6776,
+   "rho": 0.436,
+   "relative_shift": 0.454
+  },
+  {
+   "skill": "电脑操作",
+   "verbatim_rate": 0.6863,
+   "rho": 0.526,
+   "relative_shift": 0.647
+  },
+  {
+   "skill": "独立工作能力",
+   "verbatim_rate": 0.6923,
+   "rho": 0.375,
+   "relative_shift": 0.8
+  },
+  {
+   "skill": "组织管理能力",
+   "verbatim_rate": 0.6957,
+   "rho": 0.724,
+   "relative_shift": 0.391
+  },
+  {
+   "skill": "成本控制",
+   "verbatim_rate": 0.6977,
+   "rho": 0.378,
+   "relative_shift": 0.628
+  },
+  {
+   "skill": "团队管理能力",
+   "verbatim_rate": 0.7018,
+   "rho": 0.313,
+   "relative_shift": 0.632
+  },
+  {
+   "skill": "项目管理",
+   "verbatim_rate": 0.7024,
+   "rho": 0.574,
+   "relative_shift": 0.476
+  },
+  {
+   "skill": "office办公软件",
+   "verbatim_rate": 0.7027,
+   "rho": 0.511,
+   "relative_shift": 0.535
+  },
+  {
+   "skill": "团队协作",
+   "verbatim_rate": 0.705,
+   "rho": 0.411,
+   "relative_shift": 0.091
+  },
+  {
+   "skill": "创新能力",
+   "verbatim_rate": 0.7108,
+   "rho": 0.413,
+   "relative_shift": 0.759
+  },
+  {
+   "skill": "财务知识",
+   "verbatim_rate": 0.72,
+   "rho": 0.697,
+   "relative_shift": 0.16
+  },
+  {
+   "skill": "协调能力",
+   "verbatim_rate": 0.7309,
+   "rho": 0.269,
+   "relative_shift": 0.924
+  },
+  {
+   "skill": "资源整合能力",
+   "verbatim_rate": 0.7333,
+   "rho": 0.208,
+   "relative_shift": 0.6
+  },
+  {
+   "skill": "逻辑思维能力",
+   "verbatim_rate": 0.7531,
+   "rho": 0.446,
+   "relative_shift": 0.64
+  },
+  {
+   "skill": "管理能力",
+   "verbatim_rate": 0.7538,
+   "rho": 0.428,
+   "relative_shift": 0.785
+  },
+  {
+   "skill": "沟通协调能力",
+   "verbatim_rate": 0.7565,
+   "rho": 0.563,
+   "relative_shift": 0.191
+  },
+  {
+   "skill": "客户服务意识",
+   "verbatim_rate": 0.7653,
+   "rho": 0.702,
+   "relative_shift": 0.224
+  },
+  {
+   "skill": "沟通表达能力",
+   "verbatim_rate": 0.773,
+   "rho": 0.452,
+   "relative_shift": 0.19
+  },
+  {
+   "skill": "逻辑分析能力",
+   "verbatim_rate": 0.7755,
+   "rho": 0.492,
+   "relative_shift": 0.51
+  },
+  {
+   "skill": "逻辑思维",
+   "verbatim_rate": 0.7852,
+   "rho": 0.335,
+   "relative_shift": 0.738
+  },
+  {
+   "skill": "谈判能力",
+   "verbatim_rate": 0.8016,
+   "rho": 0.617,
+   "relative_shift": 0.437
+  },
+  {
+   "skill": "人际交往能力",
+   "verbatim_rate": 0.8039,
+   "rho": 0.464,
+   "relative_shift": 0.745
+  },
+  {
+   "skill": "学习能力",
+   "verbatim_rate": 0.8095,
+   "rho": 0.501,
+   "relative_shift": 0.665
+  },
+  {
+   "skill": "文字表达能力",
+   "verbatim_rate": 0.8108,
+   "rho": 0.501,
+   "relative_shift": 0.622
+  },
+  {
+   "skill": "数据挖掘",
+   "verbatim_rate": 0.8125,
+   "rho": 0.647,
+   "relative_shift": 0.406
+  },
+  {
+   "skill": "组织协调能力",
+   "verbatim_rate": 0.8176,
+   "rho": 0.59,
+   "relative_shift": 0.491
+  },
+  {
+   "skill": "质量管理",
+   "verbatim_rate": 0.8214,
+   "rho": 0.522,
+   "relative_shift": 0.536
+  },
+  {
+   "skill": "领导力",
+   "verbatim_rate": 0.8387,
+   "rho": 0.51,
+   "relative_shift": 0.677
+  },
+  {
+   "skill": "市场调研",
+   "verbatim_rate": 0.8396,
+   "rho": 0.363,
+   "relative_shift": 0.425
+  },
+  {
+   "skill": "市场洞察力",
+   "verbatim_rate": 0.8462,
+   "rho": 0.448,
+   "relative_shift": 0.714
+  },
+  {
+   "skill": "领导能力",
+   "verbatim_rate": 0.8542,
+   "rho": 0.499,
+   "relative_shift": 0.708
+  },
+  {
+   "skill": "erp系统",
+   "verbatim_rate": 0.8571,
+   "rho": 0.587,
+   "relative_shift": 0.367
+  },
+  {
+   "skill": "语言表达能力",
+   "verbatim_rate": 0.864,
+   "rho": 0.342,
+   "relative_shift": 0.768
+  },
+  {
+   "skill": "沟通表达",
+   "verbatim_rate": 0.8696,
+   "rho": 0.281,
+   "relative_shift": 2.304
+  },
+  {
+   "skill": "财务管理",
+   "verbatim_rate": 0.8788,
+   "rho": 0.432,
+   "relative_shift": 0.303
+  },
+  {
+   "skill": "成本核算",
+   "verbatim_rate": 0.8857,
+   "rho": 0.419,
+   "relative_shift": 0.229
+  },
+  {
+   "skill": "网络推广",
+   "verbatim_rate": 0.8857,
+   "rho": 0.505,
+   "relative_shift": 0.543
+  },
+  {
+   "skill": "团队协作能力",
+   "verbatim_rate": 0.8933,
+   "rho": 0.24,
+   "relative_shift": 0.853
+  },
+  {
+   "skill": "财务分析",
+   "verbatim_rate": 0.8966,
+   "rho": 0.423,
+   "relative_shift": 0.103
+  },
+  {
+   "skill": "数据分析能力",
+   "verbatim_rate": 0.8968,
+   "rho": 0.447,
+   "relative_shift": 0.398
+  },
+  {
+   "skill": "保密意识",
+   "verbatim_rate": 0.9,
+   "rho": 0.448,
+   "relative_shift": 0.75
+  },
+  {
+   "skill": "商务谈判",
+   "verbatim_rate": 0.9111,
+   "rho": 0.544,
+   "relative_shift": 1.356
+  },
+  {
+   "skill": "文案策划",
+   "verbatim_rate": 0.913,
+   "rho": 0.601,
+   "relative_shift": 0.478
+  },
+  {
+   "skill": "c++",
+   "verbatim_rate": 0.9143,
+   "rho": 0.81,
+   "relative_shift": 0.286
+  },
+  {
+   "skill": "市场推广",
+   "verbatim_rate": 0.9143,
+   "rho": 0.462,
+   "relative_shift": 0.543
+  },
+  {
+   "skill": "销售技巧",
+   "verbatim_rate": 0.9167,
+   "rho": 0.621,
+   "relative_shift": 0.458
+  },
+  {
+   "skill": "销售数据分析",
+   "verbatim_rate": 0.9211,
+   "rho": 0.473,
+   "relative_shift": 1.711
+  },
+  {
+   "skill": "团队合作",
+   "verbatim_rate": 0.922,
+   "rho": 0.501,
+   "relative_shift": 0.258
+  },
+  {
+   "skill": "执行力",
+   "verbatim_rate": 0.9276,
+   "rho": 0.338,
+   "relative_shift": 0.766
+  },
+  {
+   "skill": "表达能力",
+   "verbatim_rate": 0.9416,
+   "rho": 0.292,
+   "relative_shift": 0.912
+  },
+  {
+   "skill": "责任心",
+   "verbatim_rate": 0.9418,
+   "rho": 0.213,
+   "relative_shift": 0.91
+  },
+  {
+   "skill": "市场数据分析",
+   "verbatim_rate": 0.95,
+   "rho": 0.614,
+   "relative_shift": 0.675
+  },
+  {
+   "skill": "执行能力",
+   "verbatim_rate": 0.9521,
+   "rho": 0.356,
+   "relative_shift": 0.87
+  },
+  {
+   "skill": "应变能力",
+   "verbatim_rate": 0.9524,
+   "rho": 0.383,
+   "relative_shift": 0.81
+  },
+  {
+   "skill": "财务软件",
+   "verbatim_rate": 0.9524,
+   "rho": 0.698,
+   "relative_shift": 0.333
+  },
+  {
+   "skill": "沟通技巧",
+   "verbatim_rate": 0.9571,
+   "rho": 0.699,
+   "relative_shift": 0.371
+  },
+  {
+   "skill": "英语",
+   "verbatim_rate": 0.9582,
+   "rho": 0.263,
+   "relative_shift": 0.833
+  },
+  {
+   "skill": "机器学习",
+   "verbatim_rate": 0.963,
+   "rho": 0.839,
+   "relative_shift": 0.222
+  },
+  {
+   "skill": "办公软件",
+   "verbatim_rate": 0.9638,
+   "rho": 0.612,
+   "relative_shift": 0.553
+  },
+  {
+   "skill": "excel",
+   "verbatim_rate": 0.9661,
+   "rho": 0.626,
+   "relative_shift": 0.557
+  },
+  {
+   "skill": "创新意识",
+   "verbatim_rate": 0.9677,
+   "rho": 0.314,
+   "relative_shift": 0.79
+  },
+  {
+   "skill": "python",
+   "verbatim_rate": 0.9688,
+   "rho": 0.968,
+   "relative_shift": 0.042
+  },
+  {
+   "skill": "市场营销",
+   "verbatim_rate": 0.971,
+   "rho": 0.22,
+   "relative_shift": 0.667
+  },
+  {
+   "skill": "linux",
+   "verbatim_rate": 0.9722,
+   "rho": 0.601,
+   "relative_shift": 0.583
+  },
+  {
+   "skill": "普通话",
+   "verbatim_rate": 0.9726,
+   "rho": 0.277,
+   "relative_shift": 0.808
+  },
+  {
+   "skill": "谈判技巧",
+   "verbatim_rate": 0.9778,
+   "rho": 0.502,
+   "relative_shift": 0.067
+  },
+  {
+   "skill": "seo",
+   "verbatim_rate": 0.9783,
+   "rho": 0.593,
+   "relative_shift": 0.413
+  },
+  {
+   "skill": "数据分析",
+   "verbatim_rate": 0.9812,
+   "rho": 0.397,
+   "relative_shift": 0.258
+  },
+  {
+   "skill": "服务意识",
+   "verbatim_rate": 0.9819,
+   "rho": 0.497,
+   "relative_shift": 0.699
+  },
+  {
+   "skill": "word",
+   "verbatim_rate": 0.9841,
+   "rho": 0.486,
+   "relative_shift": 0.757
+  },
+  {
+   "skill": "文字功底",
+   "verbatim_rate": 0.9865,
+   "rho": 0.369,
+   "relative_shift": 0.811
+  },
+  {
+   "skill": "团队合作精神",
+   "verbatim_rate": 0.9902,
+   "rho": 0.21,
+   "relative_shift": 0.732
+  },
+  {
+   "skill": "亲和力",
+   "verbatim_rate": 0.9958,
+   "rho": 0.363,
+   "relative_shift": 0.862
+  },
+  {
+   "skill": "cad",
+   "verbatim_rate": 1.0,
+   "rho": 0.869,
+   "relative_shift": 0.156
+  },
+  {
+   "skill": "java",
+   "verbatim_rate": 1.0,
+   "rho": 0.928,
+   "relative_shift": 0.137
+  },
+  {
+   "skill": "mysql",
+   "verbatim_rate": 1.0,
+   "rho": 0.89,
+   "relative_shift": 0.207
+  },
+  {
+   "skill": "ppt",
+   "verbatim_rate": 1.0,
+   "rho": 0.579,
+   "relative_shift": 0.632
+  },
+  {
+   "skill": "sap",
+   "verbatim_rate": 1.0,
+   "rho": 0.766,
+   "relative_shift": 0.317
+  },
+  {
+   "skill": "spss",
+   "verbatim_rate": 1.0,
+   "rho": 0.877,
+   "relative_shift": 0.231
+  },
+  {
+   "skill": "sql",
+   "verbatim_rate": 1.0,
+   "rho": 0.835,
+   "relative_shift": 0.242
+  },
+  {
+   "skill": "网络营销",
+   "verbatim_rate": 1.0,
+   "rho": 0.597,
+   "relative_shift": 0.5
+  }
+ ],
+ "meta": {
+  "b_run": "data/t33/glm_pool/glm53flash_pool.jsonl",
+  "run_at": "2026-10-29T23:14:51"
+ }
+}

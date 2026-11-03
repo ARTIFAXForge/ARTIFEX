@@ -1,0 +1,39 @@
+{
+  "label": "glm53flash_deflevel_r1",
+  "runner_version": "t8-legacy/1.7.0",
+  "model_name": "glm-5.3-flash",
+  "endpoint_hostname": "open.bigmodel.cn",
+  "legacy_commit": "f00a4937d0244a8542dc4f0c99b7dd51606ea619",
+  "extractor_version": "llm-job-extractor/1.2.0",
+  "prompt_version": "1.2.0",
+  "schema_version": "1.2.0",
+  "prompt_sha256": "60d98321d40c0a41d9e8973c0ee9522d4342a8a1884be89d1ea47607568dbeb2",
+  "field_catalog_sha256": "59921a089c5b58c9752ed9add6f09077426d01855fe2daddb5bc362bf06c9547",
+  "field_catalogs_distinct": 1,
+  "request": {
+    "temperature": 0.0,
+    "extra_body": {
+      "do_sample": false,
+      "thinking": {
+        "type": "enabled"
+      },
+      "reasoning_effort": "low"
+    },
+    "tool_choice": "auto",
+    "output": "tool final_result",
+    "tool_schema": "$defs inlined",
+    "validation_retries": 2,
+    "timeout_seconds": 600,
+    "concurrency": 32
+  },
+  "versions": {
+    "pydantic_ai": "2.9.0",
+    "openai": "2.45.0",
+    "python": "3.12.13"
+  },
+  "subset": "all",
+  "docs": 300,
+  "docs_sha256": "dcdbe7224bf5cb30af0f80d4f5b7965eb8282343c46488175cd56bf382123e05",
+  "started_at": "2026-11-02T16:39:30+00:00",
+  "prompt_variant": "level-definition-v1 (T57)"
+}

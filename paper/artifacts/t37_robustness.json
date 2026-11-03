@@ -1,0 +1,209 @@
+{
+  "models": [
+    "4b_ckpt2100_T5_r1",
+    "T8_glm53flash_r1",
+    "teacher_deepseek-v4-flash_prompt1.2.0"
+  ],
+  "full": {
+    "4b_ckpt2100_T5_r1": {
+      "n": 300,
+      "field_acc": 0.6833,
+      "level_acc": 0.7282,
+      "skill_f1_doc_mean": 0.3388
+    },
+    "T8_glm53flash_r1": {
+      "n": 300,
+      "field_acc": 0.7367,
+      "level_acc": 0.6585,
+      "skill_f1_doc_mean": 0.2722
+    },
+    "teacher_deepseek-v4-flash_prompt1.2.0": {
+      "n": 299,
+      "field_acc": 0.7023,
+      "level_acc": 0.6818,
+      "skill_f1_doc_mean": 0.3375
+    }
+  },
+  "loao": {
+    "4b_ckpt2100_T5_r1": {
+      "field_acc": [
+        0.6154,
+        0.7205
+      ],
+      "level_acc": [
+        0.6957,
+        0.7407
+      ],
+      "skill_f1_doc_mean": [
+        0.2948,
+        0.3515
+      ]
+    },
+    "T8_glm53flash_r1": {
+      "field_acc": [
+        0.6058,
+        0.786
+      ],
+      "level_acc": [
+        0.6304,
+        0.6667
+      ],
+      "skill_f1_doc_mean": [
+        0.2403,
+        0.2842
+      ]
+    },
+    "teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field_acc": [
+        0.6154,
+        0.7456
+      ],
+      "level_acc": [
+        0.6739,
+        0.688
+      ],
+      "skill_f1_doc_mean": [
+        0.3013,
+        0.3476
+      ]
+    }
+  },
+  "tost": {
+    "4b_ckpt2100_T5_r1 vs T8_glm53flash_r1": {
+      "field": {
+        "n": 300,
+        "mean_diff": 0.0533,
+        "ci90": [
+          0.0167,
+          0.0933
+        ],
+        "smallest_equivalence_margin": 0.0933
+      },
+      "level": {
+        "n": 287,
+        "mean_diff": -0.0697,
+        "ci90": [
+          -0.115,
+          -0.0244
+        ],
+        "smallest_equivalence_margin": 0.115
+      },
+      "f1": {
+        "n": 300,
+        "mean_diff": -0.0667,
+        "ci90": [
+          -0.0824,
+          -0.051
+        ],
+        "smallest_equivalence_margin": 0.0824
+      }
+    },
+    "4b_ckpt2100_T5_r1 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field": {
+        "n": 299,
+        "mean_diff": 0.0167,
+        "ci90": [
+          -0.0201,
+          0.0535
+        ],
+        "smallest_equivalence_margin": 0.0535
+      },
+      "level": {
+        "n": 286,
+        "mean_diff": -0.0455,
+        "ci90": [
+          -0.0874,
+          -0.0035
+        ],
+        "smallest_equivalence_margin": 0.0874
+      },
+      "f1": {
+        "n": 299,
+        "mean_diff": -0.0017,
+        "ci90": [
+          -0.0152,
+          0.0111
+        ],
+        "smallest_equivalence_margin": 0.0152
+      }
+    },
+    "T8_glm53flash_r1 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field": {
+        "n": 299,
+        "mean_diff": -0.0368,
+        "ci90": [
+          -0.0736,
+          -0.0033
+        ],
+        "smallest_equivalence_margin": 0.0736
+      },
+      "level": {
+        "n": 286,
+        "mean_diff": 0.0245,
+        "ci90": [
+          -0.0245,
+          0.0734
+        ],
+        "smallest_equivalence_margin": 0.0734
+      },
+      "f1": {
+        "n": 299,
+        "mean_diff": 0.065,
+        "ci90": [
+          0.0495,
+          0.0801
+        ],
+        "smallest_equivalence_margin": 0.0801
+      }
+    }
+  },
+  "loao_rank_orders": {
+    "field_acc": [
+      {
+        "order": [
+          "4b_ckpt2100_T5_r1",
+          "teacher_deepseek-v4-flash_prompt1.2.0",
+          "T8_glm53flash_r1"
+        ],
+        "times": 1
+      },
+      {
+        "order": [
+          "T8_glm53flash_r1",
+          "teacher_deepseek-v4-flash_prompt1.2.0",
+          "4b_ckpt2100_T5_r1"
+        ],
+        "times": 2
+      }
+    ],
+    "level_acc": [
+      {
+        "order": [
+          "4b_ckpt2100_T5_r1",
+          "teacher_deepseek-v4-flash_prompt1.2.0",
+          "T8_glm53flash_r1"
+        ],
+        "times": 3
+      }
+    ],
+    "skill_f1_doc_mean": [
+      {
+        "order": [
+          "teacher_deepseek-v4-flash_prompt1.2.0",
+          "4b_ckpt2100_T5_r1",
+          "T8_glm53flash_r1"
+        ],
+        "times": 1
+      },
+      {
+        "order": [
+          "4b_ckpt2100_T5_r1",
+          "teacher_deepseek-v4-flash_prompt1.2.0",
+          "T8_glm53flash_r1"
+        ],
+        "times": 2
+      }
+    ]
+  },
+  "loao_annotators": 3
+}

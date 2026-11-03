@@ -1,0 +1,133 @@
+{
+  "model": "deepseek-v4-flash",
+  "records": 16149,
+  "buckets": {
+    "实习岗": {
+      "n": 985,
+      "rule_level": "intern",
+      "model_dist": {
+        "intern": 976,
+        "junior": 7,
+        "expert": 1,
+        "senior": 1
+      },
+      "model_matches_rule": 0.9909,
+      "model_above_rule": 0.0091,
+      "model_below_rule": 0.0,
+      "mean_model_minus_rule": 0.014
+    },
+    "应届/不限": {
+      "n": 808,
+      "rule_level": "junior",
+      "model_dist": {
+        "junior": 669,
+        "intern": 75,
+        "intermediate": 54,
+        "senior": 8,
+        "expert": 2
+      },
+      "model_matches_rule": 0.828,
+      "model_above_rule": 0.0792,
+      "model_below_rule": 0.0928,
+      "mean_model_minus_rule": 0.001
+    },
+    "1-2年": {
+      "n": 3866,
+      "rule_level": "junior",
+      "model_dist": {
+        "intermediate": 1923,
+        "junior": 1629,
+        "senior": 311,
+        "expert": 3
+      },
+      "model_matches_rule": 0.4214,
+      "model_above_rule": 0.5786,
+      "model_below_rule": 0.0,
+      "mean_model_minus_rule": 0.661
+    },
+    "3-4年": {
+      "n": 2139,
+      "rule_level": "intermediate",
+      "model_dist": {
+        "intermediate": 1458,
+        "senior": 633,
+        "junior": 25,
+        "expert": 23
+      },
+      "model_matches_rule": 0.6816,
+      "model_above_rule": 0.3067,
+      "model_below_rule": 0.0117,
+      "mean_model_minus_rule": 0.306
+    },
+    "5-7年": {
+      "n": 868,
+      "rule_level": "senior",
+      "model_dist": {
+        "senior": 659,
+        "intermediate": 187,
+        "expert": 20,
+        "junior": 2
+      },
+      "model_matches_rule": 0.7592,
+      "model_above_rule": 0.023,
+      "model_below_rule": 0.2177,
+      "mean_model_minus_rule": -0.197
+    },
+    "8年+": {
+      "n": 126,
+      "rule_level": "expert",
+      "model_dist": {
+        "senior": 96,
+        "expert": 23,
+        "junior": 5,
+        "intermediate": 2
+      },
+      "model_matches_rule": 0.1825,
+      "model_above_rule": 0.0,
+      "model_below_rule": 0.8175,
+      "mean_model_minus_rule": -0.913
+    },
+    "未写年限": {
+      "n": 7357,
+      "rule_level": null,
+      "model_dist": {
+        "intermediate": 3639,
+        "junior": 2496,
+        "senior": 963,
+        "intern": 161,
+        "expert": 98
+      }
+    }
+  },
+  "records_with_explicit_signal": 8792,
+  "rule_vs_t5_human": {
+    "n": 154,
+    "agreement": 0.7987,
+    "by_bucket": {
+      "1-2年": {
+        "n": 46,
+        "agreement": 0.8478
+      },
+      "实习岗": {
+        "n": 28,
+        "agreement": 1.0
+      },
+      "应届/不限": {
+        "n": 21,
+        "agreement": 0.5238
+      },
+      "5-7年": {
+        "n": 15,
+        "agreement": 0.8667
+      },
+      "3-4年": {
+        "n": 43,
+        "agreement": 0.7209
+      },
+      "8年+": {
+        "n": 1,
+        "agreement": 1.0
+      }
+    }
+  }
+}

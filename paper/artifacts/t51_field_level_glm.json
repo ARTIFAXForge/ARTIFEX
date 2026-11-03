@@ -1,0 +1,360 @@
+{
+ "pair": "glm",
+ "n_docs": 4774,
+ "field": {
+  "n": 4774,
+  "agreement": 0.849,
+  "kappa": 0.8384,
+  "categories": 31,
+  "significant": 14,
+  "rows": [
+   {
+    "category": "content_operations",
+    "rate_A": 0.0748,
+    "rate_B": 0.0844,
+    "diff": 0.0096,
+    "p": 3.69e-06,
+    "n_star": 6063,
+    "significant": true
+   },
+   {
+    "category": "procurement_supply_chain",
+    "rate_A": 0.0392,
+    "rate_B": 0.0486,
+    "diff": 0.0094,
+    "p": 6.27e-08,
+    "n_star": 3628,
+    "significant": true
+   },
+   {
+    "category": "sales_business_development",
+    "rate_A": 0.1502,
+    "rate_B": 0.1571,
+    "diff": 0.0069,
+    "p": 0.00643,
+    "n_star": 20910,
+    "significant": true
+   },
+   {
+    "category": "administration",
+    "rate_A": 0.0283,
+    "rate_B": 0.0218,
+    "diff": -0.0065,
+    "p": 4.71e-05,
+    "n_star": 4447,
+    "significant": true
+   },
+   {
+    "category": "marketing",
+    "rate_A": 0.0905,
+    "rate_B": 0.0844,
+    "diff": -0.0061,
+    "p": 0.00874,
+    "n_star": 16617,
+    "significant": true
+   },
+   {
+    "category": "general_management",
+    "rate_A": 0.0159,
+    "rate_B": 0.0101,
+    "diff": -0.0059,
+    "p": 0.000175,
+    "n_star": 2863,
+    "significant": true
+   },
+   {
+    "category": "project_management",
+    "rate_A": 0.0163,
+    "rate_B": 0.0109,
+    "diff": -0.0054,
+    "p": 1.29e-05,
+    "n_star": 3479,
+    "significant": true
+   },
+   {
+    "category": "manufacturing_production",
+    "rate_A": 0.0212,
+    "rate_B": 0.0159,
+    "diff": -0.0052,
+    "p": 0.00047,
+    "n_star": 5098,
+    "significant": true
+   },
+   {
+    "category": "product_management",
+    "rate_A": 0.0233,
+    "rate_B": 0.0184,
+    "diff": -0.0048,
+    "p": 0.000294,
+    "n_star": 6755,
+    "significant": true
+   },
+   {
+    "category": "quality_management",
+    "rate_A": 0.039,
+    "rate_B": 0.0429,
+    "diff": 0.004,
+    "p": 0.00432,
+    "n_star": 19050,
+    "significant": true
+   },
+   {
+    "category": "healthcare_pharma",
+    "rate_A": 0.0295,
+    "rate_B": 0.0333,
+    "diff": 0.0038,
+    "p": 0.0198,
+    "n_star": 16448,
+    "significant": true
+   },
+   {
+    "category": "mechanical_electrical_engineering",
+    "rate_A": 0.0145,
+    "rate_B": 0.0182,
+    "diff": 0.0038,
+    "p": 0.00956,
+    "n_star": 8686,
+    "significant": true
+   },
+   {
+    "category": "it_operations_support",
+    "rate_A": 0.0113,
+    "rate_B": 0.008,
+    "diff": -0.0034,
+    "p": 0.00154,
+    "n_star": 6527,
+    "significant": true
+   },
+   {
+    "category": "artificial_intelligence",
+    "rate_A": 0.0069,
+    "rate_B": 0.0101,
+    "diff": 0.0031,
+    "p": 6.1e-05,
+    "n_star": 6546,
+    "significant": true
+   },
+   {
+    "category": "other_uncertain",
+    "rate_A": 0.0132,
+    "rate_B": 0.0103,
+    "diff": -0.0029,
+    "p": 0.135,
+    "n_star": 10357,
+    "significant": false
+   },
+   {
+    "category": "finance_accounting",
+    "rate_A": 0.0637,
+    "rate_B": 0.0614,
+    "diff": -0.0023,
+    "p": 0.0347,
+    "n_star": 84829,
+    "significant": false
+   },
+   {
+    "category": "data_analytics",
+    "rate_A": 0.0163,
+    "rate_B": 0.0142,
+    "diff": -0.0021,
+    "p": 0.0755,
+    "n_star": 26367,
+    "significant": false
+   },
+   {
+    "category": "construction_real_estate",
+    "rate_A": 0.0163,
+    "rate_B": 0.0182,
+    "diff": 0.0019,
+    "p": 0.272,
+    "n_star": 36713,
+    "significant": false
+   },
+   {
+    "category": "design_creative",
+    "rate_A": 0.014,
+    "rate_B": 0.0124,
+    "diff": -0.0017,
+    "p": 0.0963,
+    "n_star": 35630,
+    "significant": false
+   },
+   {
+    "category": "financial_services",
+    "rate_A": 0.0126,
+    "rate_B": 0.014,
+    "diff": 0.0015,
+    "p": 0.311,
+    "n_star": 46902,
+    "significant": false
+   },
+   {
+    "category": "ecommerce_operations",
+    "rate_A": 0.098,
+    "rate_B": 0.097,
+    "diff": -0.001,
+    "p": 0.685,
+    "n_star": 616379,
+    "significant": false
+   },
+   {
+    "category": "human_resources",
+    "rate_A": 0.0587,
+    "rate_B": 0.0597,
+    "diff": 0.001,
+    "p": 0.332,
+    "n_star": 389953,
+    "significant": false
+   },
+   {
+    "category": "legal_compliance",
+    "rate_A": 0.0078,
+    "rate_B": 0.0088,
+    "diff": 0.001,
+    "p": 0.227,
+    "n_star": 57474,
+    "significant": false
+   },
+   {
+    "category": "retail_hospitality",
+    "rate_A": 0.0295,
+    "rate_B": 0.0306,
+    "diff": 0.001,
+    "p": 0.603,
+    "n_star": 204212,
+    "significant": false
+   },
+   {
+    "category": "software_testing",
+    "rate_A": 0.0084,
+    "rate_B": 0.0073,
+    "diff": -0.001,
+    "p": 0.0625,
+    "n_star": 54587,
+    "significant": false
+   },
+   {
+    "category": "hardware_electronics",
+    "rate_A": 0.0101,
+    "rate_B": 0.0109,
+    "diff": 0.0008,
+    "p": 0.585,
+    "n_star": 113423,
+    "significant": false
+   },
+   {
+    "category": "customer_service",
+    "rate_A": 0.0291,
+    "rate_B": 0.0285,
+    "diff": -0.0006,
+    "p": 0.736,
+    "n_star": 544243,
+    "significant": false
+   },
+   {
+    "category": "logistics_warehousing",
+    "rate_A": 0.0186,
+    "rate_B": 0.0193,
+    "diff": 0.0006,
+    "p": 0.701,
+    "n_star": 361842,
+    "significant": false
+   },
+   {
+    "category": "software_development",
+    "rate_A": 0.0088,
+    "rate_B": 0.0094,
+    "diff": 0.0006,
+    "p": 0.648,
+    "n_star": 175669,
+    "significant": false
+   },
+   {
+    "category": "research_consulting",
+    "rate_A": 0.0168,
+    "rate_B": 0.0163,
+    "diff": -0.0004,
+    "p": 0.892,
+    "n_star": 712434,
+    "significant": false
+   },
+   {
+    "category": "education_training",
+    "rate_A": 0.0174,
+    "rate_B": 0.0176,
+    "diff": 0.0002,
+    "p": 1.0,
+    "n_star": 3009177,
+    "significant": false
+   }
+  ],
+  "missing_A": 0,
+  "missing_B": 0
+ },
+ "level": {
+  "n": 4774,
+  "agreement": 0.7005,
+  "kappa": 0.5679,
+  "categories": 5,
+  "significant": 5,
+  "rows": [
+   {
+    "category": "intermediate",
+    "rate_A": 0.4682,
+    "rate_B": 0.3092,
+    "diff": -0.159,
+    "p": 3.44e-128,
+    "n_star": 72,
+    "significant": true
+   },
+   {
+    "category": "junior",
+    "rate_A": 0.3341,
+    "rate_B": 0.4003,
+    "diff": 0.0662,
+    "p": 2.1e-29,
+    "n_star": 407,
+    "significant": true
+   },
+   {
+    "category": "senior",
+    "rate_A": 0.1397,
+    "rate_B": 0.1743,
+    "diff": 0.0346,
+    "p": 1.82e-11,
+    "n_star": 851,
+    "significant": true
+   },
+   {
+    "category": "expert",
+    "rate_A": 0.0109,
+    "rate_B": 0.0434,
+    "diff": 0.0325,
+    "p": 5.78e-35,
+    "n_star": 192,
+    "significant": true
+   },
+   {
+    "category": "intern",
+    "rate_A": 0.0471,
+    "rate_B": 0.0729,
+    "diff": 0.0258,
+    "p": 1.35e-21,
+    "n_star": 653,
+    "significant": true
+   }
+  ],
+  "missing_A": 0,
+  "missing_B": 0,
+  "ordinal": {
+   "n": 4774,
+   "share_B_higher": 0.141,
+   "share_B_lower": 0.1586,
+   "mean_shift": -0.0182
+  }
+ },
+ "meta": {
+  "run_at": "2026-10-30T03:19:09",
+  "b_run": "data\\t33\\glm_pool\\glm53flash_pool.jsonl"
+ }
+}

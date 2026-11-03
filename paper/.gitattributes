@@ -1,0 +1,4 @@
+# 数据文件和登记表按字节原样存取：脚本、运行记录和 data/t33/plan_sha256.txt 都按字节算 sha256，换行不能被 git 改
+data/t8/** -text
+data/english/** -text
+data/t33/plan_sha256.txt -text

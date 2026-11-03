@@ -1,0 +1,279 @@
+{
+ "data": "nyc",
+ "title": "NYC Jobs",
+ "a": "nyc_qwen25_7b_r1",
+ "b": "nyc_qwen3_8b_r1",
+ "n_docs": 1291,
+ "failed_a": 14,
+ "failed_b": 12,
+ "months": [
+  "2026-09",
+  "2026-10"
+ ],
+ "skill": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 85,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.013,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 36.95
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     },
+     "ratio": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.055
+     }
+    },
+    "0.3": {
+     "testable_share": 0.127,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 36.95
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "ratio": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.09
+     }
+    },
+    "0.5": {
+     "testable_share": 0.2,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 36.95
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "ratio": {
+      "share_splits_any": 0.165,
+      "mean_false_changes": 0.18
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 551,
+   "n_late": 712,
+   "units": 85,
+   "reference": [],
+   "naive_extra": [
+    "administrative experience",
+    "autocad",
+    "communication",
+    "communication skills",
+    "computer skills",
+    "conflict resolution",
+    "customer service",
+    "data entry",
+    "database management",
+    "detail orientation",
+    "excel proficiency",
+    "excellent communication skills",
+    "leadership",
+    "legal experience",
+    "liaison",
+    "microsoft excel",
+    "microsoft office",
+    "oral communication",
+    "problem solving",
+    "project management",
+    "record maintenance",
+    "report preparation",
+    "reporting",
+    "research",
+    "supervision",
+    "supervisory experience",
+    "team collaboration",
+    "time management",
+    "training",
+    "valid driver's license",
+    "verbal communication",
+    "writing",
+    "writing skills",
+    "written communication"
+   ],
+   "naive_missed": [],
+   "naive_jaccard": 0.0,
+   "bridge_jaccard_mean": 0.965,
+   "bridge_jaccard_p10_p90": [
+    1.0,
+    1.0
+   ],
+   "holds": true
+  }
+ },
+ "category": {
+  "E3a": {
+   "threshold": 0.0808,
+   "units": 12,
+   "naive_uncontrolled": true,
+   "bridge_reg_controlled_ge30": true,
+   "holds": true,
+   "cells": {
+    "0.1": {
+     "testable_share": 0.682,
+     "naive": {
+      "share_splits_any": 0.995,
+      "mean_false_changes": 3.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.055
+     },
+     "bridge_only": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.1,
+      "mean_false_changes": 0.105
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "ratio": {
+      "share_splits_any": 0.095,
+      "mean_false_changes": 0.1
+     }
+    },
+    "0.3": {
+     "testable_share": 0.947,
+     "naive": {
+      "share_splits_any": 0.995,
+      "mean_false_changes": 3.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.055
+     },
+     "bridge_only": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.05
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.095
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.115,
+      "mean_false_changes": 0.12
+     }
+    },
+    "0.5": {
+     "testable_share": 0.997,
+     "naive": {
+      "share_splits_any": 0.995,
+      "mean_false_changes": 3.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.055
+     },
+     "bridge_only": {
+      "share_splits_any": 0.065,
+      "mean_false_changes": 0.065
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.065,
+      "mean_false_changes": 0.065
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.06,
+      "mean_false_changes": 0.06
+     },
+     "ratio": {
+      "share_splits_any": 0.07,
+      "mean_false_changes": 0.075
+     }
+    }
+   }
+  },
+  "E3b": {
+   "n_early": 551,
+   "n_late": 712,
+   "units": 12,
+   "reference": [],
+   "naive_extra": [
+    "financial",
+    "project_management",
+    "social",
+    "writing"
+   ],
+   "naive_missed": [],
+   "naive_jaccard": 0.0,
+   "bridge_jaccard_mean": 0.985,
+   "bridge_jaccard_p10_p90": [
+    1.0,
+    1.0
+   ],
+   "holds": true
+  }
+ },
+ "meta": {
+  "run_at": "2026-10-31T23:32:53",
+  "R": 200,
+  "seed_e3a": 20261104,
+  "reps_e3b": 200,
+  "seed_e3b": 20261107,
+  "frac_e3b": 0.3,
+  "min_skill": 20
+ },
+ "pair": "qwen",
+ "name_a": "Qwen2.5-7B-Instruct",
+ "name_b": "Qwen3-8B"
+}

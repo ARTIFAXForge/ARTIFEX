@@ -1,0 +1,45 @@
+{
+ "pair": "fallback",
+ "pilot": {
+  "qwen35_9b": {
+   "decided": "2026-10-31T18:34:28+08:00",
+   "feasible": false,
+   "why": [
+    "vLLM 起不来：显存不够（12288、8192 都试过）"
+   ]
+  },
+  "qwen3_8b": {
+   "n": 32,
+   "done_a": 32,
+   "done_b": 32,
+   "ok_a": 32,
+   "ok_b": 32,
+   "both_ok": 32,
+   "identical": 19,
+   "sec_per_doc": 2.12,
+   "projected_h": 2.29,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-10-31T18:41:45+08:00"
+  },
+  "qwen25_7b": {
+   "n": 32,
+   "done_a": 32,
+   "done_b": 32,
+   "ok_a": 32,
+   "ok_b": 32,
+   "both_ok": 32,
+   "identical": 17,
+   "sec_per_doc": 1.39,
+   "projected_h": 1.0,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-10-31T22:18:30+08:00"
+  }
+ },
+ "max_model_len": 12288,
+ "pilot_timing": {
+  "qwen3_8b": 2.1208161637187004,
+  "qwen25_7b": 1.389857292175293
+ }
+}

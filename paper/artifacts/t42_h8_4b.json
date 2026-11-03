@@ -1,0 +1,2293 @@
+{
+ "n_docs": 4774,
+ "H8a": {
+  "rho_median_S": 0.711,
+  "rho_median_T": 0.802,
+  "n_S": 61,
+  "n_T": 33,
+  "p_one_sided": 0.00751,
+  "holds": true
+ },
+ "H8b": {
+  "significant_S": 10,
+  "tested_S": 61,
+  "significant_T": 5,
+  "tested_T": 33,
+  "skills_tested_all": 200,
+  "significant_all": 28,
+  "p_one_sided": 0.563,
+  "holds": false
+ },
+ "skills": [
+  {
+   "unit": "数据分析能力",
+   "rate_A": 0.1259,
+   "rate_B": 0.0855,
+   "diff": -0.0404,
+   "p": 5.79e-23,
+   "significant": true,
+   "group": "other",
+   "rho": 0.577
+  },
+  {
+   "unit": "数据分析",
+   "rate_A": 0.4801,
+   "rate_B": 0.5358,
+   "diff": 0.0557,
+   "p": 2.14e-18,
+   "significant": true,
+   "group": "other",
+   "rho": 0.615
+  },
+  {
+   "unit": "责任心",
+   "rate_A": 0.1764,
+   "rate_B": 0.2021,
+   "diff": 0.0258,
+   "p": 1.69e-12,
+   "significant": true,
+   "group": "S",
+   "rho": 0.793
+  },
+  {
+   "unit": "沟通能力",
+   "rate_A": 0.3412,
+   "rate_B": 0.3695,
+   "diff": 0.0283,
+   "p": 5.09e-10,
+   "significant": true,
+   "group": "S",
+   "rho": 0.786
+  },
+  {
+   "unit": "office",
+   "rate_A": 0.0163,
+   "rate_B": 0.0264,
+   "diff": 0.0101,
+   "p": 1.39e-08,
+   "significant": true,
+   "group": "T",
+   "rho": 0.649
+  },
+  {
+   "unit": "抗压能力",
+   "rate_A": 0.1864,
+   "rate_B": 0.2032,
+   "diff": 0.0168,
+   "p": 4.03e-08,
+   "significant": true,
+   "group": "S",
+   "rho": 0.86
+  },
+  {
+   "unit": "英语能力",
+   "rate_A": 0.009,
+   "rate_B": 0.0023,
+   "diff": -0.0067,
+   "p": 4.43e-07,
+   "significant": true,
+   "group": "other",
+   "rho": 0.273
+  },
+  {
+   "unit": "英语",
+   "rate_A": 0.0501,
+   "rate_B": 0.0622,
+   "diff": 0.0121,
+   "p": 1.24e-06,
+   "significant": true,
+   "group": "other",
+   "rho": 0.724
+  },
+  {
+   "unit": "团队管理能力",
+   "rate_A": 0.0119,
+   "rate_B": 0.0052,
+   "diff": -0.0067,
+   "p": 1.83e-06,
+   "significant": true,
+   "group": "other",
+   "rho": 0.473
+  },
+  {
+   "unit": "excel",
+   "rate_A": 0.0926,
+   "rate_B": 0.101,
+   "diff": 0.0084,
+   "p": 6.42e-06,
+   "significant": true,
+   "group": "T",
+   "rho": 0.908
+  },
+  {
+   "unit": "团队管理",
+   "rate_A": 0.0712,
+   "rate_B": 0.0838,
+   "diff": 0.0126,
+   "p": 3.5e-05,
+   "significant": true,
+   "group": "other",
+   "rho": 0.701
+  },
+  {
+   "unit": "市场分析",
+   "rate_A": 0.0241,
+   "rate_B": 0.0155,
+   "diff": -0.0086,
+   "p": 6.6e-05,
+   "significant": true,
+   "group": "other",
+   "rho": 0.456
+  },
+  {
+   "unit": "谈判能力",
+   "rate_A": 0.0264,
+   "rate_B": 0.0318,
+   "diff": 0.0054,
+   "p": 6.88e-05,
+   "significant": true,
+   "group": "S",
+   "rho": 0.848
+  },
+  {
+   "unit": "职业素养",
+   "rate_A": 0.0105,
+   "rate_B": 0.0054,
+   "diff": -0.005,
+   "p": 6.96e-05,
+   "significant": true,
+   "group": "S",
+   "rho": 0.552
+  },
+  {
+   "unit": "microsoft office",
+   "rate_A": 0.0078,
+   "rate_B": 0.0029,
+   "diff": -0.0048,
+   "p": 0.000117,
+   "significant": true,
+   "group": "T",
+   "rho": 0.349
+  },
+  {
+   "unit": "新媒体运营",
+   "rate_A": 0.017,
+   "rate_B": 0.0235,
+   "diff": 0.0065,
+   "p": 0.000194,
+   "significant": true,
+   "group": "other",
+   "rho": 0.655
+  },
+  {
+   "unit": "成本控制",
+   "rate_A": 0.009,
+   "rate_B": 0.0153,
+   "diff": 0.0063,
+   "p": 0.000287,
+   "significant": true,
+   "group": "other",
+   "rho": 0.44
+  },
+  {
+   "unit": "客户服务",
+   "rate_A": 0.0067,
+   "rate_B": 0.0132,
+   "diff": 0.0065,
+   "p": 0.000303,
+   "significant": true,
+   "group": "other",
+   "rho": 0.26
+  },
+  {
+   "unit": "销售经验",
+   "rate_A": 0.0063,
+   "rate_B": 0.0115,
+   "diff": 0.0052,
+   "p": 0.00047,
+   "significant": true,
+   "group": "other",
+   "rho": 0.439
+  },
+  {
+   "unit": "协调能力",
+   "rate_A": 0.0522,
+   "rate_B": 0.0599,
+   "diff": 0.0078,
+   "p": 0.000983,
+   "significant": true,
+   "group": "S",
+   "rho": 0.763
+  },
+  {
+   "unit": "财务管理",
+   "rate_A": 0.0069,
+   "rate_B": 0.0111,
+   "diff": 0.0042,
+   "p": 0.00119,
+   "significant": true,
+   "group": "other",
+   "rho": 0.594
+  },
+  {
+   "unit": "word",
+   "rate_A": 0.0396,
+   "rate_B": 0.0436,
+   "diff": 0.004,
+   "p": 0.00432,
+   "significant": true,
+   "group": "T",
+   "rho": 0.893
+  },
+  {
+   "unit": "办公软件操作",
+   "rate_A": 0.0084,
+   "rate_B": 0.0044,
+   "diff": -0.004,
+   "p": 0.00432,
+   "significant": true,
+   "group": "T",
+   "rho": 0.341
+  },
+  {
+   "unit": "沟通协调能力",
+   "rate_A": 0.1041,
+   "rate_B": 0.0951,
+   "diff": -0.009,
+   "p": 0.0048,
+   "significant": true,
+   "group": "S",
+   "rho": 0.741
+  },
+  {
+   "unit": "预算管理",
+   "rate_A": 0.0075,
+   "rate_B": 0.0121,
+   "diff": 0.0046,
+   "p": 0.00535,
+   "significant": true,
+   "group": "other",
+   "rho": 0.388
+  },
+  {
+   "unit": "组织协调能力",
+   "rate_A": 0.0333,
+   "rate_B": 0.0377,
+   "diff": 0.0044,
+   "p": 0.00549,
+   "significant": true,
+   "group": "S",
+   "rho": 0.84
+  },
+  {
+   "unit": "工作积极主动",
+   "rate_A": 0.0069,
+   "rate_B": 0.0115,
+   "diff": 0.0046,
+   "p": 0.00622,
+   "significant": true,
+   "group": "S",
+   "rho": 0.323
+  },
+  {
+   "unit": "应变能力",
+   "rate_A": 0.0308,
+   "rate_B": 0.0337,
+   "diff": 0.0029,
+   "p": 0.00661,
+   "significant": true,
+   "group": "S",
+   "rho": 0.921
+  },
+  {
+   "unit": "责任感",
+   "rate_A": 0.0216,
+   "rate_B": 0.0264,
+   "diff": 0.0048,
+   "p": 0.00762,
+   "significant": false,
+   "group": "S",
+   "rho": 0.695
+  },
+  {
+   "unit": "情绪调节能力",
+   "rate_A": 0.0075,
+   "rate_B": 0.0092,
+   "diff": 0.0017,
+   "p": 0.00781,
+   "significant": false,
+   "group": "S",
+   "rho": 0.904
+  },
+  {
+   "unit": "沟通表达能力",
+   "rate_A": 0.0341,
+   "rate_B": 0.0297,
+   "diff": -0.0044,
+   "p": 0.00864,
+   "significant": false,
+   "group": "S",
+   "rho": 0.802
+  },
+  {
+   "unit": "内容策划",
+   "rate_A": 0.0117,
+   "rate_B": 0.0161,
+   "diff": 0.0044,
+   "p": 0.0111,
+   "significant": false,
+   "group": "other",
+   "rho": 0.527
+  },
+  {
+   "unit": "职业道德",
+   "rate_A": 0.0107,
+   "rate_B": 0.0145,
+   "diff": 0.0038,
+   "p": 0.0114,
+   "significant": false,
+   "group": "S",
+   "rho": 0.619
+  },
+  {
+   "unit": "适应出差",
+   "rate_A": 0.005,
+   "rate_B": 0.0086,
+   "diff": 0.0036,
+   "p": 0.0137,
+   "significant": false,
+   "group": "other",
+   "rho": 0.346
+  },
+  {
+   "unit": "市场调研",
+   "rate_A": 0.0222,
+   "rate_B": 0.0272,
+   "diff": 0.005,
+   "p": 0.0138,
+   "significant": false,
+   "group": "other",
+   "rho": 0.621
+  },
+  {
+   "unit": "表达能力",
+   "rate_A": 0.0287,
+   "rate_B": 0.0331,
+   "diff": 0.0044,
+   "p": 0.0139,
+   "significant": false,
+   "group": "S",
+   "rho": 0.768
+  },
+  {
+   "unit": "团队协作",
+   "rate_A": 0.071,
+   "rate_B": 0.0788,
+   "diff": 0.0078,
+   "p": 0.0162,
+   "significant": false,
+   "group": "S",
+   "rho": 0.661
+  },
+  {
+   "unit": "运营管理",
+   "rate_A": 0.0061,
+   "rate_B": 0.0034,
+   "diff": -0.0027,
+   "p": 0.0192,
+   "significant": false,
+   "group": "other",
+   "rho": 0.415
+  },
+  {
+   "unit": "进取心",
+   "rate_A": 0.0067,
+   "rate_B": 0.0096,
+   "diff": 0.0029,
+   "p": 0.0201,
+   "significant": false,
+   "group": "S",
+   "rho": 0.596
+  },
+  {
+   "unit": "财务分析",
+   "rate_A": 0.0061,
+   "rate_B": 0.009,
+   "diff": 0.0029,
+   "p": 0.0201,
+   "significant": false,
+   "group": "other",
+   "rho": 0.563
+  },
+  {
+   "unit": "培训能力",
+   "rate_A": 0.0094,
+   "rate_B": 0.0063,
+   "diff": -0.0031,
+   "p": 0.0201,
+   "significant": false,
+   "group": "other",
+   "rho": 0.513
+  },
+  {
+   "unit": "活动策划",
+   "rate_A": 0.0383,
+   "rate_B": 0.0442,
+   "diff": 0.0059,
+   "p": 0.0212,
+   "significant": false,
+   "group": "other",
+   "rho": 0.637
+  },
+  {
+   "unit": "团队协作精神",
+   "rate_A": 0.0094,
+   "rate_B": 0.0063,
+   "diff": -0.0031,
+   "p": 0.0237,
+   "significant": false,
+   "group": "S",
+   "rho": 0.486
+  },
+  {
+   "unit": "销售数据分析",
+   "rate_A": 0.008,
+   "rate_B": 0.0111,
+   "diff": 0.0031,
+   "p": 0.0237,
+   "significant": false,
+   "group": "other",
+   "rho": 0.575
+  },
+  {
+   "unit": "ppt",
+   "rate_A": 0.0341,
+   "rate_B": 0.0385,
+   "diff": 0.0044,
+   "p": 0.0238,
+   "significant": false,
+   "group": "T",
+   "rho": 0.765
+  },
+  {
+   "unit": "诚实守信",
+   "rate_A": 0.0126,
+   "rate_B": 0.0153,
+   "diff": 0.0027,
+   "p": 0.0241,
+   "significant": false,
+   "group": "S",
+   "rho": 0.783
+  },
+  {
+   "unit": "适应能力",
+   "rate_A": 0.0086,
+   "rate_B": 0.0063,
+   "diff": -0.0023,
+   "p": 0.0266,
+   "significant": false,
+   "group": "S",
+   "rho": 0.711
+  },
+  {
+   "unit": "市场营销",
+   "rate_A": 0.0145,
+   "rate_B": 0.0191,
+   "diff": 0.0046,
+   "p": 0.0298,
+   "significant": false,
+   "group": "other",
+   "rho": 0.407
+  },
+  {
+   "unit": "淘宝客",
+   "rate_A": 0.0063,
+   "rate_B": 0.0042,
+   "diff": -0.0021,
+   "p": 0.0309,
+   "significant": false,
+   "group": "T",
+   "rho": 0.651
+  },
+  {
+   "unit": "逻辑协调能力",
+   "rate_A": 0.0069,
+   "rate_B": 0.0082,
+   "diff": 0.0013,
+   "p": 0.0313,
+   "significant": false,
+   "group": "S",
+   "rho": 0.919
+  },
+  {
+   "unit": "财务知识",
+   "rate_A": 0.0052,
+   "rate_B": 0.0071,
+   "diff": 0.0019,
+   "p": 0.0352,
+   "significant": false,
+   "group": "other",
+   "rho": 0.753
+  },
+  {
+   "unit": "电商平台运营",
+   "rate_A": 0.0149,
+   "rate_B": 0.0117,
+   "diff": -0.0031,
+   "p": 0.04,
+   "significant": false,
+   "group": "other",
+   "rho": 0.63
+  },
+  {
+   "unit": "口头表达能力",
+   "rate_A": 0.0048,
+   "rate_B": 0.0069,
+   "diff": 0.0021,
+   "p": 0.0414,
+   "significant": false,
+   "group": "S",
+   "rho": 0.651
+  },
+  {
+   "unit": "服务意识",
+   "rate_A": 0.0348,
+   "rate_B": 0.0375,
+   "diff": 0.0027,
+   "p": 0.047,
+   "significant": false,
+   "group": "other",
+   "rho": 0.889
+  },
+  {
+   "unit": "敬业精神",
+   "rate_A": 0.0161,
+   "rate_B": 0.0193,
+   "diff": 0.0031,
+   "p": 0.0534,
+   "significant": false,
+   "group": "S",
+   "rho": 0.684
+  },
+  {
+   "unit": "营销推广",
+   "rate_A": 0.0124,
+   "rate_B": 0.0159,
+   "diff": 0.0036,
+   "p": 0.0568,
+   "significant": false,
+   "group": "other",
+   "rho": 0.471
+  },
+  {
+   "unit": "培训管理",
+   "rate_A": 0.0065,
+   "rate_B": 0.009,
+   "diff": 0.0025,
+   "p": 0.0576,
+   "significant": false,
+   "group": "other",
+   "rho": 0.544
+  },
+  {
+   "unit": "销售能力",
+   "rate_A": 0.0057,
+   "rate_B": 0.0038,
+   "diff": -0.0019,
+   "p": 0.0636,
+   "significant": false,
+   "group": "other",
+   "rho": 0.588
+  },
+  {
+   "unit": "创新思维",
+   "rate_A": 0.0094,
+   "rate_B": 0.0073,
+   "diff": -0.0021,
+   "p": 0.0639,
+   "significant": false,
+   "group": "other",
+   "rho": 0.703
+  },
+  {
+   "unit": "数据敏感度",
+   "rate_A": 0.0071,
+   "rate_B": 0.005,
+   "diff": -0.0021,
+   "p": 0.0755,
+   "significant": false,
+   "group": "other",
+   "rho": 0.558
+  },
+  {
+   "unit": "沟通协调",
+   "rate_A": 0.0348,
+   "rate_B": 0.0406,
+   "diff": 0.0059,
+   "p": 0.0773,
+   "significant": false,
+   "group": "S",
+   "rho": 0.326
+  },
+  {
+   "unit": "创新能力",
+   "rate_A": 0.0174,
+   "rate_B": 0.0151,
+   "diff": -0.0023,
+   "p": 0.0801,
+   "significant": false,
+   "group": "other",
+   "rho": 0.786
+  },
+  {
+   "unit": "团队协作能力",
+   "rate_A": 0.0157,
+   "rate_B": 0.0132,
+   "diff": -0.0025,
+   "p": 0.0884,
+   "significant": false,
+   "group": "S",
+   "rho": 0.694
+  },
+  {
+   "unit": "erp系统",
+   "rate_A": 0.0103,
+   "rate_B": 0.0086,
+   "diff": -0.0017,
+   "p": 0.0963,
+   "significant": false,
+   "group": "T",
+   "rho": 0.801
+  },
+  {
+   "unit": "组织能力",
+   "rate_A": 0.0199,
+   "rate_B": 0.0174,
+   "diff": -0.0025,
+   "p": 0.104,
+   "significant": false,
+   "group": "S",
+   "rho": 0.738
+  },
+  {
+   "unit": "语言表达能力",
+   "rate_A": 0.0262,
+   "rate_B": 0.0291,
+   "diff": 0.0029,
+   "p": 0.109,
+   "significant": false,
+   "group": "S",
+   "rho": 0.744
+  },
+  {
+   "unit": "分析能力",
+   "rate_A": 0.0136,
+   "rate_B": 0.0159,
+   "diff": 0.0023,
+   "p": 0.117,
+   "significant": false,
+   "group": "other",
+   "rho": 0.707
+  },
+  {
+   "unit": "思维敏捷",
+   "rate_A": 0.0061,
+   "rate_B": 0.0084,
+   "diff": 0.0023,
+   "p": 0.117,
+   "significant": false,
+   "group": "other",
+   "rho": 0.407
+  },
+  {
+   "unit": "文字功底",
+   "rate_A": 0.0155,
+   "rate_B": 0.0176,
+   "diff": 0.0021,
+   "p": 0.121,
+   "significant": false,
+   "group": "other",
+   "rho": 0.783
+  },
+  {
+   "unit": "洞察力",
+   "rate_A": 0.0088,
+   "rate_B": 0.0071,
+   "diff": -0.0017,
+   "p": 0.134,
+   "significant": false,
+   "group": "other",
+   "rho": 0.712
+  },
+  {
+   "unit": "文案策划",
+   "rate_A": 0.0048,
+   "rate_B": 0.0063,
+   "diff": 0.0015,
+   "p": 0.143,
+   "significant": false,
+   "group": "other",
+   "rho": 0.684
+  },
+  {
+   "unit": "powerpoint",
+   "rate_A": 0.0117,
+   "rate_B": 0.014,
+   "diff": 0.0023,
+   "p": 0.144,
+   "significant": false,
+   "group": "T",
+   "rho": 0.615
+  },
+  {
+   "unit": "领导能力",
+   "rate_A": 0.0101,
+   "rate_B": 0.0113,
+   "diff": 0.0013,
+   "p": 0.146,
+   "significant": false,
+   "group": "other",
+   "rho": 0.883
+  },
+  {
+   "unit": "市场分析能力",
+   "rate_A": 0.008,
+   "rate_B": 0.0061,
+   "diff": -0.0019,
+   "p": 0.15,
+   "significant": false,
+   "group": "other",
+   "rho": 0.539
+  },
+  {
+   "unit": "销售",
+   "rate_A": 0.0082,
+   "rate_B": 0.0061,
+   "diff": -0.0021,
+   "p": 0.154,
+   "significant": false,
+   "group": "other",
+   "rho": 0.412
+  },
+  {
+   "unit": "库存管理",
+   "rate_A": 0.0096,
+   "rate_B": 0.0117,
+   "diff": 0.0021,
+   "p": 0.174,
+   "significant": false,
+   "group": "other",
+   "rho": 0.567
+  },
+  {
+   "unit": "员工关系管理",
+   "rate_A": 0.0098,
+   "rate_B": 0.0117,
+   "diff": 0.0019,
+   "p": 0.175,
+   "significant": false,
+   "group": "other",
+   "rho": 0.659
+  },
+  {
+   "unit": "保密意识",
+   "rate_A": 0.0084,
+   "rate_B": 0.0096,
+   "diff": 0.0013,
+   "p": 0.18,
+   "significant": false,
+   "group": "S",
+   "rho": 0.838
+  },
+  {
+   "unit": "数据挖掘",
+   "rate_A": 0.0067,
+   "rate_B": 0.008,
+   "diff": 0.0013,
+   "p": 0.18,
+   "significant": false,
+   "group": "T",
+   "rho": 0.802
+  },
+  {
+   "unit": "组织管理能力",
+   "rate_A": 0.0048,
+   "rate_B": 0.0036,
+   "diff": -0.0013,
+   "p": 0.18,
+   "significant": false,
+   "group": "other",
+   "rho": 0.656
+  },
+  {
+   "unit": "客户服务意识",
+   "rate_A": 0.0205,
+   "rate_B": 0.0222,
+   "diff": 0.0017,
+   "p": 0.185,
+   "significant": false,
+   "group": "other",
+   "rho": 0.86
+  },
+  {
+   "unit": "上进心",
+   "rate_A": 0.017,
+   "rate_B": 0.0151,
+   "diff": -0.0019,
+   "p": 0.188,
+   "significant": false,
+   "group": "S",
+   "rho": 0.756
+  },
+  {
+   "unit": "seo",
+   "rate_A": 0.0096,
+   "rate_B": 0.0111,
+   "diff": 0.0015,
+   "p": 0.189,
+   "significant": false,
+   "group": "T",
+   "rho": 0.788
+  },
+  {
+   "unit": "报告撰写",
+   "rate_A": 0.0048,
+   "rate_B": 0.0063,
+   "diff": 0.0015,
+   "p": 0.189,
+   "significant": false,
+   "group": "other",
+   "rho": 0.607
+  },
+  {
+   "unit": "人力资源管理",
+   "rate_A": 0.0103,
+   "rate_B": 0.0124,
+   "diff": 0.0021,
+   "p": 0.193,
+   "significant": false,
+   "group": "other",
+   "rho": 0.553
+  },
+  {
+   "unit": "photoshop",
+   "rate_A": 0.0201,
+   "rate_B": 0.022,
+   "diff": 0.0019,
+   "p": 0.2,
+   "significant": false,
+   "group": "T",
+   "rho": 0.803
+  },
+  {
+   "unit": "普通话",
+   "rate_A": 0.0153,
+   "rate_B": 0.0172,
+   "diff": 0.0019,
+   "p": 0.2,
+   "significant": false,
+   "group": "other",
+   "rho": 0.746
+  },
+  {
+   "unit": "供应链管理",
+   "rate_A": 0.0061,
+   "rate_B": 0.0078,
+   "diff": 0.0017,
+   "p": 0.2,
+   "significant": false,
+   "group": "other",
+   "rho": 0.546
+  },
+  {
+   "unit": "销售管理",
+   "rate_A": 0.0105,
+   "rate_B": 0.0126,
+   "diff": 0.0021,
+   "p": 0.203,
+   "significant": false,
+   "group": "other",
+   "rho": 0.542
+  },
+  {
+   "unit": "目标导向",
+   "rate_A": 0.0054,
+   "rate_B": 0.0069,
+   "diff": 0.0015,
+   "p": 0.21,
+   "significant": false,
+   "group": "S",
+   "rho": 0.612
+  },
+  {
+   "unit": "学习能力",
+   "rate_A": 0.1452,
+   "rate_B": 0.1481,
+   "diff": 0.0029,
+   "p": 0.227,
+   "significant": false,
+   "group": "other",
+   "rho": 0.903
+  },
+  {
+   "unit": "绩效管理",
+   "rate_A": 0.009,
+   "rate_B": 0.0109,
+   "diff": 0.0019,
+   "p": 0.253,
+   "significant": false,
+   "group": "other",
+   "rho": 0.481
+  },
+  {
+   "unit": "耐心",
+   "rate_A": 0.0136,
+   "rate_B": 0.0119,
+   "diff": -0.0017,
+   "p": 0.256,
+   "significant": false,
+   "group": "S",
+   "rho": 0.686
+  },
+  {
+   "unit": "创新精神",
+   "rate_A": 0.009,
+   "rate_B": 0.008,
+   "diff": -0.001,
+   "p": 0.267,
+   "significant": false,
+   "group": "other",
+   "rho": 0.84
+  },
+  {
+   "unit": "分析判断能力",
+   "rate_A": 0.0067,
+   "rate_B": 0.0057,
+   "diff": -0.001,
+   "p": 0.267,
+   "significant": false,
+   "group": "other",
+   "rho": 0.781
+  },
+  {
+   "unit": "快速学习能力",
+   "rate_A": 0.0054,
+   "rate_B": 0.0044,
+   "diff": -0.001,
+   "p": 0.267,
+   "significant": false,
+   "group": "other",
+   "rho": 0.726
+  },
+  {
+   "unit": "团队合作",
+   "rate_A": 0.1315,
+   "rate_B": 0.1357,
+   "diff": 0.0042,
+   "p": 0.274,
+   "significant": false,
+   "group": "S",
+   "rho": 0.727
+  },
+  {
+   "unit": "逻辑思维能力",
+   "rate_A": 0.0501,
+   "rate_B": 0.0473,
+   "diff": -0.0027,
+   "p": 0.279,
+   "significant": false,
+   "group": "other",
+   "rho": 0.722
+  },
+  {
+   "unit": "office软件",
+   "rate_A": 0.0073,
+   "rate_B": 0.0059,
+   "diff": -0.0015,
+   "p": 0.281,
+   "significant": false,
+   "group": "T",
+   "rho": 0.508
+  },
+  {
+   "unit": "书面表达能力",
+   "rate_A": 0.0059,
+   "rate_B": 0.0071,
+   "diff": 0.0013,
+   "p": 0.286,
+   "significant": false,
+   "group": "other",
+   "rho": 0.646
+  },
+  {
+   "unit": "文案撰写",
+   "rate_A": 0.0203,
+   "rate_B": 0.0222,
+   "diff": 0.0019,
+   "p": 0.289,
+   "significant": false,
+   "group": "other",
+   "rho": 0.714
+  },
+  {
+   "unit": "竞品分析",
+   "rate_A": 0.0067,
+   "rate_B": 0.0084,
+   "diff": 0.0017,
+   "p": 0.291,
+   "significant": false,
+   "group": "other",
+   "rho": 0.387
+  },
+  {
+   "unit": "商务谈判",
+   "rate_A": 0.0094,
+   "rate_B": 0.0109,
+   "diff": 0.0015,
+   "p": 0.296,
+   "significant": false,
+   "group": "S",
+   "rho": 0.658
+  },
+  {
+   "unit": "关键词优化",
+   "rate_A": 0.0069,
+   "rate_B": 0.008,
+   "diff": 0.001,
+   "p": 0.302,
+   "significant": false,
+   "group": "T",
+   "rho": 0.789
+  },
+  {
+   "unit": "招聘管理",
+   "rate_A": 0.0084,
+   "rate_B": 0.0101,
+   "diff": 0.0017,
+   "p": 0.302,
+   "significant": false,
+   "group": "other",
+   "rho": 0.474
+  },
+  {
+   "unit": "需求分析",
+   "rate_A": 0.0063,
+   "rate_B": 0.005,
+   "diff": -0.0013,
+   "p": 0.307,
+   "significant": false,
+   "group": "other",
+   "rho": 0.557
+  },
+  {
+   "unit": "解决问题能力",
+   "rate_A": 0.0111,
+   "rate_B": 0.0096,
+   "diff": -0.0015,
+   "p": 0.311,
+   "significant": false,
+   "group": "other",
+   "rho": 0.644
+  },
+  {
+   "unit": "培训",
+   "rate_A": 0.0075,
+   "rate_B": 0.0094,
+   "diff": 0.0019,
+   "p": 0.314,
+   "significant": false,
+   "group": "other",
+   "rho": 0.217
+  },
+  {
+   "unit": "成本核算",
+   "rate_A": 0.0073,
+   "rate_B": 0.0086,
+   "diff": 0.0013,
+   "p": 0.327,
+   "significant": false,
+   "group": "other",
+   "rho": 0.657
+  },
+  {
+   "unit": "职业操守",
+   "rate_A": 0.0119,
+   "rate_B": 0.0134,
+   "diff": 0.0015,
+   "p": 0.337,
+   "significant": false,
+   "group": "S",
+   "rho": 0.675
+  },
+  {
+   "unit": "亲和力",
+   "rate_A": 0.0501,
+   "rate_B": 0.0482,
+   "diff": -0.0019,
+   "p": 0.342,
+   "significant": false,
+   "group": "S",
+   "rho": 0.841
+  },
+  {
+   "unit": "c++",
+   "rate_A": 0.0073,
+   "rate_B": 0.0065,
+   "diff": -0.0008,
+   "p": 0.344,
+   "significant": false,
+   "group": "T",
+   "rho": 0.849
+  },
+  {
+   "unit": "合同管理",
+   "rate_A": 0.0057,
+   "rate_B": 0.0071,
+   "diff": 0.0015,
+   "p": 0.349,
+   "significant": false,
+   "group": "other",
+   "rho": 0.326
+  },
+  {
+   "unit": "资源整合能力",
+   "rate_A": 0.0063,
+   "rate_B": 0.0052,
+   "diff": -0.001,
+   "p": 0.359,
+   "significant": false,
+   "group": "other",
+   "rho": 0.655
+  },
+  {
+   "unit": "python",
+   "rate_A": 0.0201,
+   "rate_B": 0.0195,
+   "diff": -0.0006,
+   "p": 0.375,
+   "significant": false,
+   "group": "T",
+   "rho": 0.973
+  },
+  {
+   "unit": "sql",
+   "rate_A": 0.0069,
+   "rate_B": 0.0063,
+   "diff": -0.0006,
+   "p": 0.375,
+   "significant": false,
+   "group": "T",
+   "rho": 0.921
+  },
+  {
+   "unit": "抖音运营",
+   "rate_A": 0.0073,
+   "rate_B": 0.0086,
+   "diff": 0.0013,
+   "p": 0.377,
+   "significant": false,
+   "group": "other",
+   "rho": 0.577
+  },
+  {
+   "unit": "团队合作能力",
+   "rate_A": 0.0109,
+   "rate_B": 0.0098,
+   "diff": -0.001,
+   "p": 0.383,
+   "significant": false,
+   "group": "S",
+   "rho": 0.787
+  },
+  {
+   "unit": "逻辑分析能力",
+   "rate_A": 0.0103,
+   "rate_B": 0.0113,
+   "diff": 0.001,
+   "p": 0.383,
+   "significant": false,
+   "group": "other",
+   "rho": 0.795
+  },
+  {
+   "unit": "资源整合",
+   "rate_A": 0.0069,
+   "rate_B": 0.0082,
+   "diff": 0.0013,
+   "p": 0.392,
+   "significant": false,
+   "group": "other",
+   "rho": 0.526
+  },
+  {
+   "unit": "品牌推广",
+   "rate_A": 0.0059,
+   "rate_B": 0.0071,
+   "diff": 0.0013,
+   "p": 0.405,
+   "significant": false,
+   "group": "other",
+   "rho": 0.418
+  },
+  {
+   "unit": "营销策划",
+   "rate_A": 0.014,
+   "rate_B": 0.0126,
+   "diff": -0.0015,
+   "p": 0.41,
+   "significant": false,
+   "group": "other",
+   "rho": 0.578
+  },
+  {
+   "unit": "英语读写能力",
+   "rate_A": 0.0094,
+   "rate_B": 0.0086,
+   "diff": -0.0008,
+   "p": 0.424,
+   "significant": false,
+   "group": "other",
+   "rho": 0.837
+  },
+  {
+   "unit": "沟通表达",
+   "rate_A": 0.0048,
+   "rate_B": 0.0038,
+   "diff": -0.001,
+   "p": 0.424,
+   "significant": false,
+   "group": "S",
+   "rho": 0.391
+  },
+  {
+   "unit": "积极主动",
+   "rate_A": 0.0262,
+   "rate_B": 0.0243,
+   "diff": -0.0019,
+   "p": 0.439,
+   "significant": false,
+   "group": "S",
+   "rho": 0.545
+  },
+  {
+   "unit": "电脑操作",
+   "rate_A": 0.0107,
+   "rate_B": 0.0117,
+   "diff": 0.001,
+   "p": 0.442,
+   "significant": false,
+   "group": "T",
+   "rho": 0.746
+  },
+  {
+   "unit": "领导力",
+   "rate_A": 0.0065,
+   "rate_B": 0.0059,
+   "diff": -0.0006,
+   "p": 0.453,
+   "significant": false,
+   "group": "other",
+   "rho": 0.882
+  },
+  {
+   "unit": "策划能力",
+   "rate_A": 0.0103,
+   "rate_B": 0.0092,
+   "diff": -0.001,
+   "p": 0.458,
+   "significant": false,
+   "group": "other",
+   "rho": 0.686
+  },
+  {
+   "unit": "微信运营",
+   "rate_A": 0.0059,
+   "rate_B": 0.0069,
+   "diff": 0.001,
+   "p": 0.458,
+   "significant": false,
+   "group": "other",
+   "rho": 0.523
+  },
+  {
+   "unit": "项目管理",
+   "rate_A": 0.0352,
+   "rate_B": 0.0335,
+   "diff": -0.0017,
+   "p": 0.47,
+   "significant": false,
+   "group": "other",
+   "rho": 0.703
+  },
+  {
+   "unit": "文字表达能力",
+   "rate_A": 0.0155,
+   "rate_B": 0.0165,
+   "diff": 0.001,
+   "p": 0.487,
+   "significant": false,
+   "group": "other",
+   "rho": 0.781
+  },
+  {
+   "unit": "计划性",
+   "rate_A": 0.0054,
+   "rate_B": 0.0063,
+   "diff": 0.0008,
+   "p": 0.503,
+   "significant": false,
+   "group": "S",
+   "rho": 0.642
+  },
+  {
+   "unit": "团队精神",
+   "rate_A": 0.0245,
+   "rate_B": 0.0256,
+   "diff": 0.001,
+   "p": 0.533,
+   "significant": false,
+   "group": "S",
+   "rho": 0.824
+  },
+  {
+   "unit": "电商运营",
+   "rate_A": 0.0059,
+   "rate_B": 0.0069,
+   "diff": 0.001,
+   "p": 0.533,
+   "significant": false,
+   "group": "other",
+   "rho": 0.325
+  },
+  {
+   "unit": "逻辑思维",
+   "rate_A": 0.0536,
+   "rate_B": 0.0555,
+   "diff": 0.0019,
+   "p": 0.552,
+   "significant": false,
+   "group": "other",
+   "rho": 0.633
+  },
+  {
+   "unit": "团队合作精神",
+   "rate_A": 0.0429,
+   "rate_B": 0.0411,
+   "diff": -0.0019,
+   "p": 0.552,
+   "significant": false,
+   "group": "S",
+   "rho": 0.529
+  },
+  {
+   "unit": "理解能力",
+   "rate_A": 0.0142,
+   "rate_B": 0.0151,
+   "diff": 0.0008,
+   "p": 0.557,
+   "significant": false,
+   "group": "other",
+   "rho": 0.812
+  },
+  {
+   "unit": "结果导向",
+   "rate_A": 0.0088,
+   "rate_B": 0.008,
+   "diff": -0.0008,
+   "p": 0.557,
+   "significant": false,
+   "group": "S",
+   "rho": 0.673
+  },
+  {
+   "unit": "销售技巧",
+   "rate_A": 0.005,
+   "rate_B": 0.0044,
+   "diff": -0.0006,
+   "p": 0.581,
+   "significant": false,
+   "group": "other",
+   "rho": 0.711
+  },
+  {
+   "unit": "创意能力",
+   "rate_A": 0.0069,
+   "rate_B": 0.0078,
+   "diff": 0.0008,
+   "p": 0.585,
+   "significant": false,
+   "group": "other",
+   "rho": 0.569
+  },
+  {
+   "unit": "事业心",
+   "rate_A": 0.0059,
+   "rate_B": 0.0067,
+   "diff": 0.0008,
+   "p": 0.585,
+   "significant": false,
+   "group": "S",
+   "rho": 0.498
+  },
+  {
+   "unit": "供应商管理",
+   "rate_A": 0.0117,
+   "rate_B": 0.0128,
+   "diff": 0.001,
+   "p": 0.597,
+   "significant": false,
+   "group": "other",
+   "rho": 0.507
+  },
+  {
+   "unit": "社交媒体运营",
+   "rate_A": 0.0065,
+   "rate_B": 0.0057,
+   "diff": -0.0008,
+   "p": 0.608,
+   "significant": false,
+   "group": "other",
+   "rho": 0.411
+  },
+  {
+   "unit": "谈判技巧",
+   "rate_A": 0.0094,
+   "rate_B": 0.0101,
+   "diff": 0.0006,
+   "p": 0.629,
+   "significant": false,
+   "group": "S",
+   "rho": 0.816
+  },
+  {
+   "unit": "市场敏感度",
+   "rate_A": 0.005,
+   "rate_B": 0.0057,
+   "diff": 0.0006,
+   "p": 0.629,
+   "significant": false,
+   "group": "other",
+   "rho": 0.666
+  },
+  {
+   "unit": "市场洞察力",
+   "rate_A": 0.0191,
+   "rate_B": 0.0197,
+   "diff": 0.0006,
+   "p": 0.678,
+   "significant": false,
+   "group": "other",
+   "rho": 0.873
+  },
+  {
+   "unit": "erp",
+   "rate_A": 0.0088,
+   "rate_B": 0.0094,
+   "diff": 0.0006,
+   "p": 0.678,
+   "significant": false,
+   "group": "T",
+   "rho": 0.734
+  },
+  {
+   "unit": "执行能力",
+   "rate_A": 0.0306,
+   "rate_B": 0.0314,
+   "diff": 0.0008,
+   "p": 0.678,
+   "significant": false,
+   "group": "S",
+   "rho": 0.819
+  },
+  {
+   "unit": "机器学习",
+   "rate_A": 0.0057,
+   "rate_B": 0.0061,
+   "diff": 0.0004,
+   "p": 0.688,
+   "significant": false,
+   "group": "T",
+   "rho": 0.893
+  },
+  {
+   "unit": "沟通技巧",
+   "rate_A": 0.0147,
+   "rate_B": 0.014,
+   "diff": -0.0006,
+   "p": 0.69,
+   "significant": false,
+   "group": "S",
+   "rho": 0.815
+  },
+  {
+   "unit": "市场数据分析",
+   "rate_A": 0.0084,
+   "rate_B": 0.0078,
+   "diff": -0.0006,
+   "p": 0.711,
+   "significant": false,
+   "group": "other",
+   "rho": 0.621
+  },
+  {
+   "unit": "质量管理",
+   "rate_A": 0.0059,
+   "rate_B": 0.0065,
+   "diff": 0.0006,
+   "p": 0.711,
+   "significant": false,
+   "group": "other",
+   "rho": 0.506
+  },
+  {
+   "unit": "法律法规知识",
+   "rate_A": 0.0052,
+   "rate_B": 0.0059,
+   "diff": 0.0006,
+   "p": 0.72,
+   "significant": false,
+   "group": "other",
+   "rho": 0.413
+  },
+  {
+   "unit": "cad",
+   "rate_A": 0.0094,
+   "rate_B": 0.0098,
+   "diff": 0.0004,
+   "p": 0.727,
+   "significant": false,
+   "group": "T",
+   "rho": 0.912
+  },
+  {
+   "unit": "承压能力",
+   "rate_A": 0.0057,
+   "rate_B": 0.0061,
+   "diff": 0.0004,
+   "p": 0.727,
+   "significant": false,
+   "group": "S",
+   "rho": 0.857
+  },
+  {
+   "unit": "市场推广",
+   "rate_A": 0.0073,
+   "rate_B": 0.0067,
+   "diff": -0.0006,
+   "p": 0.736,
+   "significant": false,
+   "group": "other",
+   "rho": 0.474
+  },
+  {
+   "unit": "独立工作能力",
+   "rate_A": 0.0136,
+   "rate_B": 0.013,
+   "diff": -0.0006,
+   "p": 0.743,
+   "significant": false,
+   "group": "S",
+   "rho": 0.705
+  },
+  {
+   "unit": "创新意识",
+   "rate_A": 0.013,
+   "rate_B": 0.0134,
+   "diff": 0.0004,
+   "p": 0.774,
+   "significant": false,
+   "group": "other",
+   "rho": 0.904
+  },
+  {
+   "unit": "细心",
+   "rate_A": 0.0134,
+   "rate_B": 0.0128,
+   "diff": -0.0006,
+   "p": 0.788,
+   "significant": false,
+   "group": "S",
+   "rho": 0.554
+  },
+  {
+   "unit": "审美能力",
+   "rate_A": 0.009,
+   "rate_B": 0.0094,
+   "diff": 0.0004,
+   "p": 0.815,
+   "significant": false,
+   "group": "other",
+   "rho": 0.794
+  },
+  {
+   "unit": "直通车",
+   "rate_A": 0.0069,
+   "rate_B": 0.0065,
+   "diff": -0.0004,
+   "p": 0.815,
+   "significant": false,
+   "group": "T",
+   "rho": 0.717
+  },
+  {
+   "unit": "执行力",
+   "rate_A": 0.0897,
+   "rate_B": 0.089,
+   "diff": -0.0006,
+   "p": 0.826,
+   "significant": false,
+   "group": "S",
+   "rho": 0.893
+  },
+  {
+   "unit": "工作责任心",
+   "rate_A": 0.0069,
+   "rate_B": 0.0073,
+   "diff": 0.0004,
+   "p": 0.832,
+   "significant": false,
+   "group": "S",
+   "rho": 0.674
+  },
+  {
+   "unit": "计划能力",
+   "rate_A": 0.0086,
+   "rate_B": 0.0082,
+   "diff": -0.0004,
+   "p": 0.845,
+   "significant": false,
+   "group": "S",
+   "rho": 0.672
+  },
+  {
+   "unit": "微信公众号运营",
+   "rate_A": 0.0065,
+   "rate_B": 0.0069,
+   "diff": 0.0004,
+   "p": 0.864,
+   "significant": false,
+   "group": "other",
+   "rho": 0.465
+  },
+  {
+   "unit": "文案写作",
+   "rate_A": 0.0088,
+   "rate_B": 0.0092,
+   "diff": 0.0004,
+   "p": 0.878,
+   "significant": false,
+   "group": "other",
+   "rho": 0.507
+  },
+  {
+   "unit": "问题解决能力",
+   "rate_A": 0.0197,
+   "rate_B": 0.0201,
+   "diff": 0.0004,
+   "p": 0.918,
+   "significant": false,
+   "group": "other",
+   "rho": 0.495
+  },
+  {
+   "unit": "客户关系管理",
+   "rate_A": 0.0096,
+   "rate_B": 0.0094,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.479
+  },
+  {
+   "unit": "ps",
+   "rate_A": 0.0057,
+   "rate_B": 0.0054,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.45
+  },
+  {
+   "unit": "吃苦耐劳",
+   "rate_A": 0.0239,
+   "rate_B": 0.0241,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.602
+  },
+  {
+   "unit": "成本意识",
+   "rate_A": 0.0054,
+   "rate_B": 0.0052,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.823
+  },
+  {
+   "unit": "人际交往能力",
+   "rate_A": 0.0107,
+   "rate_B": 0.0105,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.87
+  },
+  {
+   "unit": "财务软件",
+   "rate_A": 0.0088,
+   "rate_B": 0.009,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.846
+  },
+  {
+   "unit": "独立思考能力",
+   "rate_A": 0.0065,
+   "rate_B": 0.0063,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.786
+  },
+  {
+   "unit": "办公软件",
+   "rate_A": 0.0811,
+   "rate_B": 0.0809,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.821
+  },
+  {
+   "unit": "office办公软件",
+   "rate_A": 0.0388,
+   "rate_B": 0.039,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.829
+  },
+  {
+   "unit": "管理能力",
+   "rate_A": 0.0136,
+   "rate_B": 0.0136,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.75
+  },
+  {
+   "unit": "java",
+   "rate_A": 0.0107,
+   "rate_B": 0.0105,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.99
+  },
+  {
+   "unit": "沟通协作",
+   "rate_A": 0.0103,
+   "rate_B": 0.0103,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.237
+  },
+  {
+   "unit": "社群运营",
+   "rate_A": 0.0103,
+   "rate_B": 0.0105,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.888
+  },
+  {
+   "unit": "团队意识",
+   "rate_A": 0.0092,
+   "rate_B": 0.0094,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.603
+  },
+  {
+   "unit": "主动性",
+   "rate_A": 0.0088,
+   "rate_B": 0.009,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.561
+  },
+  {
+   "unit": "sap",
+   "rate_A": 0.0086,
+   "rate_B": 0.0086,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.975
+  },
+  {
+   "unit": "薪酬管理",
+   "rate_A": 0.008,
+   "rate_B": 0.008,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.523
+  },
+  {
+   "unit": "linux",
+   "rate_A": 0.0075,
+   "rate_B": 0.0075,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.888
+  },
+  {
+   "unit": "网络推广",
+   "rate_A": 0.0073,
+   "rate_B": 0.0073,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.655
+  },
+  {
+   "unit": "招聘",
+   "rate_A": 0.0067,
+   "rate_B": 0.0067,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.339
+  },
+  {
+   "unit": "自驱力",
+   "rate_A": 0.0067,
+   "rate_B": 0.0067,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.843
+  },
+  {
+   "unit": "团队建设",
+   "rate_A": 0.0065,
+   "rate_B": 0.0065,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.318
+  },
+  {
+   "unit": "日语",
+   "rate_A": 0.0065,
+   "rate_B": 0.0063,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.819
+  },
+  {
+   "unit": "自我驱动力",
+   "rate_A": 0.0065,
+   "rate_B": 0.0065,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.838
+  },
+  {
+   "unit": "mysql",
+   "rate_A": 0.0061,
+   "rate_B": 0.0059,
+   "diff": -0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.983
+  },
+  {
+   "unit": "合作精神",
+   "rate_A": 0.0059,
+   "rate_B": 0.0061,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.877
+  },
+  {
+   "unit": "用户运营",
+   "rate_A": 0.0057,
+   "rate_B": 0.0059,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.616
+  },
+  {
+   "unit": "spss",
+   "rate_A": 0.0054,
+   "rate_B": 0.0057,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.981
+  },
+  {
+   "unit": "网络营销",
+   "rate_A": 0.0054,
+   "rate_B": 0.0054,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.768
+  },
+  {
+   "unit": "ppt制作",
+   "rate_A": 0.0052,
+   "rate_B": 0.0052,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.678
+  },
+  {
+   "unit": "产品知识",
+   "rate_A": 0.0052,
+   "rate_B": 0.0052,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "other",
+   "rho": 0.638
+  },
+  {
+   "unit": "积极乐观",
+   "rate_A": 0.0052,
+   "rate_B": 0.0052,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "S",
+   "rho": 0.477
+  },
+  {
+   "unit": "钻展",
+   "rate_A": 0.005,
+   "rate_B": 0.005,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "T",
+   "rho": 0.665
+  }
+ ],
+ "concepts": [
+  {
+   "unit": "responsibility",
+   "rate_A": 0.2227,
+   "rate_B": 0.2459,
+   "diff": 0.0233,
+   "p": 5.62e-10,
+   "significant": true,
+   "group": "S"
+  },
+  {
+   "unit": "stress_tolerance",
+   "rate_A": 0.2021,
+   "rate_B": 0.217,
+   "diff": 0.0149,
+   "p": 4.66e-08,
+   "significant": true,
+   "group": "S"
+  },
+  {
+   "unit": "dedication",
+   "rate_A": 0.0249,
+   "rate_B": 0.0291,
+   "diff": 0.0042,
+   "p": 0.0422,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "office_software",
+   "rate_A": 0.2773,
+   "rate_B": 0.275,
+   "diff": -0.0023,
+   "p": 0.0614,
+   "significant": false,
+   "group": "T"
+  },
+  {
+   "unit": "communication",
+   "rate_A": 0.6464,
+   "rate_B": 0.6521,
+   "diff": 0.0057,
+   "p": 0.0992,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "innovation",
+   "rate_A": 0.0863,
+   "rate_B": 0.0829,
+   "diff": -0.0034,
+   "p": 0.167,
+   "significant": false,
+   "group": "C"
+  },
+  {
+   "unit": "programming",
+   "rate_A": 0.0346,
+   "rate_B": 0.0335,
+   "diff": -0.001,
+   "p": 0.18,
+   "significant": false,
+   "group": "T"
+  },
+  {
+   "unit": "english",
+   "rate_A": 0.0917,
+   "rate_B": 0.0903,
+   "diff": -0.0015,
+   "p": 0.45,
+   "significant": false,
+   "group": "L"
+  },
+  {
+   "unit": "coordination",
+   "rate_A": 0.2698,
+   "rate_B": 0.2723,
+   "diff": 0.0025,
+   "p": 0.464,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "design_software",
+   "rate_A": 0.0375,
+   "rate_B": 0.0385,
+   "diff": 0.001,
+   "p": 0.522,
+   "significant": false,
+   "group": "T"
+  },
+  {
+   "unit": "teamwork",
+   "rate_A": 0.3565,
+   "rate_B": 0.355,
+   "diff": -0.0015,
+   "p": 0.652,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "execution",
+   "rate_A": 0.1504,
+   "rate_B": 0.1514,
+   "diff": 0.001,
+   "p": 0.721,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "initiative",
+   "rate_A": 0.1014,
+   "rate_B": 0.1008,
+   "diff": -0.0006,
+   "p": 0.907,
+   "significant": false,
+   "group": "S"
+  },
+  {
+   "unit": "learning",
+   "rate_A": 0.1785,
+   "rate_B": 0.1785,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "group": "C"
+  },
+  {
+   "unit": "problem_solving",
+   "rate_A": 0.0664,
+   "rate_B": 0.0666,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "C"
+  },
+  {
+   "unit": "logic",
+   "rate_A": 0.1519,
+   "rate_B": 0.1521,
+   "diff": 0.0002,
+   "p": 1.0,
+   "significant": false,
+   "group": "C"
+  }
+ ],
+ "H8c": {
+  "holds": false,
+  "categories": [
+   {
+    "unit": "domain",
+    "rate_A": 0.8747,
+    "rate_B": 0.9076,
+    "diff": 0.0329,
+    "p": 4.73e-12,
+    "significant": true
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.0779,
+    "rate_B": 0.0943,
+    "diff": 0.0163,
+    "p": 5.53e-09,
+    "significant": true
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.5352,
+    "rate_B": 0.5587,
+    "diff": 0.0235,
+    "p": 1.43e-06,
+    "significant": true
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1774,
+    "rate_B": 0.1948,
+    "diff": 0.0174,
+    "p": 8.67e-06,
+    "significant": true
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.0436,
+    "rate_B": 0.0371,
+    "diff": -0.0065,
+    "p": 0.00293,
+    "significant": true
+   },
+   {
+    "unit": "other",
+    "rate_A": 0.014,
+    "rate_B": 0.018,
+    "diff": 0.004,
+    "p": 0.0204,
+    "significant": true
+   },
+   {
+    "unit": "social",
+    "rate_A": 0.7258,
+    "rate_B": 0.7317,
+    "diff": 0.0059,
+    "p": 0.085,
+    "significant": false
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.8454,
+    "rate_B": 0.8511,
+    "diff": 0.0057,
+    "p": 0.168,
+    "significant": false
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.2105,
+    "rate_B": 0.2155,
+    "diff": 0.005,
+    "p": 0.188,
+    "significant": false
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.284,
+    "rate_B": 0.2824,
+    "diff": -0.0017,
+    "p": 0.229,
+    "significant": false
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.1364,
+    "rate_B": 0.1376,
+    "diff": 0.0013,
+    "p": 0.624,
+    "significant": false
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.1156,
+    "rate_B": 0.1148,
+    "diff": -0.0008,
+    "p": 0.734,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.1605,
+    "rate_B": 0.1605,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   }
+  ]
+ },
+ "bridge_share": {
+  "S": {
+   "eps0.5": 0.497,
+   "eps1.0": 0.331
+  },
+  "T": {
+   "eps0.5": 0.417,
+   "eps1.0": 0.263
+  }
+ },
+ "meta": {
+  "pair": "DeepSeek → 4B",
+  "b_run": "data/model_runs/4b_ckpt2100/pool_r1.jsonl",
+  "run_at": "2026-11-01T08:25:14"
+ }
+}

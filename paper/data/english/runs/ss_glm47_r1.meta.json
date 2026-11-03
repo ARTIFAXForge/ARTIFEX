@@ -1,0 +1,29 @@
+{
+  "label": "ss_glm47_r1",
+  "runner_version": "t43-english/1.1.2",
+  "model_name": "glm-4.7-flash",
+  "endpoint_hostname": "open.bigmodel.cn",
+  "prompt_file": "prompts/english_skills_v1.md",
+  "prompt_sha256": "0001ac0ff76e3b4c7a7b3f4e9f48cd59725c34433be3f0917d24104764692724",
+  "request": {
+    "temperature": 0.0,
+    "extra_body": {
+      "do_sample": false,
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "tool_choice": "auto",
+    "output": "tool final_result",
+    "validation_retries": 2,
+    "timeout_seconds": 600,
+    "concurrency": 1
+  },
+  "versions": {
+    "pydantic_ai": "2.9.0",
+    "openai": "2.45.0"
+  },
+  "docs": "data/english/skillspan_docs.jsonl",
+  "docs_sha256": "b413deff8da37e2d4ef5cd6087c740184686ce187a93fed0489f44aaa3abd7a2",
+  "started_at": "2026-10-29T15:19:10+00:00"
+}

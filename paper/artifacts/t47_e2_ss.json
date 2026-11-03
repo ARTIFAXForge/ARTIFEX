@@ -1,0 +1,693 @@
+{
+ "data": "ss",
+ "title": "SkillSpan（E2）",
+ "a": "ss_glm47_r1",
+ "b": "ss_glm53_r1",
+ "n_docs": 263,
+ "skills_tested": 64,
+ "skills_significant": 14,
+ "skills": [
+  {
+   "unit": "written communication",
+   "rate_A": 0.1369,
+   "rate_B": 0.0038,
+   "diff": -0.1331,
+   "p": 5.53e-10,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "english language",
+   "rate_A": 0.1483,
+   "rate_B": 0.0266,
+   "diff": -0.1217,
+   "p": 1.94e-08,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "english fluency",
+   "rate_A": 0.0304,
+   "rate_B": 0.1217,
+   "diff": 0.0913,
+   "p": 1.19e-07,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "teamwork",
+   "rate_A": 0.1445,
+   "rate_B": 0.2662,
+   "diff": 0.1217,
+   "p": 3.31e-06,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "attention to detail",
+   "rate_A": 0.038,
+   "rate_B": 0.0989,
+   "diff": 0.0608,
+   "p": 0.000145,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "verbal communication",
+   "rate_A": 0.0608,
+   "rate_B": 0.0038,
+   "diff": -0.057,
+   "p": 0.000275,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "collaboration",
+   "rate_A": 0.0494,
+   "rate_B": 0.1331,
+   "diff": 0.0837,
+   "p": 0.00068,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "team collaboration",
+   "rate_A": 0.0722,
+   "rate_B": 0.0114,
+   "diff": -0.0608,
+   "p": 0.000855,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "problem solving",
+   "rate_A": 0.1331,
+   "rate_B": 0.2167,
+   "diff": 0.0837,
+   "p": 0.00164,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "large collaborative teams",
+   "rate_A": 0.038,
+   "rate_B": 0.0,
+   "diff": -0.038,
+   "p": 0.00195,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "team player",
+   "rate_A": 0.0418,
+   "rate_B": 0.0038,
+   "diff": -0.038,
+   "p": 0.00195,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "best practices",
+   "rate_A": 0.038,
+   "rate_B": 0.0038,
+   "diff": -0.0342,
+   "p": 0.00391,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "leadership",
+   "rate_A": 0.0076,
+   "rate_B": 0.0418,
+   "diff": 0.0342,
+   "p": 0.00391,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "scrum",
+   "rate_A": 0.0608,
+   "rate_B": 0.0228,
+   "diff": -0.038,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "continuous integration",
+   "rate_A": 0.057,
+   "rate_B": 0.019,
+   "diff": -0.038,
+   "p": 0.0129,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "application data and infrastructure architecture",
+   "rate_A": 0.0418,
+   "rate_B": 0.0152,
+   "diff": -0.0266,
+   "p": 0.0156,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "danish language",
+   "rate_A": 0.0418,
+   "rate_B": 0.0152,
+   "diff": -0.0266,
+   "p": 0.0156,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "devops",
+   "rate_A": 0.0494,
+   "rate_B": 0.0228,
+   "diff": -0.0266,
+   "p": 0.0156,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "german language",
+   "rate_A": 0.0532,
+   "rate_B": 0.0228,
+   "diff": -0.0304,
+   "p": 0.0215,
+   "significant": false,
+   "category": "language"
+  },
+  {
+   "unit": "kubernetes",
+   "rate_A": 0.1065,
+   "rate_B": 0.0837,
+   "diff": -0.0228,
+   "p": 0.0313,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "jenkins",
+   "rate_A": 0.057,
+   "rate_B": 0.0304,
+   "diff": -0.0266,
+   "p": 0.0391,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "agile environment",
+   "rate_A": 0.038,
+   "rate_B": 0.019,
+   "diff": -0.019,
+   "p": 0.0625,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "code reviews",
+   "rate_A": 0.0456,
+   "rate_B": 0.0266,
+   "diff": -0.019,
+   "p": 0.0625,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder collaboration",
+   "rate_A": 0.0152,
+   "rate_B": 0.0418,
+   "diff": 0.0266,
+   "p": 0.0654,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "agile development",
+   "rate_A": 0.0228,
+   "rate_B": 0.0456,
+   "diff": 0.0228,
+   "p": 0.0703,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "english communication",
+   "rate_A": 0.0266,
+   "rate_B": 0.0494,
+   "diff": 0.0228,
+   "p": 0.0703,
+   "significant": false,
+   "category": "language"
+  },
+  {
+   "unit": "node.js",
+   "rate_A": 0.0684,
+   "rate_B": 0.0875,
+   "diff": 0.019,
+   "p": 0.125,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "angular",
+   "rate_A": 0.057,
+   "rate_B": 0.0418,
+   "diff": -0.0152,
+   "p": 0.125,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "html5",
+   "rate_A": 0.0456,
+   "rate_B": 0.0304,
+   "diff": -0.0152,
+   "p": 0.125,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "independent work",
+   "rate_A": 0.0837,
+   "rate_B": 0.0532,
+   "diff": -0.0304,
+   "p": 0.134,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "data analysis",
+   "rate_A": 0.0456,
+   "rate_B": 0.0266,
+   "diff": -0.019,
+   "p": 0.18,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "project management",
+   "rate_A": 0.1027,
+   "rate_B": 0.0837,
+   "diff": -0.019,
+   "p": 0.267,
+   "significant": false,
+   "category": "project_management"
+  },
+  {
+   "unit": "english proficiency",
+   "rate_A": 0.0342,
+   "rate_B": 0.0494,
+   "diff": 0.0152,
+   "p": 0.289,
+   "significant": false,
+   "category": "language"
+  },
+  {
+   "unit": "git",
+   "rate_A": 0.0722,
+   "rate_B": 0.0608,
+   "diff": -0.0114,
+   "p": 0.375,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "knowledge sharing",
+   "rate_A": 0.0342,
+   "rate_B": 0.0494,
+   "diff": 0.0152,
+   "p": 0.388,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "english",
+   "rate_A": 0.057,
+   "rate_B": 0.076,
+   "diff": 0.019,
+   "p": 0.442,
+   "significant": false,
+   "category": "language"
+  },
+  {
+   "unit": "ci/cd",
+   "rate_A": 0.0342,
+   "rate_B": 0.0456,
+   "diff": 0.0114,
+   "p": 0.453,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "continuous improvement",
+   "rate_A": 0.0266,
+   "rate_B": 0.038,
+   "diff": 0.0114,
+   "p": 0.453,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "machine learning",
+   "rate_A": 0.0418,
+   "rate_B": 0.0304,
+   "diff": -0.0114,
+   "p": 0.453,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "redux",
+   "rate_A": 0.0456,
+   "rate_B": 0.038,
+   "diff": -0.0076,
+   "p": 0.5,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "continuous learning",
+   "rate_A": 0.0266,
+   "rate_B": 0.038,
+   "diff": 0.0114,
+   "p": 0.508,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "java",
+   "rate_A": 0.1065,
+   "rate_B": 0.1217,
+   "diff": 0.0152,
+   "p": 0.523,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "c",
+   "rate_A": 0.0418,
+   "rate_B": 0.0304,
+   "diff": -0.0114,
+   "p": 0.549,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "modern programming languages",
+   "rate_A": 0.0342,
+   "rate_B": 0.0418,
+   "diff": 0.0076,
+   "p": 0.625,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "mysql",
+   "rate_A": 0.038,
+   "rate_B": 0.0304,
+   "diff": -0.0076,
+   "p": 0.625,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "spring boot",
+   "rate_A": 0.0456,
+   "rate_B": 0.038,
+   "diff": -0.0076,
+   "p": 0.625,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "terraform",
+   "rate_A": 0.0456,
+   "rate_B": 0.038,
+   "diff": -0.0076,
+   "p": 0.625,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "communication",
+   "rate_A": 0.1445,
+   "rate_B": 0.1597,
+   "diff": 0.0152,
+   "p": 0.636,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "css",
+   "rate_A": 0.0418,
+   "rate_B": 0.0342,
+   "diff": -0.0076,
+   "p": 0.688,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "stakeholder management",
+   "rate_A": 0.0494,
+   "rate_B": 0.0418,
+   "diff": -0.0076,
+   "p": 0.727,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "technical documentation",
+   "rate_A": 0.0342,
+   "rate_B": 0.0418,
+   "diff": 0.0076,
+   "p": 0.727,
+   "significant": false,
+   "category": "writing"
+  },
+  {
+   "unit": "communication skills",
+   "rate_A": 0.1597,
+   "rate_B": 0.1711,
+   "diff": 0.0114,
+   "p": 0.728,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "team leadership",
+   "rate_A": 0.038,
+   "rate_B": 0.0304,
+   "diff": -0.0076,
+   "p": 0.754,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "innovation",
+   "rate_A": 0.0304,
+   "rate_B": 0.038,
+   "diff": 0.0076,
+   "p": 0.774,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "software development lifecycle",
+   "rate_A": 0.0304,
+   "rate_B": 0.038,
+   "diff": 0.0076,
+   "p": 0.774,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "software development",
+   "rate_A": 0.0418,
+   "rate_B": 0.0342,
+   "diff": -0.0076,
+   "p": 0.791,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "aws",
+   "rate_A": 0.0913,
+   "rate_B": 0.0837,
+   "diff": -0.0076,
+   "p": 0.804,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "javascript",
+   "rate_A": 0.1255,
+   "rate_B": 0.1331,
+   "diff": 0.0076,
+   "p": 0.804,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "python",
+   "rate_A": 0.1331,
+   "rate_B": 0.1407,
+   "diff": 0.0076,
+   "p": 0.815,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "react",
+   "rate_A": 0.1141,
+   "rate_B": 0.1103,
+   "diff": -0.0038,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "docker",
+   "rate_A": 0.1179,
+   "rate_B": 0.1141,
+   "diff": -0.0038,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "html",
+   "rate_A": 0.0418,
+   "rate_B": 0.038,
+   "diff": -0.0038,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "sql",
+   "rate_A": 0.0494,
+   "rate_B": 0.0494,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "typescript",
+   "rate_A": 0.0798,
+   "rate_B": 0.0837,
+   "diff": 0.0038,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  }
+ ],
+ "E_H8c": {
+  "holds": true,
+  "categories": [
+   {
+    "unit": "social",
+    "rate_A": 0.7376,
+    "rate_B": 0.8441,
+    "diff": 0.1065,
+    "p": 4.06e-05,
+    "significant": true
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.5399,
+    "rate_B": 0.6198,
+    "diff": 0.0798,
+    "p": 0.00646,
+    "significant": true
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.1255,
+    "rate_B": 0.0837,
+    "diff": -0.0418,
+    "p": 0.0192,
+    "significant": true
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.1939,
+    "rate_B": 0.2471,
+    "diff": 0.0532,
+    "p": 0.0201,
+    "significant": true
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.365,
+    "rate_B": 0.4373,
+    "diff": 0.0722,
+    "p": 0.0204,
+    "significant": true
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.2624,
+    "rate_B": 0.2015,
+    "diff": -0.0608,
+    "p": 0.0226,
+    "significant": true
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1939,
+    "rate_B": 0.1521,
+    "diff": -0.0418,
+    "p": 0.0708,
+    "significant": false
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.1407,
+    "rate_B": 0.1103,
+    "diff": -0.0304,
+    "p": 0.0768,
+    "significant": false
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.1179,
+    "rate_B": 0.1065,
+    "diff": -0.0114,
+    "p": 0.508,
+    "significant": false
+   },
+   {
+    "unit": "domain",
+    "rate_A": 1.0,
+    "rate_B": 1.0,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.4183,
+    "rate_B": 0.4183,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.6084,
+    "rate_B": 0.6084,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   }
+  ]
+ },
+ "failed_a": 0,
+ "failed_b": 0,
+ "meta": {
+  "run_at": "2026-10-30T08:39:28"
+ }
+}

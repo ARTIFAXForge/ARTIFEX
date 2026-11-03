@@ -1,0 +1,327 @@
+{
+ "data": "ss",
+ "title": "SkillSpan（E2）",
+ "a": "ss_qwen25_7b_r1",
+ "b": "ss_qwen3_8b_r1",
+ "n_docs": 261,
+ "skills_tested": 23,
+ "skills_significant": 6,
+ "skills": [
+  {
+   "unit": "communication skills",
+   "rate_A": 0.1303,
+   "rate_B": 0.2797,
+   "diff": 0.1494,
+   "p": 1.52e-07,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "written communication",
+   "rate_A": 0.0728,
+   "rate_B": 0.0153,
+   "diff": -0.0575,
+   "p": 0.000729,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "java",
+   "rate_A": 0.0996,
+   "rate_B": 0.0421,
+   "diff": -0.0575,
+   "p": 0.00149,
+   "significant": true,
+   "category": "software"
+  },
+  {
+   "unit": "team collaboration",
+   "rate_A": 0.0115,
+   "rate_B": 0.0613,
+   "diff": 0.0498,
+   "p": 0.00235,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "team player",
+   "rate_A": 0.046,
+   "rate_B": 0.0077,
+   "diff": -0.0383,
+   "p": 0.00635,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "problem-solving skills",
+   "rate_A": 0.0077,
+   "rate_B": 0.0383,
+   "diff": 0.0307,
+   "p": 0.00781,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "teamwork",
+   "rate_A": 0.1073,
+   "rate_B": 0.1686,
+   "diff": 0.0613,
+   "p": 0.0166,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "kubernetes",
+   "rate_A": 0.046,
+   "rate_B": 0.0153,
+   "diff": -0.0307,
+   "p": 0.0215,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "aws",
+   "rate_A": 0.0651,
+   "rate_B": 0.0307,
+   "diff": -0.0345,
+   "p": 0.0225,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "docker",
+   "rate_A": 0.0651,
+   "rate_B": 0.0345,
+   "diff": -0.0307,
+   "p": 0.0386,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "typescript",
+   "rate_A": 0.0575,
+   "rate_B": 0.0307,
+   "diff": -0.0268,
+   "p": 0.0391,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "problem solving",
+   "rate_A": 0.1226,
+   "rate_B": 0.1762,
+   "diff": 0.0536,
+   "p": 0.0436,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "project management",
+   "rate_A": 0.1188,
+   "rate_B": 0.0881,
+   "diff": -0.0307,
+   "p": 0.0574,
+   "significant": false,
+   "category": "project_management"
+  },
+  {
+   "unit": "attention to detail",
+   "rate_A": 0.0268,
+   "rate_B": 0.0536,
+   "diff": 0.0268,
+   "p": 0.0654,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "devops",
+   "rate_A": 0.0383,
+   "rate_B": 0.0153,
+   "diff": -0.023,
+   "p": 0.109,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "leadership",
+   "rate_A": 0.0383,
+   "rate_B": 0.0153,
+   "diff": -0.023,
+   "p": 0.109,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "communication",
+   "rate_A": 0.0996,
+   "rate_B": 0.0843,
+   "diff": -0.0153,
+   "p": 0.608,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "independent work",
+   "rate_A": 0.0345,
+   "rate_B": 0.0421,
+   "diff": 0.0077,
+   "p": 0.774,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "javascript",
+   "rate_A": 0.0728,
+   "rate_B": 0.0651,
+   "diff": -0.0077,
+   "p": 0.774,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "react",
+   "rate_A": 0.046,
+   "rate_B": 0.0536,
+   "diff": 0.0077,
+   "p": 0.804,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "collaboration",
+   "rate_A": 0.046,
+   "rate_B": 0.0421,
+   "diff": -0.0038,
+   "p": 1.0,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "node.js",
+   "rate_A": 0.0421,
+   "rate_B": 0.0421,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "python",
+   "rate_A": 0.0805,
+   "rate_B": 0.0805,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "software"
+  }
+ ],
+ "E_H8c": {
+  "holds": true,
+  "categories": [
+   {
+    "unit": "social",
+    "rate_A": 0.6207,
+    "rate_B": 0.7663,
+    "diff": 0.1456,
+    "p": 3.24e-08,
+    "significant": true
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.4023,
+    "rate_B": 0.5364,
+    "diff": 0.1341,
+    "p": 2.17e-05,
+    "significant": true
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.2222,
+    "rate_B": 0.3027,
+    "diff": 0.0805,
+    "p": 0.00549,
+    "significant": true
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.0766,
+    "rate_B": 0.0498,
+    "diff": -0.0268,
+    "p": 0.0654,
+    "significant": false
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.2184,
+    "rate_B": 0.2605,
+    "diff": 0.0421,
+    "p": 0.0801,
+    "significant": false
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.1533,
+    "rate_B": 0.1801,
+    "diff": 0.0268,
+    "p": 0.118,
+    "significant": false
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.1264,
+    "rate_B": 0.1111,
+    "diff": -0.0153,
+    "p": 0.344,
+    "significant": false
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1073,
+    "rate_B": 0.1226,
+    "diff": 0.0153,
+    "p": 0.523,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.5287,
+    "rate_B": 0.5402,
+    "diff": 0.0115,
+    "p": 0.549,
+    "significant": false
+   },
+   {
+    "unit": "domain",
+    "rate_A": 0.9847,
+    "rate_B": 0.9923,
+    "diff": 0.0077,
+    "p": 0.688,
+    "significant": false
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.1341,
+    "rate_B": 0.1226,
+    "diff": -0.0115,
+    "p": 0.711,
+    "significant": false
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.0805,
+    "rate_B": 0.0728,
+    "diff": -0.0077,
+    "p": 0.774,
+    "significant": false
+   }
+  ]
+ },
+ "failed_a": 0,
+ "failed_b": 2,
+ "meta": {
+  "run_at": "2026-10-31T23:32:16"
+ },
+ "pair": "qwen",
+ "name_a": "Qwen2.5-7B-Instruct",
+ "name_b": "Qwen3-8B"
+}

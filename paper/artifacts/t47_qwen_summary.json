@@ -1,0 +1,145 @@
+{
+ "pair": "fallback",
+ "old": "Qwen2.5-7B-Instruct",
+ "new": "Qwen3-8B",
+ "Q1": {
+  "significant": 125,
+  "tested": 218,
+  "rerun_significant": 0,
+  "rerun_tested": 146,
+  "fisher_p_one_sided": 1.01e-37,
+  "holds": true
+ },
+ "Q2": {
+  "holds_in": [
+   "ss",
+   "nyc",
+   "uj"
+  ],
+  "n_holds": 3,
+  "supported": true
+ },
+ "E2": {
+  "ss": {
+   "significant": 6,
+   "tested": 23,
+   "n_docs": 261
+  },
+  "nyc": {
+   "significant": 125,
+   "tested": 218,
+   "n_docs": 1291
+  },
+  "uj": {
+   "significant": 69,
+   "tested": 128,
+   "n_docs": 979
+  }
+ },
+ "rerun_identical": {
+  "both_ok": 1301,
+  "identical": 888
+ },
+ "runs": {
+  "nyc_qwen25_7b_r1": {
+   "docs": 1315,
+   "succeeded": 1301,
+   "failed_both": 14,
+   "first_pass_share": 0.9846,
+   "median_input_tokens": 1502.0,
+   "median_output_tokens": 335.0
+  },
+  "nyc_qwen3_8b_r1": {
+   "docs": 1315,
+   "succeeded": 1303,
+   "failed_both": 12,
+   "first_pass_share": 1.0,
+   "median_input_tokens": 1496.0,
+   "median_output_tokens": 342.0
+  },
+  "nyc_qwen3_8b_r2": {
+   "docs": 1315,
+   "succeeded": 1303,
+   "failed_both": 12,
+   "first_pass_share": 0.9992,
+   "median_input_tokens": 1496.0,
+   "median_output_tokens": 342.0
+  },
+  "ss_qwen25_7b_r1": {
+   "docs": 263,
+   "succeeded": 263,
+   "failed_both": 0,
+   "first_pass_share": 0.9772,
+   "median_input_tokens": 1238.0,
+   "median_output_tokens": 294.0
+  },
+  "ss_qwen3_8b_r1": {
+   "docs": 263,
+   "succeeded": 261,
+   "failed_both": 2,
+   "first_pass_share": 0.9923,
+   "median_input_tokens": 1242.0,
+   "median_output_tokens": 348.0
+  },
+  "uj_qwen25_7b_r1": {
+   "docs": 1000,
+   "succeeded": 981,
+   "failed_both": 19,
+   "first_pass_share": 0.9715,
+   "median_input_tokens": 2051.0,
+   "median_output_tokens": 358.0
+  },
+  "uj_qwen3_8b_r1": {
+   "docs": 1000,
+   "succeeded": 998,
+   "failed_both": 2,
+   "first_pass_share": 0.99,
+   "median_input_tokens": 2054.0,
+   "median_output_tokens": 397.0
+  }
+ },
+ "pilot": {
+  "qwen35_9b": {
+   "decided": "2026-10-31T18:34:28+08:00",
+   "feasible": false,
+   "why": [
+    "vLLM 起不来：显存不够（12288、8192 都试过）"
+   ]
+  },
+  "qwen3_8b": {
+   "n": 32,
+   "done_a": 32,
+   "done_b": 32,
+   "ok_a": 32,
+   "ok_b": 32,
+   "both_ok": 32,
+   "identical": 19,
+   "sec_per_doc": 2.12,
+   "projected_h": 2.29,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-10-31T18:41:45+08:00"
+  },
+  "qwen25_7b": {
+   "n": 32,
+   "done_a": 32,
+   "done_b": 32,
+   "ok_a": 32,
+   "ok_b": 32,
+   "both_ok": 32,
+   "identical": 17,
+   "sec_per_doc": 1.39,
+   "projected_h": 1.0,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-10-31T22:18:30+08:00"
+  }
+ },
+ "pilot_timing": {
+  "qwen3_8b": 2.1208161637187004,
+  "qwen25_7b": 1.389857292175293
+ },
+ "meta": {
+  "run_at": "2026-10-31T23:32:23"
+ }
+}

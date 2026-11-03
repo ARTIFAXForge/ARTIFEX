@@ -1,0 +1,2340 @@
+{
+ "data": "uj",
+ "title": "USAJOBS（E2′）",
+ "a": "uj_glm47_r1",
+ "b": "uj_glm53_r1",
+ "n_docs": 1000,
+ "skills_tested": 247,
+ "skills_significant": 168,
+ "skills": [
+  {
+   "unit": "background investigation",
+   "rate_A": 0.295,
+   "rate_B": 0.0,
+   "diff": -0.295,
+   "p": 3.14e-89,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "selective service registration",
+   "rate_A": 0.212,
+   "rate_B": 0.0,
+   "diff": -0.212,
+   "p": 3.04e-64,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "probationary period",
+   "rate_A": 0.166,
+   "rate_B": 0.0,
+   "diff": -0.166,
+   "p": 2.14e-50,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "seasonal influenza vaccination",
+   "rate_A": 0.127,
+   "rate_B": 0.0,
+   "diff": -0.127,
+   "p": 1.18e-38,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "online onboarding process",
+   "rate_A": 0.105,
+   "rate_B": 0.0,
+   "diff": -0.105,
+   "p": 4.93e-32,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "u.s. citizenship",
+   "rate_A": 0.093,
+   "rate_B": 0.0,
+   "diff": -0.093,
+   "p": 2.02e-28,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "drug testing",
+   "rate_A": 0.087,
+   "rate_B": 0.0,
+   "diff": -0.087,
+   "p": 1.29e-26,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "pre-employment physical examination",
+   "rate_A": 0.075,
+   "rate_B": 0.0,
+   "diff": -0.075,
+   "p": 5.29e-23,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "english proficiency",
+   "rate_A": 0.005,
+   "rate_B": 0.077,
+   "diff": 0.072,
+   "p": 4.24e-22,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "direct deposit",
+   "rate_A": 0.071,
+   "rate_B": 0.0,
+   "diff": -0.071,
+   "p": 8.47e-22,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "covid-19 vaccination",
+   "rate_A": 0.065,
+   "rate_B": 0.0,
+   "diff": -0.065,
+   "p": 5.42e-20,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "problem solving",
+   "rate_A": 0.052,
+   "rate_B": 0.141,
+   "diff": 0.089,
+   "p": 2.69e-18,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "e-verify employment verification",
+   "rate_A": 0.058,
+   "rate_B": 0.0,
+   "diff": -0.058,
+   "p": 6.94e-18,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "security clearance",
+   "rate_A": 0.055,
+   "rate_B": 0.0,
+   "diff": -0.055,
+   "p": 5.55e-17,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "driver's license",
+   "rate_A": 0.056,
+   "rate_B": 0.001,
+   "diff": -0.055,
+   "p": 8.05e-16,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "drug screening",
+   "rate_A": 0.047,
+   "rate_B": 0.0,
+   "diff": -0.047,
+   "p": 1.42e-14,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "travel",
+   "rate_A": 0.047,
+   "rate_B": 0.0,
+   "diff": -0.047,
+   "p": 1.42e-14,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "written communication",
+   "rate_A": 0.143,
+   "rate_B": 0.051,
+   "diff": -0.092,
+   "p": 8.37e-14,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "trial period",
+   "rate_A": 0.043,
+   "rate_B": 0.0,
+   "diff": -0.043,
+   "p": 2.27e-13,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "background and security investigation",
+   "rate_A": 0.042,
+   "rate_B": 0.0,
+   "diff": -0.042,
+   "p": 4.55e-13,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "oral communication",
+   "rate_A": 0.08,
+   "rate_B": 0.031,
+   "diff": -0.049,
+   "p": 1.54e-12,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "urinalysis screening",
+   "rate_A": 0.039,
+   "rate_B": 0.0,
+   "diff": -0.039,
+   "p": 3.64e-12,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "financial disclosure",
+   "rate_A": 0.038,
+   "rate_B": 0.0,
+   "diff": -0.038,
+   "p": 7.28e-12,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "seasonal influenza vaccination program",
+   "rate_A": 0.038,
+   "rate_B": 0.0,
+   "diff": -0.038,
+   "p": 7.28e-12,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "spoken english",
+   "rate_A": 0.041,
+   "rate_B": 0.001,
+   "diff": -0.04,
+   "p": 1.96e-11,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "oral and written communication",
+   "rate_A": 0.0,
+   "rate_B": 0.036,
+   "diff": 0.036,
+   "p": 2.91e-11,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "attention to detail",
+   "rate_A": 0.029,
+   "rate_B": 0.073,
+   "diff": 0.044,
+   "p": 1.31e-10,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "written and spoken english proficiency",
+   "rate_A": 0.048,
+   "rate_B": 0.004,
+   "diff": -0.044,
+   "p": 1.31e-10,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "direct deposit pay program",
+   "rate_A": 0.033,
+   "rate_B": 0.0,
+   "diff": -0.033,
+   "p": 2.33e-10,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "customer service",
+   "rate_A": 0.096,
+   "rate_B": 0.145,
+   "diff": 0.049,
+   "p": 1.38e-09,
+   "significant": true,
+   "category": "customer_service"
+  },
+  {
+   "unit": "interdisciplinary collaboration",
+   "rate_A": 0.006,
+   "rate_B": 0.041,
+   "diff": 0.035,
+   "p": 2.84e-09,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "communication",
+   "rate_A": 0.021,
+   "rate_B": 0.067,
+   "diff": 0.046,
+   "p": 1.28e-08,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "teamwork",
+   "rate_A": 0.022,
+   "rate_B": 0.063,
+   "diff": 0.041,
+   "p": 1.31e-08,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "interdisciplinary teamwork",
+   "rate_A": 0.002,
+   "rate_B": 0.031,
+   "diff": 0.029,
+   "p": 2.98e-08,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "suitability determination",
+   "rate_A": 0.026,
+   "rate_B": 0.0,
+   "diff": -0.026,
+   "p": 2.98e-08,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "shift work",
+   "rate_A": 0.025,
+   "rate_B": 0.0,
+   "diff": -0.025,
+   "p": 5.96e-08,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "spoken english proficiency",
+   "rate_A": 0.032,
+   "rate_B": 0.002,
+   "diff": -0.03,
+   "p": 6.94e-08,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "credit check",
+   "rate_A": 0.024,
+   "rate_B": 0.0,
+   "diff": -0.024,
+   "p": 1.19e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "us citizenship",
+   "rate_A": 0.024,
+   "rate_B": 0.0,
+   "diff": -0.024,
+   "p": 1.19e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "institutional security",
+   "rate_A": 0.002,
+   "rate_B": 0.025,
+   "diff": 0.023,
+   "p": 2.38e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "personal protective equipment",
+   "rate_A": 0.024,
+   "rate_B": 0.001,
+   "diff": -0.023,
+   "p": 2.38e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "written english proficiency",
+   "rate_A": 0.03,
+   "rate_B": 0.002,
+   "diff": -0.028,
+   "p": 2.46e-07,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "online onboarding",
+   "rate_A": 0.022,
+   "rate_B": 0.0,
+   "diff": -0.022,
+   "p": 4.77e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "government credit card",
+   "rate_A": 0.021,
+   "rate_B": 0.0,
+   "diff": -0.021,
+   "p": 9.54e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "pre-employment physical",
+   "rate_A": 0.021,
+   "rate_B": 0.0,
+   "diff": -0.021,
+   "p": 9.54e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "time-in-grade requirements",
+   "rate_A": 0.021,
+   "rate_B": 0.0,
+   "diff": -0.021,
+   "p": 9.54e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "state driver's license",
+   "rate_A": 0.02,
+   "rate_B": 0.0,
+   "diff": -0.02,
+   "p": 1.91e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "training",
+   "rate_A": 0.02,
+   "rate_B": 0.0,
+   "diff": -0.02,
+   "p": 1.91e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "interdisciplinary team collaboration",
+   "rate_A": 0.035,
+   "rate_B": 0.006,
+   "diff": -0.029,
+   "p": 2.43e-06,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "patient care",
+   "rate_A": 0.029,
+   "rate_B": 0.005,
+   "diff": -0.024,
+   "p": 3.03e-06,
+   "significant": true,
+   "category": "customer_service"
+  },
+  {
+   "unit": "supervision",
+   "rate_A": 0.004,
+   "rate_B": 0.028,
+   "diff": 0.024,
+   "p": 3.03e-06,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "covid-19 vaccination program",
+   "rate_A": 0.019,
+   "rate_B": 0.0,
+   "diff": -0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "infection control",
+   "rate_A": 0.008,
+   "rate_B": 0.027,
+   "diff": 0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "psychosocial assessment",
+   "rate_A": 0.002,
+   "rate_B": 0.021,
+   "diff": 0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "specialized experience",
+   "rate_A": 0.019,
+   "rate_B": 0.0,
+   "diff": -0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "telework",
+   "rate_A": 0.019,
+   "rate_B": 0.0,
+   "diff": -0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "time-in-grade requirement",
+   "rate_A": 0.019,
+   "rate_B": 0.0,
+   "diff": -0.019,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "motor vehicle operation",
+   "rate_A": 0.022,
+   "rate_B": 0.001,
+   "diff": -0.021,
+   "p": 5.72e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "federal employment suitability",
+   "rate_A": 0.018,
+   "rate_B": 0.0,
+   "diff": -0.018,
+   "p": 7.63e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "random drug testing",
+   "rate_A": 0.018,
+   "rate_B": 0.0,
+   "diff": -0.018,
+   "p": 7.63e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "english language proficiency",
+   "rate_A": 0.022,
+   "rate_B": 0.054,
+   "diff": 0.032,
+   "p": 9.06e-06,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "customer satisfaction",
+   "rate_A": 0.022,
+   "rate_B": 0.002,
+   "diff": -0.02,
+   "p": 1.1e-05,
+   "significant": true,
+   "category": "customer_service"
+  },
+  {
+   "unit": "influenza vaccination",
+   "rate_A": 0.017,
+   "rate_B": 0.0,
+   "diff": -0.017,
+   "p": 1.53e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "self-management",
+   "rate_A": 0.019,
+   "rate_B": 0.002,
+   "diff": -0.017,
+   "p": 1.53e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "patient and family education",
+   "rate_A": 0.012,
+   "rate_B": 0.031,
+   "diff": 0.019,
+   "p": 2.1e-05,
+   "significant": true,
+   "category": "customer_service"
+  },
+  {
+   "unit": "acen accreditation",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "ccne accreditation",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "credit checks",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "foreign education evaluation",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "secret security clearance",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "standing",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "urinalysis",
+   "rate_A": 0.016,
+   "rate_B": 0.0,
+   "diff": -0.016,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "care coordination",
+   "rate_A": 0.029,
+   "rate_B": 0.055,
+   "diff": 0.026,
+   "p": 4.23e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "bending",
+   "rate_A": 0.015,
+   "rate_B": 0.0,
+   "diff": -0.015,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "direct deposit of pay",
+   "rate_A": 0.015,
+   "rate_B": 0.0,
+   "diff": -0.015,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "employment verification",
+   "rate_A": 0.015,
+   "rate_B": 0.0,
+   "diff": -0.015,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "federal service",
+   "rate_A": 0.015,
+   "rate_B": 0.0,
+   "diff": -0.015,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "physical examination",
+   "rate_A": 0.021,
+   "rate_B": 0.002,
+   "diff": -0.019,
+   "p": 6.6e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "leadership",
+   "rate_A": 0.019,
+   "rate_B": 0.046,
+   "diff": 0.027,
+   "p": 9.85e-05,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "treatment planning",
+   "rate_A": 0.014,
+   "rate_B": 0.037,
+   "diff": 0.023,
+   "p": 0.000117,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "immunization screening",
+   "rate_A": 0.014,
+   "rate_B": 0.0,
+   "diff": -0.014,
+   "p": 0.000122,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "supervisory probationary period",
+   "rate_A": 0.014,
+   "rate_B": 0.0,
+   "diff": -0.014,
+   "p": 0.000122,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "weekend work",
+   "rate_A": 0.014,
+   "rate_B": 0.0,
+   "diff": -0.014,
+   "p": 0.000122,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "technical guidance",
+   "rate_A": 0.023,
+   "rate_B": 0.007,
+   "diff": -0.016,
+   "p": 0.000145,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "core value assessment",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "dod priority placement program",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "holiday work",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "lifting",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "overtime work",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "pre-appointment physical examination",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "safety regulations",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "security of the institution",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "staff development",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "therapeutic relationship building",
+   "rate_A": 0.0,
+   "rate_B": 0.013,
+   "diff": 0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "top secret security clearance",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "walking",
+   "rate_A": 0.013,
+   "rate_B": 0.0,
+   "diff": -0.013,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "report writing",
+   "rate_A": 0.005,
+   "rate_B": 0.021,
+   "diff": 0.016,
+   "p": 0.000402,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "collaboration",
+   "rate_A": 0.009,
+   "rate_B": 0.031,
+   "diff": 0.022,
+   "p": 0.000472,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "background security investigation",
+   "rate_A": 0.012,
+   "rate_B": 0.0,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "health promotion",
+   "rate_A": 0.012,
+   "rate_B": 0.0,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "hepatitis b immunization",
+   "rate_A": 0.012,
+   "rate_B": 0.0,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "real id compliance",
+   "rate_A": 0.012,
+   "rate_B": 0.0,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "regulatory requirements",
+   "rate_A": 0.012,
+   "rate_B": 0.0,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "technical advice",
+   "rate_A": 0.015,
+   "rate_B": 0.003,
+   "diff": -0.012,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "problem resolution",
+   "rate_A": 0.021,
+   "rate_B": 0.004,
+   "diff": -0.017,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "data collection",
+   "rate_A": 0.015,
+   "rate_B": 0.001,
+   "diff": -0.014,
+   "p": 0.000519,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "policy implementation",
+   "rate_A": 0.016,
+   "rate_B": 0.002,
+   "diff": -0.014,
+   "p": 0.000519,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "report preparation",
+   "rate_A": 0.036,
+   "rate_B": 0.014,
+   "diff": -0.022,
+   "p": 0.00068,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "program management",
+   "rate_A": 0.009,
+   "rate_B": 0.027,
+   "diff": 0.018,
+   "p": 0.000912,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "briefings",
+   "rate_A": 0.014,
+   "rate_B": 0.001,
+   "diff": -0.013,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "nursing education",
+   "rate_A": 0.014,
+   "rate_B": 0.001,
+   "diff": -0.013,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "basic life support certification",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "business administration",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "financial disclosure reporting",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "following instructions",
+   "rate_A": 0.001,
+   "rate_B": 0.012,
+   "diff": 0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "foreign nursing education",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "occasional travel",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "online assessment",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "overnight travel",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "project planning",
+   "rate_A": 0.014,
+   "rate_B": 0.003,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "supervisory duties",
+   "rate_A": 0.011,
+   "rate_B": 0.0,
+   "diff": -0.011,
+   "p": 0.000977,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "regulatory compliance",
+   "rate_A": 0.029,
+   "rate_B": 0.052,
+   "diff": 0.023,
+   "p": 0.00109,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "institution security",
+   "rate_A": 0.017,
+   "rate_B": 0.003,
+   "diff": -0.014,
+   "p": 0.00131,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "training delivery",
+   "rate_A": 0.003,
+   "rate_B": 0.017,
+   "diff": 0.014,
+   "p": 0.00131,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "standard operating procedures",
+   "rate_A": 0.026,
+   "rate_B": 0.009,
+   "diff": -0.017,
+   "p": 0.00151,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "clinical documentation",
+   "rate_A": 0.01,
+   "rate_B": 0.026,
+   "diff": 0.016,
+   "p": 0.00154,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "commercial driver's license",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "e-verify employment verification check",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "insurance verification",
+   "rate_A": 0.001,
+   "rate_B": 0.011,
+   "diff": 0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "medical surveillance programs",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "on-call work",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "pre-employment drug test",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "pre-employment physical evaluation",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "probationary period service",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "recommendations",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "regulatory compliance knowledge",
+   "rate_A": 0.0,
+   "rate_B": 0.01,
+   "diff": 0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "rotating shifts",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "sf50 submission",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "therapeutic relationships",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "travel on military and commercial aircraft",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "valid state driver's license",
+   "rate_A": 0.01,
+   "rate_B": 0.0,
+   "diff": -0.01,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "safety compliance",
+   "rate_A": 0.005,
+   "rate_B": 0.021,
+   "diff": 0.016,
+   "p": 0.00249,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "communication skills",
+   "rate_A": 0.007,
+   "rate_B": 0.021,
+   "diff": 0.014,
+   "p": 0.00258,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "independent work",
+   "rate_A": 0.008,
+   "rate_B": 0.023,
+   "diff": 0.015,
+   "p": 0.0026,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "hand tools",
+   "rate_A": 0.013,
+   "rate_B": 0.002,
+   "diff": -0.011,
+   "p": 0.00342,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "work practices",
+   "rate_A": 0.018,
+   "rate_B": 0.007,
+   "diff": -0.011,
+   "p": 0.00342,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "computerized patient record system",
+   "rate_A": 0.01,
+   "rate_B": 0.001,
+   "diff": -0.009,
+   "p": 0.00391,
+   "significant": true,
+   "category": "customer_service"
+  },
+  {
+   "unit": "personnel actions",
+   "rate_A": 0.01,
+   "rate_B": 0.001,
+   "diff": -0.009,
+   "p": 0.00391,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "evidence-based practice",
+   "rate_A": 0.015,
+   "rate_B": 0.028,
+   "diff": 0.013,
+   "p": 0.00443,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "problem identification",
+   "rate_A": 0.011,
+   "rate_B": 0.001,
+   "diff": -0.01,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "technical support",
+   "rate_A": 0.013,
+   "rate_B": 0.003,
+   "diff": -0.01,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "work planning",
+   "rate_A": 0.012,
+   "rate_B": 0.002,
+   "diff": -0.01,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "consultation",
+   "rate_A": 0.015,
+   "rate_B": 0.003,
+   "diff": -0.012,
+   "p": 0.00754,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "policy and procedure development",
+   "rate_A": 0.004,
+   "rate_B": 0.016,
+   "diff": 0.012,
+   "p": 0.00754,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "program planning",
+   "rate_A": 0.017,
+   "rate_B": 0.005,
+   "diff": -0.012,
+   "p": 0.00754,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "clinical consultation",
+   "rate_A": 0.002,
+   "rate_B": 0.01,
+   "diff": 0.008,
+   "p": 0.00781,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "crisis intervention",
+   "rate_A": 0.009,
+   "rate_B": 0.017,
+   "diff": 0.008,
+   "p": 0.00781,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "psychosocial assessments",
+   "rate_A": 0.01,
+   "rate_B": 0.001,
+   "diff": -0.009,
+   "p": 0.0117,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "quality improvement",
+   "rate_A": 0.011,
+   "rate_B": 0.021,
+   "diff": 0.01,
+   "p": 0.0129,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "medication administration",
+   "rate_A": 0.021,
+   "rate_B": 0.028,
+   "diff": 0.007,
+   "p": 0.0156,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "program development",
+   "rate_A": 0.022,
+   "rate_B": 0.01,
+   "diff": -0.012,
+   "p": 0.0169,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "resource management",
+   "rate_A": 0.005,
+   "rate_B": 0.015,
+   "diff": 0.01,
+   "p": 0.0213,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "budget execution",
+   "rate_A": 0.012,
+   "rate_B": 0.004,
+   "diff": -0.008,
+   "p": 0.0215,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "goal setting",
+   "rate_A": 0.012,
+   "rate_B": 0.003,
+   "diff": -0.009,
+   "p": 0.0225,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "case management",
+   "rate_A": 0.024,
+   "rate_B": 0.036,
+   "diff": 0.012,
+   "p": 0.0227,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "nursing licensure",
+   "rate_A": 0.018,
+   "rate_B": 0.007,
+   "diff": -0.011,
+   "p": 0.0266,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "administrative duties",
+   "rate_A": 0.011,
+   "rate_B": 0.005,
+   "diff": -0.006,
+   "p": 0.0313,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "budget formulation",
+   "rate_A": 0.013,
+   "rate_B": 0.007,
+   "diff": -0.006,
+   "p": 0.0313,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "data analysis",
+   "rate_A": 0.043,
+   "rate_B": 0.03,
+   "diff": -0.013,
+   "p": 0.0351,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "critical thinking",
+   "rate_A": 0.008,
+   "rate_B": 0.017,
+   "diff": 0.009,
+   "p": 0.0352,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "strategic planning",
+   "rate_A": 0.026,
+   "rate_B": 0.038,
+   "diff": 0.012,
+   "p": 0.0357,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "administrative supervision",
+   "rate_A": 0.01,
+   "rate_B": 0.002,
+   "diff": -0.008,
+   "p": 0.0386,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "equipment maintenance",
+   "rate_A": 0.013,
+   "rate_B": 0.005,
+   "diff": -0.008,
+   "p": 0.0386,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "relationship building",
+   "rate_A": 0.004,
+   "rate_B": 0.012,
+   "diff": 0.008,
+   "p": 0.0386,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "emergency management",
+   "rate_A": 0.011,
+   "rate_B": 0.004,
+   "diff": -0.007,
+   "p": 0.0391,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "independent judgment",
+   "rate_A": 0.005,
+   "rate_B": 0.012,
+   "diff": 0.007,
+   "p": 0.0391,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "psychotherapy",
+   "rate_A": 0.013,
+   "rate_B": 0.006,
+   "diff": -0.007,
+   "p": 0.0391,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder coordination",
+   "rate_A": 0.004,
+   "rate_B": 0.011,
+   "diff": 0.007,
+   "p": 0.0391,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "program evaluation",
+   "rate_A": 0.012,
+   "rate_B": 0.021,
+   "diff": 0.009,
+   "p": 0.049,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "data entry",
+   "rate_A": 0.013,
+   "rate_B": 0.005,
+   "diff": -0.008,
+   "p": 0.0574,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "financial reporting",
+   "rate_A": 0.005,
+   "rate_B": 0.013,
+   "diff": 0.008,
+   "p": 0.0574,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "resource allocation",
+   "rate_A": 0.017,
+   "rate_B": 0.009,
+   "diff": -0.008,
+   "p": 0.0574,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "statistics",
+   "rate_A": 0.011,
+   "rate_B": 0.003,
+   "diff": -0.008,
+   "p": 0.0574,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "conflict resolution",
+   "rate_A": 0.017,
+   "rate_B": 0.026,
+   "diff": 0.009,
+   "p": 0.0636,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "budget development",
+   "rate_A": 0.013,
+   "rate_B": 0.006,
+   "diff": -0.007,
+   "p": 0.0654,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "policy development",
+   "rate_A": 0.045,
+   "rate_B": 0.032,
+   "diff": -0.013,
+   "p": 0.066,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "dexterity and safety",
+   "rate_A": 0.01,
+   "rate_B": 0.016,
+   "diff": 0.006,
+   "p": 0.0703,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "direct patient care",
+   "rate_A": 0.022,
+   "rate_B": 0.013,
+   "diff": -0.009,
+   "p": 0.0784,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "emergency response",
+   "rate_A": 0.016,
+   "rate_B": 0.023,
+   "diff": 0.007,
+   "p": 0.0923,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "master's degree in social work",
+   "rate_A": 0.012,
+   "rate_B": 0.005,
+   "diff": -0.007,
+   "p": 0.0923,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "patient education",
+   "rate_A": 0.043,
+   "rate_B": 0.032,
+   "diff": -0.011,
+   "p": 0.108,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "professionalism",
+   "rate_A": 0.01,
+   "rate_B": 0.004,
+   "diff": -0.006,
+   "p": 0.109,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "complaint resolution",
+   "rate_A": 0.016,
+   "rate_B": 0.008,
+   "diff": -0.008,
+   "p": 0.115,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "personnel management",
+   "rate_A": 0.013,
+   "rate_B": 0.006,
+   "diff": -0.007,
+   "p": 0.118,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "policy compliance",
+   "rate_A": 0.004,
+   "rate_B": 0.011,
+   "diff": 0.007,
+   "p": 0.118,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "nursing process",
+   "rate_A": 0.022,
+   "rate_B": 0.017,
+   "diff": -0.005,
+   "p": 0.125,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "medical terminology",
+   "rate_A": 0.019,
+   "rate_B": 0.013,
+   "diff": -0.006,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "treatment plan development",
+   "rate_A": 0.011,
+   "rate_B": 0.005,
+   "diff": -0.006,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "committee participation",
+   "rate_A": 0.005,
+   "rate_B": 0.01,
+   "diff": 0.005,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "cprs documentation",
+   "rate_A": 0.006,
+   "rate_B": 0.011,
+   "diff": 0.005,
+   "p": 0.18,
+   "significant": false,
+   "category": "writing"
+  },
+  {
+   "unit": "microsoft word",
+   "rate_A": 0.01,
+   "rate_B": 0.005,
+   "diff": -0.005,
+   "p": 0.18,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "negotiation",
+   "rate_A": 0.007,
+   "rate_B": 0.012,
+   "diff": 0.005,
+   "p": 0.18,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "records management",
+   "rate_A": 0.005,
+   "rate_B": 0.01,
+   "diff": 0.005,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "patient safety",
+   "rate_A": 0.014,
+   "rate_B": 0.007,
+   "diff": -0.007,
+   "p": 0.189,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "administrative support",
+   "rate_A": 0.009,
+   "rate_B": 0.016,
+   "diff": 0.007,
+   "p": 0.21,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder communication",
+   "rate_A": 0.007,
+   "rate_B": 0.012,
+   "diff": 0.005,
+   "p": 0.227,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "technical assistance",
+   "rate_A": 0.01,
+   "rate_B": 0.005,
+   "diff": -0.005,
+   "p": 0.227,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "office automation software",
+   "rate_A": 0.008,
+   "rate_B": 0.011,
+   "diff": 0.003,
+   "p": 0.25,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "statistical analysis",
+   "rate_A": 0.007,
+   "rate_B": 0.01,
+   "diff": 0.003,
+   "p": 0.25,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "correspondence preparation",
+   "rate_A": 0.013,
+   "rate_B": 0.008,
+   "diff": -0.005,
+   "p": 0.267,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "evidence-based care",
+   "rate_A": 0.01,
+   "rate_B": 0.006,
+   "diff": -0.004,
+   "p": 0.289,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "performance improvement",
+   "rate_A": 0.006,
+   "rate_B": 0.011,
+   "diff": 0.005,
+   "p": 0.302,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "budgeting",
+   "rate_A": 0.01,
+   "rate_B": 0.006,
+   "diff": -0.004,
+   "p": 0.344,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "performance evaluation",
+   "rate_A": 0.024,
+   "rate_B": 0.019,
+   "diff": -0.005,
+   "p": 0.383,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "staff training",
+   "rate_A": 0.017,
+   "rate_B": 0.012,
+   "diff": -0.005,
+   "p": 0.383,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "patient scheduling",
+   "rate_A": 0.006,
+   "rate_B": 0.01,
+   "diff": 0.004,
+   "p": 0.388,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "interagency coordination",
+   "rate_A": 0.011,
+   "rate_B": 0.016,
+   "diff": 0.005,
+   "p": 0.405,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "decision making",
+   "rate_A": 0.009,
+   "rate_B": 0.013,
+   "diff": 0.004,
+   "p": 0.424,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "professional development",
+   "rate_A": 0.013,
+   "rate_B": 0.009,
+   "diff": -0.004,
+   "p": 0.424,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "team collaboration",
+   "rate_A": 0.012,
+   "rate_B": 0.008,
+   "diff": -0.004,
+   "p": 0.454,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "written and spoken english",
+   "rate_A": 0.115,
+   "rate_B": 0.107,
+   "diff": -0.008,
+   "p": 0.48,
+   "significant": false,
+   "category": "language"
+  },
+  {
+   "unit": "subject matter expertise",
+   "rate_A": 0.015,
+   "rate_B": 0.011,
+   "diff": -0.004,
+   "p": 0.503,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "interpersonal skills",
+   "rate_A": 0.02,
+   "rate_B": 0.017,
+   "diff": -0.003,
+   "p": 0.508,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "program analysis",
+   "rate_A": 0.011,
+   "rate_B": 0.008,
+   "diff": -0.003,
+   "p": 0.549,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "risk assessment",
+   "rate_A": 0.009,
+   "rate_B": 0.012,
+   "diff": 0.003,
+   "p": 0.549,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "inventory management",
+   "rate_A": 0.027,
+   "rate_B": 0.023,
+   "diff": -0.004,
+   "p": 0.572,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "record keeping",
+   "rate_A": 0.008,
+   "rate_B": 0.011,
+   "diff": 0.003,
+   "p": 0.629,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "team leadership",
+   "rate_A": 0.029,
+   "rate_B": 0.033,
+   "diff": 0.004,
+   "p": 0.636,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "appointment scheduling",
+   "rate_A": 0.023,
+   "rate_B": 0.02,
+   "diff": -0.003,
+   "p": 0.648,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "project management",
+   "rate_A": 0.026,
+   "rate_B": 0.023,
+   "diff": -0.003,
+   "p": 0.664,
+   "significant": false,
+   "category": "project_management"
+  },
+  {
+   "unit": "wildland fire suppression",
+   "rate_A": 0.01,
+   "rate_B": 0.008,
+   "diff": -0.002,
+   "p": 0.688,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "process improvement",
+   "rate_A": 0.028,
+   "rate_B": 0.031,
+   "diff": 0.003,
+   "p": 0.701,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "discharge planning",
+   "rate_A": 0.019,
+   "rate_B": 0.021,
+   "diff": 0.002,
+   "p": 0.727,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder collaboration",
+   "rate_A": 0.008,
+   "rate_B": 0.01,
+   "diff": 0.002,
+   "p": 0.727,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "technical practices",
+   "rate_A": 0.01,
+   "rate_B": 0.008,
+   "diff": -0.002,
+   "p": 0.727,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "financial management",
+   "rate_A": 0.016,
+   "rate_B": 0.014,
+   "diff": -0.002,
+   "p": 0.774,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "patient assessment",
+   "rate_A": 0.011,
+   "rate_B": 0.009,
+   "diff": -0.002,
+   "p": 0.774,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "performance management",
+   "rate_A": 0.011,
+   "rate_B": 0.013,
+   "diff": 0.002,
+   "p": 0.774,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "verbal communication",
+   "rate_A": 0.016,
+   "rate_B": 0.014,
+   "diff": -0.002,
+   "p": 0.815,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "staff supervision",
+   "rate_A": 0.032,
+   "rate_B": 0.03,
+   "diff": -0.002,
+   "p": 0.88,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "basic life support",
+   "rate_A": 0.01,
+   "rate_B": 0.009,
+   "diff": -0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "budget management",
+   "rate_A": 0.024,
+   "rate_B": 0.025,
+   "diff": 0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "cash handling",
+   "rate_A": 0.012,
+   "rate_B": 0.011,
+   "diff": -0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "knowledge sharing",
+   "rate_A": 0.011,
+   "rate_B": 0.012,
+   "diff": 0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "patient advocacy",
+   "rate_A": 0.009,
+   "rate_B": 0.01,
+   "diff": 0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "quality assurance",
+   "rate_A": 0.022,
+   "rate_B": 0.022,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "troubleshooting",
+   "rate_A": 0.015,
+   "rate_B": 0.014,
+   "diff": -0.001,
+   "p": 1.0,
+   "significant": false,
+   "category": "cognitive"
+  }
+ ],
+ "E_H8c": {
+  "holds": false,
+  "categories": [
+   {
+    "unit": "social",
+    "rate_A": 0.406,
+    "rate_B": 0.563,
+    "diff": 0.157,
+    "p": 3.28e-22,
+    "significant": true
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.319,
+    "rate_B": 0.412,
+    "diff": 0.093,
+    "p": 3.6e-13,
+    "significant": true
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.425,
+    "rate_B": 0.506,
+    "diff": 0.081,
+    "p": 5.76e-10,
+    "significant": true
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.241,
+    "rate_B": 0.183,
+    "diff": -0.058,
+    "p": 1.18e-09,
+    "significant": true
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.162,
+    "rate_B": 0.14,
+    "diff": -0.022,
+    "p": 0.00319,
+    "significant": true
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.285,
+    "rate_B": 0.277,
+    "diff": -0.008,
+    "p": 0.229,
+    "significant": false
+   },
+   {
+    "unit": "writing",
+    "rate_A": 0.322,
+    "rate_B": 0.338,
+    "diff": 0.016,
+    "p": 0.296,
+    "significant": false
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.366,
+    "rate_B": 0.376,
+    "diff": 0.01,
+    "p": 0.378,
+    "significant": false
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.02,
+    "rate_B": 0.016,
+    "diff": -0.004,
+    "p": 0.388,
+    "significant": false
+   },
+   {
+    "unit": "domain",
+    "rate_A": 0.999,
+    "rate_B": 0.997,
+    "diff": -0.002,
+    "p": 0.5,
+    "significant": false
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.244,
+    "rate_B": 0.245,
+    "diff": 0.001,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.038,
+    "rate_B": 0.037,
+    "diff": -0.001,
+    "p": 1.0,
+    "significant": false
+   }
+  ]
+ },
+ "failed_a": 0,
+ "failed_b": 0,
+ "meta": {
+  "run_at": "2026-10-31T17:47:00"
+ }
+}

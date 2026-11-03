@@ -1,0 +1,458 @@
+{
+ "rows": [
+  {
+   "group": "zh",
+   "label": "DeepSeek → GLM-5.3",
+   "data": "pool",
+   "kind": "switch",
+   "n_docs": 4774,
+   "source": "artifacts/t42_h8_glm.json",
+   "categories": {
+    "character": {
+     "diff": -0.1839,
+     "p": 3.95e-135,
+     "significant": true
+    },
+    "computer": {
+     "diff": -0.0113,
+     "p": 1.13e-09,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0132,
+     "p": 1.94e-08,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0119,
+     "p": 0.00396,
+     "significant": true
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "DeepSeek → 4B student (distilled)",
+   "data": "pool",
+   "kind": "switch",
+   "n_docs": 4774,
+   "source": "artifacts/t42_h8_4b.json",
+   "categories": {
+    "character": {
+     "diff": 0.0235,
+     "p": 1.43e-06,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0059,
+     "p": 0.085,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0017,
+     "p": 0.229,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "GLM-4.7 → GLM-5.3",
+   "data": "T5",
+   "kind": "switch",
+   "n_docs": 300,
+   "source": "artifacts/t46_u1.json",
+   "categories": {
+    "character": {
+     "diff": -0.14,
+     "p": 3.71e-06,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0367,
+     "p": 0.0708,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0167,
+     "p": 0.125,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.01,
+     "p": 0.453,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "GLM-4.7 → GLM-5.3, definitions stated",
+   "data": "T5",
+   "kind": "switch",
+   "n_docs": 300,
+   "source": "artifacts/t54_definition_arm.json",
+   "categories": {
+    "software": {
+     "diff": 0.0167,
+     "p": 0.0625,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0133,
+     "p": 0.125,
+     "significant": false
+    },
+    "character": {
+     "diff": -0.0133,
+     "p": 0.541,
+     "significant": false
+    },
+    "social": {
+     "diff": 0.0033,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "DeepSeek July → same name now",
+   "data": "T5",
+   "kind": "switch",
+   "n_docs": 299,
+   "source": "artifacts/t46_u2.json",
+   "categories": {
+    "social": {
+     "diff": 0.0368,
+     "p": 0.0192,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0167,
+     "p": 0.0625,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.01,
+     "p": 0.766,
+     "significant": false
+    },
+    "computer": {
+     "diff": 0.0,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "DeepSeek July → same name, thinking off",
+   "data": "T5",
+   "kind": "switch",
+   "n_docs": 299,
+   "source": "artifacts/t46_u2n.json",
+   "categories": {
+    "social": {
+     "diff": 0.0502,
+     "p": 0.00408,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0167,
+     "p": 0.0625,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.0067,
+     "p": 0.878,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0033,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "GLM-5.3, July pipeline → current pipeline",
+   "data": "T5",
+   "kind": "switch",
+   "n_docs": 299,
+   "source": "artifacts/t58_pipeline_switch.json",
+   "categories": {
+    "character": {
+     "diff": 0.204,
+     "p": 3.95e-14,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0401,
+     "p": 0.0169,
+     "significant": true
+    },
+    "software": {
+     "diff": -0.0067,
+     "p": 0.625,
+     "significant": false
+    },
+    "computer": {
+     "diff": 0.0033,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "zh",
+   "label": "GLM-5.3 run twice",
+   "data": "T5",
+   "kind": "rerun",
+   "n_docs": 300,
+   "source": "computed here: T8_glm53flash_r1 vs T8_glm53flash_r2",
+   "categories": {
+    "character": {
+     "diff": -0.0267,
+     "p": 0.302,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0067,
+     "p": 0.625,
+     "significant": false
+    },
+    "social": {
+     "diff": 0.0067,
+     "p": 0.804,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "GLM-4.7 → GLM-5.3",
+   "data": "SkillSpan",
+   "kind": "switch",
+   "n_docs": 263,
+   "source": "artifacts/t47_e2_ss.json",
+   "categories": {
+    "social": {
+     "diff": 0.1065,
+     "p": 4.06e-05,
+     "significant": true
+    },
+    "computer": {
+     "diff": -0.0418,
+     "p": 0.0192,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0722,
+     "p": 0.0204,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "GLM-4.7 → GLM-5.3",
+   "data": "NYC Jobs",
+   "kind": "switch",
+   "n_docs": 1315,
+   "source": "artifacts/t47_e2_nyc.json",
+   "categories": {
+    "character": {
+     "diff": 0.0806,
+     "p": 4.43e-12,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0525,
+     "p": 3.63e-06,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0015,
+     "p": 0.824,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0015,
+     "p": 0.899,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "GLM-4.7 → GLM-5.3",
+   "data": "USAJOBS",
+   "kind": "switch",
+   "n_docs": 1000,
+   "source": "artifacts/t47_e2_uj.json",
+   "categories": {
+    "social": {
+     "diff": 0.157,
+     "p": 3.28e-22,
+     "significant": true
+    },
+    "computer": {
+     "diff": -0.022,
+     "p": 0.00319,
+     "significant": true
+    },
+    "software": {
+     "diff": -0.004,
+     "p": 0.388,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.001,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B",
+   "data": "SkillSpan",
+   "kind": "switch",
+   "n_docs": 261,
+   "source": "artifacts/t47_e2_ss_qwen.json",
+   "categories": {
+    "social": {
+     "diff": 0.1456,
+     "p": 3.24e-08,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0805,
+     "p": 0.00549,
+     "significant": true
+    },
+    "computer": {
+     "diff": -0.0268,
+     "p": 0.0654,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0115,
+     "p": 0.549,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B",
+   "data": "NYC Jobs",
+   "kind": "switch",
+   "n_docs": 1291,
+   "source": "artifacts/t47_e2_nyc_qwen.json",
+   "categories": {
+    "social": {
+     "diff": 0.0627,
+     "p": 3.95e-07,
+     "significant": true
+    },
+    "computer": {
+     "diff": 0.0349,
+     "p": 0.000487,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0395,
+     "p": 0.00129,
+     "significant": true
+    },
+    "software": {
+     "diff": -0.0085,
+     "p": 0.144,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B",
+   "data": "USAJOBS",
+   "kind": "switch",
+   "n_docs": 979,
+   "source": "artifacts/t47_e2_uj_qwen.json",
+   "categories": {
+    "social": {
+     "diff": 0.1256,
+     "p": 2.21e-17,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0562,
+     "p": 4.69e-07,
+     "significant": true
+    },
+    "computer": {
+     "diff": 0.0266,
+     "p": 0.000686,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.001,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3-8B run twice",
+   "data": "NYC Jobs",
+   "kind": "rerun",
+   "n_docs": 1301,
+   "source": "computed here: nyc_qwen3_8b_r1 vs nyc_qwen3_8b_r2",
+   "categories": {
+    "computer": {
+     "diff": -0.0023,
+     "p": 0.453,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.0031,
+     "p": 0.541,
+     "significant": false
+    },
+    "social": {
+     "diff": -0.0015,
+     "p": 0.839,
+     "significant": false
+    },
+    "software": {
+     "diff": -0.0008,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  }
+ ],
+ "pending": [],
+ "meta": {
+  "run_at": "2026-11-03T07:21:18"
+ }
+}

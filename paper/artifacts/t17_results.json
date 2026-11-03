@@ -1,0 +1,741 @@
+{
+  "n_gold": 300,
+  "models": {
+    "teacher_deepseek-v4-flash_prompt1.2.0": {
+      "n": 299,
+      "field_accuracy": 0.7023,
+      "field_ci": [
+        0.6482,
+        0.7513
+      ],
+      "level_accuracy_evidence": 0.6818,
+      "level_ci": [
+        0.6257,
+        0.7331
+      ],
+      "level_n": 286,
+      "insufficient_n": 13,
+      "insufficient_pred_dist": {
+        "intermediate": 7,
+        "expert": 3,
+        "senior": 2,
+        "junior": 1
+      },
+      "level_written": {
+        "n": 169,
+        "accuracy": 0.7337,
+        "ci": [
+          0.6624,
+          0.7946
+        ]
+      },
+      "level_judged": {
+        "n": 117,
+        "accuracy": 0.6068,
+        "ci": [
+          0.5163,
+          0.6906
+        ]
+      },
+      "level_dist_judged": {
+        "intermediate": 65,
+        "junior": 31,
+        "expert": 13,
+        "senior": 6,
+        "intern": 2
+      },
+      "level_model_minus_gold_by_years": {
+        "实习岗": {
+          "n": 28,
+          "mean": 0.143
+        },
+        "未写年限": {
+          "n": 132,
+          "mean": 0.386
+        },
+        "3-4年": {
+          "n": 43,
+          "mean": 0.07
+        },
+        "1-2年": {
+          "n": 46,
+          "mean": 0.435
+        },
+        "5-7年": {
+          "n": 15,
+          "mean": -0.467
+        },
+        "应届/不限": {
+          "n": 21,
+          "mean": 0.0
+        },
+        "8年+": {
+          "n": 1,
+          "mean": -1.0
+        }
+      },
+      "skills_exact": {
+        "precision": 0.5045,
+        "recall": 0.2592,
+        "f1": 0.3424,
+        "omission_rate": 0.7408,
+        "extra_rate": 0.4955,
+        "tp": 1673,
+        "fp": 1643,
+        "fn": 4782
+      },
+      "skills_exact_raw": {
+        "precision": 0.4224,
+        "recall": 0.2349,
+        "f1": 0.3019,
+        "omission_rate": 0.7651,
+        "extra_rate": 0.5776,
+        "tp": 1347,
+        "fp": 1842,
+        "fn": 4388
+      },
+      "recall_seen_in_4b_training": 0.4711,
+      "recall_unseen_in_4b_training": 0.0877,
+      "gold_skills_seen_unseen": [
+        2887,
+        3568
+      ]
+    },
+    "4b_ckpt2100_T5_r1": {
+      "n": 300,
+      "field_accuracy": 0.6833,
+      "field_ci": [
+        0.6287,
+        0.7334
+      ],
+      "level_accuracy_evidence": 0.7282,
+      "level_ci": [
+        0.674,
+        0.7764
+      ],
+      "level_n": 287,
+      "insufficient_n": 13,
+      "insufficient_pred_dist": {
+        "intermediate": 6,
+        "senior": 4,
+        "junior": 3
+      },
+      "level_written": {
+        "n": 170,
+        "accuracy": 0.7353,
+        "ci": [
+          0.6643,
+          0.7959
+        ]
+      },
+      "level_judged": {
+        "n": 117,
+        "accuracy": 0.7179,
+        "ci": [
+          0.6305,
+          0.7916
+        ]
+      },
+      "level_dist_judged": {
+        "junior": 49,
+        "intermediate": 49,
+        "senior": 11,
+        "intern": 5,
+        "expert": 1,
+        "research": 1,
+        "null": 1
+      },
+      "level_model_minus_gold_by_years": {
+        "实习岗": {
+          "n": 28,
+          "mean": 0.0
+        },
+        "未写年限": {
+          "n": 131,
+          "mean": 0.069
+        },
+        "3-4年": {
+          "n": 43,
+          "mean": 0.116
+        },
+        "1-2年": {
+          "n": 46,
+          "mean": 0.413
+        },
+        "5-7年": {
+          "n": 15,
+          "mean": -0.2
+        },
+        "应届/不限": {
+          "n": 21,
+          "mean": 0.095
+        },
+        "8年+": {
+          "n": 1,
+          "mean": -1.0
+        }
+      },
+      "skills_exact": {
+        "precision": 0.5068,
+        "recall": 0.2642,
+        "f1": 0.3473,
+        "omission_rate": 0.7358,
+        "extra_rate": 0.4932,
+        "tp": 1707,
+        "fp": 1661,
+        "fn": 4754
+      },
+      "skills_exact_raw": {
+        "precision": 0.4155,
+        "recall": 0.236,
+        "f1": 0.301,
+        "omission_rate": 0.764,
+        "extra_rate": 0.5845,
+        "tp": 1355,
+        "fp": 1906,
+        "fn": 4386
+      },
+      "recall_seen_in_4b_training": 0.4725,
+      "recall_unseen_in_4b_training": 0.0957,
+      "gold_skills_seen_unseen": [
+        2889,
+        3572
+      ]
+    },
+    "4b_ckpt2100_T5_r2": {
+      "n": 300,
+      "field_accuracy": 0.6833,
+      "field_ci": [
+        0.6287,
+        0.7334
+      ],
+      "level_accuracy_evidence": 0.7282,
+      "level_ci": [
+        0.674,
+        0.7764
+      ],
+      "level_n": 287,
+      "insufficient_n": 13,
+      "insufficient_pred_dist": {
+        "intermediate": 6,
+        "senior": 4,
+        "junior": 3
+      },
+      "level_written": {
+        "n": 170,
+        "accuracy": 0.7353,
+        "ci": [
+          0.6643,
+          0.7959
+        ]
+      },
+      "level_judged": {
+        "n": 117,
+        "accuracy": 0.7179,
+        "ci": [
+          0.6305,
+          0.7916
+        ]
+      },
+      "level_dist_judged": {
+        "junior": 49,
+        "intermediate": 49,
+        "senior": 11,
+        "intern": 5,
+        "expert": 1,
+        "research": 1,
+        "null": 1
+      },
+      "level_model_minus_gold_by_years": {
+        "实习岗": {
+          "n": 28,
+          "mean": 0.0
+        },
+        "未写年限": {
+          "n": 131,
+          "mean": 0.069
+        },
+        "3-4年": {
+          "n": 43,
+          "mean": 0.116
+        },
+        "1-2年": {
+          "n": 46,
+          "mean": 0.413
+        },
+        "5-7年": {
+          "n": 15,
+          "mean": -0.2
+        },
+        "应届/不限": {
+          "n": 21,
+          "mean": 0.095
+        },
+        "8年+": {
+          "n": 1,
+          "mean": -1.0
+        }
+      },
+      "skills_exact": {
+        "precision": 0.5068,
+        "recall": 0.2642,
+        "f1": 0.3473,
+        "omission_rate": 0.7358,
+        "extra_rate": 0.4932,
+        "tp": 1707,
+        "fp": 1661,
+        "fn": 4754
+      },
+      "skills_exact_raw": {
+        "precision": 0.4155,
+        "recall": 0.236,
+        "f1": 0.301,
+        "omission_rate": 0.764,
+        "extra_rate": 0.5845,
+        "tp": 1355,
+        "fp": 1906,
+        "fn": 4386
+      },
+      "recall_seen_in_4b_training": 0.4725,
+      "recall_unseen_in_4b_training": 0.0957,
+      "gold_skills_seen_unseen": [
+        2889,
+        3572
+      ]
+    },
+    "T8_glm53flash_r1": {
+      "n": 300,
+      "field_accuracy": 0.7367,
+      "field_ci": [
+        0.6841,
+        0.7833
+      ],
+      "level_accuracy_evidence": 0.6585,
+      "level_ci": [
+        0.6019,
+        0.711
+      ],
+      "level_n": 287,
+      "insufficient_n": 13,
+      "insufficient_pred_dist": {
+        "intermediate": 5,
+        "expert": 5,
+        "senior": 2,
+        "junior": 1
+      },
+      "level_written": {
+        "n": 170,
+        "accuracy": 0.7059,
+        "ci": [
+          0.6334,
+          0.7692
+        ]
+      },
+      "level_judged": {
+        "n": 117,
+        "accuracy": 0.5897,
+        "ci": [
+          0.4991,
+          0.6746
+        ]
+      },
+      "level_dist_judged": {
+        "junior": 42,
+        "intermediate": 42,
+        "senior": 14,
+        "expert": 12,
+        "intern": 7
+      },
+      "level_model_minus_gold_by_years": {
+        "实习岗": {
+          "n": 28,
+          "mean": 0.179
+        },
+        "未写年限": {
+          "n": 133,
+          "mean": 0.271
+        },
+        "3-4年": {
+          "n": 43,
+          "mean": 0.256
+        },
+        "1-2年": {
+          "n": 46,
+          "mean": 0.326
+        },
+        "5-7年": {
+          "n": 15,
+          "mean": -0.133
+        },
+        "应届/不限": {
+          "n": 21,
+          "mean": 0.0
+        },
+        "8年+": {
+          "n": 1,
+          "mean": 0.0
+        }
+      },
+      "skills_exact": {
+        "precision": 0.4119,
+        "recall": 0.2164,
+        "f1": 0.2837,
+        "omission_rate": 0.7836,
+        "extra_rate": 0.5881,
+        "tp": 1398,
+        "fp": 1996,
+        "fn": 5063
+      },
+      "skills_exact_raw": {
+        "precision": 0.2844,
+        "recall": 0.1164,
+        "f1": 0.1651,
+        "omission_rate": 0.8836,
+        "extra_rate": 0.7156,
+        "tp": 668,
+        "fp": 1681,
+        "fn": 5073
+      },
+      "recall_seen_in_4b_training": 0.3693,
+      "recall_unseen_in_4b_training": 0.0927,
+      "gold_skills_seen_unseen": [
+        2889,
+        3572
+      ]
+    },
+    "T8_glm53flash_r2": {
+      "n": 300,
+      "field_accuracy": 0.72,
+      "field_ci": [
+        0.6667,
+        0.7678
+      ],
+      "level_accuracy_evidence": 0.6585,
+      "level_ci": [
+        0.6019,
+        0.711
+      ],
+      "level_n": 287,
+      "insufficient_n": 13,
+      "insufficient_pred_dist": {
+        "intermediate": 4,
+        "expert": 4,
+        "senior": 3,
+        "junior": 2
+      },
+      "level_written": {
+        "n": 170,
+        "accuracy": 0.7,
+        "ci": [
+          0.6273,
+          0.7638
+        ]
+      },
+      "level_judged": {
+        "n": 117,
+        "accuracy": 0.5983,
+        "ci": [
+          0.5077,
+          0.6826
+        ]
+      },
+      "level_dist_judged": {
+        "intermediate": 46,
+        "junior": 43,
+        "senior": 13,
+        "expert": 8,
+        "intern": 7
+      },
+      "level_model_minus_gold_by_years": {
+        "实习岗": {
+          "n": 28,
+          "mean": 0.143
+        },
+        "未写年限": {
+          "n": 133,
+          "mean": 0.195
+        },
+        "3-4年": {
+          "n": 43,
+          "mean": 0.302
+        },
+        "1-2年": {
+          "n": 46,
+          "mean": 0.391
+        },
+        "5-7年": {
+          "n": 15,
+          "mean": -0.067
+        },
+        "应届/不限": {
+          "n": 21,
+          "mean": -0.048
+        },
+        "8年+": {
+          "n": 1,
+          "mean": 0.0
+        }
+      },
+      "skills_exact": {
+        "precision": 0.4086,
+        "recall": 0.2184,
+        "f1": 0.2846,
+        "omission_rate": 0.7816,
+        "extra_rate": 0.5914,
+        "tp": 1411,
+        "fp": 2042,
+        "fn": 5050
+      },
+      "skills_exact_raw": {
+        "precision": 0.2679,
+        "recall": 0.1092,
+        "f1": 0.1552,
+        "omission_rate": 0.8908,
+        "extra_rate": 0.7321,
+        "tp": 627,
+        "fp": 1713,
+        "fn": 5114
+      },
+      "recall_seen_in_4b_training": 0.3669,
+      "recall_unseen_in_4b_training": 0.0983,
+      "gold_skills_seen_unseen": [
+        2889,
+        3572
+      ]
+    }
+  },
+  "pairwise": {
+    "4b_ckpt2100_T5_r1 vs 4b_ckpt2100_T5_r2": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 0,
+        "b_only_right": 0,
+        "mcnemar_p": 1.0
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 0,
+        "b_only_right": 0,
+        "mcnemar_p": 1.0
+      },
+      "skill_f1_b_minus_a": {
+        "mean": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r1 vs T8_glm53flash_r1": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 17,
+        "b_only_right": 33,
+        "mcnemar_p": 0.0328
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 43,
+        "b_only_right": 23,
+        "mcnemar_p": 0.0187
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0667,
+        "ci": [
+          -0.085,
+          -0.0494
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r1 vs T8_glm53flash_r2": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 19,
+        "b_only_right": 30,
+        "mcnemar_p": 0.1524
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 37,
+        "b_only_right": 17,
+        "mcnemar_p": 0.0091
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0618,
+        "ci": [
+          -0.0792,
+          -0.0436
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r1 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field_ok": {
+        "n": 299,
+        "a_only_right": 19,
+        "b_only_right": 24,
+        "mcnemar_p": 0.5424
+      },
+      "level_ok": {
+        "n": 286,
+        "a_only_right": 32,
+        "b_only_right": 19,
+        "mcnemar_p": 0.0919
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0017,
+        "ci": [
+          -0.0181,
+          0.0139
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r2 vs T8_glm53flash_r1": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 17,
+        "b_only_right": 33,
+        "mcnemar_p": 0.0328
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 43,
+        "b_only_right": 23,
+        "mcnemar_p": 0.0187
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0667,
+        "ci": [
+          -0.0847,
+          -0.0497
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r2 vs T8_glm53flash_r2": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 19,
+        "b_only_right": 30,
+        "mcnemar_p": 0.1524
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 37,
+        "b_only_right": 17,
+        "mcnemar_p": 0.0091
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0618,
+        "ci": [
+          -0.0796,
+          -0.0445
+        ]
+      }
+    },
+    "4b_ckpt2100_T5_r2 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field_ok": {
+        "n": 299,
+        "a_only_right": 19,
+        "b_only_right": 24,
+        "mcnemar_p": 0.5424
+      },
+      "level_ok": {
+        "n": 286,
+        "a_only_right": 32,
+        "b_only_right": 19,
+        "mcnemar_p": 0.0919
+      },
+      "skill_f1_b_minus_a": {
+        "mean": -0.0017,
+        "ci": [
+          -0.0174,
+          0.0135
+        ]
+      }
+    },
+    "T8_glm53flash_r1 vs T8_glm53flash_r2": {
+      "field_ok": {
+        "n": 300,
+        "a_only_right": 13,
+        "b_only_right": 8,
+        "mcnemar_p": 0.3833
+      },
+      "level_ok": {
+        "n": 287,
+        "a_only_right": 25,
+        "b_only_right": 25,
+        "mcnemar_p": 1.0
+      },
+      "skill_f1_b_minus_a": {
+        "mean": 0.0049,
+        "ci": [
+          -0.0072,
+          0.0172
+        ]
+      }
+    },
+    "T8_glm53flash_r1 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field_ok": {
+        "n": 299,
+        "a_only_right": 26,
+        "b_only_right": 15,
+        "mcnemar_p": 0.1173
+      },
+      "level_ok": {
+        "n": 286,
+        "a_only_right": 32,
+        "b_only_right": 39,
+        "mcnemar_p": 0.4767
+      },
+      "skill_f1_b_minus_a": {
+        "mean": 0.065,
+        "ci": [
+          0.0469,
+          0.0827
+        ]
+      }
+    },
+    "T8_glm53flash_r2 vs teacher_deepseek-v4-flash_prompt1.2.0": {
+      "field_ok": {
+        "n": 299,
+        "a_only_right": 25,
+        "b_only_right": 19,
+        "mcnemar_p": 0.4514
+      },
+      "level_ok": {
+        "n": 286,
+        "a_only_right": 22,
+        "b_only_right": 29,
+        "mcnemar_p": 0.4011
+      },
+      "skill_f1_b_minus_a": {
+        "mean": 0.0602,
+        "ci": [
+          0.0424,
+          0.0768
+        ]
+      }
+    }
+  },
+  "iaa": {
+    "n": 67,
+    "field_kappa": 0.653,
+    "level_kappa": 0.4932,
+    "level_kappa_written": 0.7591,
+    "n_written": 34,
+    "level_kappa_judged": 0.1784,
+    "n_judged": 33,
+    "skills_f1_between_annotators": 0.3945
+  },
+  "level_basis_n": {
+    "judged": 129,
+    "written": 171
+  },
+  "gold_level_dist_judged": {
+    "junior": 67,
+    "intermediate": 37,
+    "insufficient_evidence": 12,
+    "senior": 11,
+    "expert": 1,
+    "intern": 1
+  }
+}

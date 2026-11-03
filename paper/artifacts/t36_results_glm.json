@@ -1,0 +1,366 @@
+{
+  "tag": "t36_results_glm",
+  "b_w1": "data\\t33\\glm_pool\\glm53flash_pool.jsonl",
+  "b_w2": "data\\t36\\glm_planted\\glm53flash_planted.jsonl",
+  "R": 200,
+  "family_size": 206,
+  "batching_check": {
+    "untouched_docs": 187,
+    "identical_skill_sets": 2,
+    "mean_jaccard": 0.3032
+  },
+  "detect_rate_on_planted": {
+    "飞书多维表格": {
+      "n": 25,
+      "rate": 0.96
+    },
+    "碳排放核算": {
+      "n": 50,
+      "rate": 0.38
+    },
+    "出海营销": {
+      "n": 25,
+      "rate": 0.36
+    },
+    "excel": {
+      "n": 50,
+      "rate": 0.74
+    },
+    "抖音电商": {
+      "n": 25,
+      "rate": 0.4
+    },
+    "钉钉宜搭": {
+      "n": 50,
+      "rate": 0.76
+    },
+    "项目管理": {
+      "n": 50,
+      "rate": 0.8
+    },
+    "数据分析": {
+      "n": 25,
+      "rate": 0.96
+    },
+    "sql": {
+      "n": 25,
+      "rate": 0.76
+    },
+    "ppt": {
+      "n": 50,
+      "rate": 0.7
+    },
+    "数据合规": {
+      "n": 50,
+      "rate": 0.4
+    },
+    "python": {
+      "n": 25,
+      "rate": 0.84
+    }
+  },
+  "remeasure_change": {
+    "飞书多维表格": 0.048,
+    "碳排放核算": 0.038,
+    "出海营销": 0.018,
+    "excel": 0.066,
+    "抖音电商": 0.02,
+    "钉钉宜搭": 0.076,
+    "项目管理": 0.096,
+    "数据分析": 0.04800000000000004,
+    "sql": 0.048,
+    "ppt": 0.062,
+    "数据合规": 0.04,
+    "python": 0.04000000000000001
+  },
+  "by_frac": {
+    "0.1": {
+      "naive": {
+        "power_seen": 0.6667,
+        "power_unseen": 1.0,
+        "false_changes_mean": 36.0
+      },
+      "remeasure": {
+        "power_seen": 0.8333,
+        "power_unseen": 1.0,
+        "false_changes_mean": 0.0
+      },
+      "bridge_only": {
+        "power_seen": 0.0,
+        "power_unseen": 0.0,
+        "false_changes_mean": 0.005
+      },
+      "bridge_ppi": {
+        "power_seen": 0.0,
+        "power_unseen": 0.0,
+        "false_changes_mean": 0.01
+      },
+      "bridge_reg": {
+        "power_seen": 0.0,
+        "power_unseen": 0.0,
+        "false_changes_mean": 0.005
+      },
+      "ratio": {
+        "power_seen": 0.0,
+        "power_unseen": 0.0,
+        "false_changes_mean": 0.005
+      },
+      "bridge_reg_estimate": {
+        "飞书多维表格": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.048,
+          "remeasure": 0.048
+        },
+        "碳排放核算": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.038,
+          "remeasure": 0.038
+        },
+        "出海营销": {
+          "expected": 0.018,
+          "bridge_reg_mean": 0.018,
+          "remeasure": 0.018
+        },
+        "excel": {
+          "expected": 0.074,
+          "bridge_reg_mean": 0.0673,
+          "remeasure": 0.066
+        },
+        "抖音电商": {
+          "expected": 0.02,
+          "bridge_reg_mean": 0.02,
+          "remeasure": 0.02
+        },
+        "钉钉宜搭": {
+          "expected": 0.076,
+          "bridge_reg_mean": 0.076,
+          "remeasure": 0.076
+        },
+        "项目管理": {
+          "expected": 0.08,
+          "bridge_reg_mean": 0.0961,
+          "remeasure": 0.096
+        },
+        "数据分析": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.0414,
+          "remeasure": 0.048
+        },
+        "sql": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.0504,
+          "remeasure": 0.048
+        },
+        "ppt": {
+          "expected": 0.07,
+          "bridge_reg_mean": 0.0642,
+          "remeasure": 0.062
+        },
+        "数据合规": {
+          "expected": 0.04,
+          "bridge_reg_mean": 0.04,
+          "remeasure": 0.04
+        },
+        "python": {
+          "expected": 0.042,
+          "bridge_reg_mean": 0.0455,
+          "remeasure": 0.04
+        }
+      }
+    },
+    "0.3": {
+      "naive": {
+        "power_seen": 0.6667,
+        "power_unseen": 1.0,
+        "false_changes_mean": 36.0
+      },
+      "remeasure": {
+        "power_seen": 0.8333,
+        "power_unseen": 1.0,
+        "false_changes_mean": 0.0
+      },
+      "bridge_only": {
+        "power_seen": 0.2042,
+        "power_unseen": 0.1667,
+        "false_changes_mean": 0.025
+      },
+      "bridge_ppi": {
+        "power_seen": 0.2133,
+        "power_unseen": 0.1667,
+        "false_changes_mean": 0.015
+      },
+      "bridge_reg": {
+        "power_seen": 0.2033,
+        "power_unseen": 0.1667,
+        "false_changes_mean": 0.015
+      },
+      "ratio": {
+        "power_seen": 0.2033,
+        "power_unseen": 0.1667,
+        "false_changes_mean": 0.015
+      },
+      "bridge_reg_estimate": {
+        "飞书多维表格": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.048,
+          "remeasure": 0.048
+        },
+        "碳排放核算": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.038,
+          "remeasure": 0.038
+        },
+        "出海营销": {
+          "expected": 0.018,
+          "bridge_reg_mean": 0.018,
+          "remeasure": 0.018
+        },
+        "excel": {
+          "expected": 0.074,
+          "bridge_reg_mean": 0.0671,
+          "remeasure": 0.066
+        },
+        "抖音电商": {
+          "expected": 0.02,
+          "bridge_reg_mean": 0.02,
+          "remeasure": 0.02
+        },
+        "钉钉宜搭": {
+          "expected": 0.076,
+          "bridge_reg_mean": 0.076,
+          "remeasure": 0.076
+        },
+        "项目管理": {
+          "expected": 0.08,
+          "bridge_reg_mean": 0.0951,
+          "remeasure": 0.096
+        },
+        "数据分析": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.0509,
+          "remeasure": 0.048
+        },
+        "sql": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.0489,
+          "remeasure": 0.048
+        },
+        "ppt": {
+          "expected": 0.07,
+          "bridge_reg_mean": 0.0622,
+          "remeasure": 0.062
+        },
+        "数据合规": {
+          "expected": 0.04,
+          "bridge_reg_mean": 0.04,
+          "remeasure": 0.04
+        },
+        "python": {
+          "expected": 0.042,
+          "bridge_reg_mean": 0.0407,
+          "remeasure": 0.04
+        }
+      }
+    },
+    "0.5": {
+      "naive": {
+        "power_seen": 0.6667,
+        "power_unseen": 1.0,
+        "false_changes_mean": 36.0
+      },
+      "remeasure": {
+        "power_seen": 0.8333,
+        "power_unseen": 1.0,
+        "false_changes_mean": 0.0
+      },
+      "bridge_only": {
+        "power_seen": 0.545,
+        "power_unseen": 0.6667,
+        "false_changes_mean": 0.075
+      },
+      "bridge_ppi": {
+        "power_seen": 0.585,
+        "power_unseen": 0.6667,
+        "false_changes_mean": 0.01
+      },
+      "bridge_reg": {
+        "power_seen": 0.6408,
+        "power_unseen": 0.6667,
+        "false_changes_mean": 0.015
+      },
+      "ratio": {
+        "power_seen": 0.5025,
+        "power_unseen": 0.6667,
+        "false_changes_mean": 0.1
+      },
+      "bridge_reg_estimate": {
+        "飞书多维表格": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.048,
+          "remeasure": 0.048
+        },
+        "碳排放核算": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.038,
+          "remeasure": 0.038
+        },
+        "出海营销": {
+          "expected": 0.018,
+          "bridge_reg_mean": 0.018,
+          "remeasure": 0.018
+        },
+        "excel": {
+          "expected": 0.074,
+          "bridge_reg_mean": 0.0664,
+          "remeasure": 0.066
+        },
+        "抖音电商": {
+          "expected": 0.02,
+          "bridge_reg_mean": 0.02,
+          "remeasure": 0.02
+        },
+        "钉钉宜搭": {
+          "expected": 0.076,
+          "bridge_reg_mean": 0.076,
+          "remeasure": 0.076
+        },
+        "项目管理": {
+          "expected": 0.08,
+          "bridge_reg_mean": 0.096,
+          "remeasure": 0.096
+        },
+        "数据分析": {
+          "expected": 0.048,
+          "bridge_reg_mean": 0.0475,
+          "remeasure": 0.048
+        },
+        "sql": {
+          "expected": 0.038,
+          "bridge_reg_mean": 0.0482,
+          "remeasure": 0.048
+        },
+        "ppt": {
+          "expected": 0.07,
+          "bridge_reg_mean": 0.0624,
+          "remeasure": 0.062
+        },
+        "数据合规": {
+          "expected": 0.04,
+          "bridge_reg_mean": 0.04,
+          "remeasure": 0.04
+        },
+        "python": {
+          "expected": 0.042,
+          "bridge_reg_mean": 0.0399,
+          "remeasure": 0.04
+        }
+      }
+    }
+  },
+  "H6_seen_vs_unseen_detection": {
+    "seen": 0.7822,
+    "unseen": 0.5333,
+    "z": 5.564,
+    "one_sided_p": 0.0
+  }
+}
