@@ -5,7 +5,8 @@
 （[`figures/...`]）；第一行的内部标题换成
 「> Working title:」那一行的工作标题，「> Alternative:」那一行放在标题下面。
 保留的：正文里作为例子的中文技能名（中文字体回退到宋体）。
-图：正文里「**Figure N.** 图说」那一段之前插入 figures/figN_*.png（只插正文引用的图）。
+图：正文里「**Figure N.** 图说」那一段之前插入图片：图说末尾写了文件位置（[`figures/xxx.pdf`]）就用同名的 png，
+没写才用 figures/figN_*.png（只插正文引用的图）。
 编号列表照原文的数字写（不用 Word 的自动编号，免得两个列表接着编号）；参考文献用悬挂缩进、不加项目符号。
 另写一份去掉批注的 Markdown（与 .docx 同名的 .md），给别的 AI 审稿用。
 写完核对：Word 里的文字与原文去掉标记后的文字逐段相同；Word 里剩下的字面星号逐个列出（应当只有 n* 这类记号）。
@@ -34,7 +35,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 # 行内标记：`代码`、**粗体**、*斜体*。斜体的星号前后不能紧挨字母数字，所以 n* 这类记号不会被当成斜体
 TOKEN = re.compile(r"(`[^`]+`)|(\*\*(?=\S).+?(?<=\S)\*\*)|((?<![\w*])\*(?=[^\s*]).+?(?<=[^\s*])\*(?![\w*]))")
-FIG_NOTE = re.compile(r"\s*\[`figures/[^`]+`\]")          # 图说末尾给自己看的文件位置
+FIG_NOTE = re.compile(r"\s*\[`(figures/[^`]+)`\]")        # 图说末尾给自己看的文件位置：用它找图，导出时去掉
 BODY, EAST, MATH, MONO = "Times New Roman", "SimSun", "Cambria Math", "Consolas"
 TEXT_WIDTH_CM = 16.0
 
@@ -206,7 +207,7 @@ def blocks(lines: list):
         elif line.startswith("  "):
             out.append(("formula", s))
         else:
-            out.append(("para", FIG_NOTE.sub("", s)))
+            out.append(("para", s))
         i += 1
     return out
 
@@ -268,11 +269,15 @@ def build(src: str, dst: str, date: str) -> dict:
             expect.append(plain(x))
             md += ["", f"  {x}", ""]
         else:
+            note = FIG_NOTE.search(x)
+            x = FIG_NOTE.sub("", x)
             m = re.match(r"\*\*Figure (\d+)\.\*\*", x)
             if m:
-                f = figure_file(fig_dir, m.group(1))
-                if not f:
-                    raise SystemExit(f"图 {m.group(1)} 在 {fig_dir} 里找不到 fig{m.group(1)}_*.png")
+                # 图说末尾写了文件位置就按它找（图号可以重排）；没写才按图号找 figN_*.png
+                f = os.path.join(os.path.dirname(fig_dir), os.path.splitext(note.group(1))[0] + ".png") if note else \
+                    figure_file(fig_dir, m.group(1))
+                if not f or not os.path.exists(f):
+                    raise SystemExit(f"图 {m.group(1)} 找不到图片文件：{f}")
                 doc.add_picture(f, width=Cm(TEXT_WIDTH_CM))
                 doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 figs.append(os.path.basename(f))
