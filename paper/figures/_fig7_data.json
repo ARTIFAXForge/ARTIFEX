@@ -6,7 +6,7 @@
    "data": "pool",
    "kind": "switch",
    "n_docs": 4774,
-   "source": "artifacts/t42_h8_glm.json",
+   "source": "artifacts/t42_h8_glm.json: H8c.categories",
    "categories": {
     "character": {
      "diff": -0.1839,
@@ -36,7 +36,7 @@
    "data": "pool",
    "kind": "switch",
    "n_docs": 4774,
-   "source": "artifacts/t42_h8_4b.json",
+   "source": "artifacts/t42_h8_4b.json: H8c.categories",
    "categories": {
     "character": {
      "diff": 0.0235,
@@ -66,7 +66,7 @@
    "data": "T5",
    "kind": "switch",
    "n_docs": 300,
-   "source": "artifacts/t46_u1.json",
+   "source": "artifacts/t46_u1.json: h8.H8c.categories",
    "categories": {
     "character": {
      "diff": -0.14,
@@ -96,7 +96,7 @@
    "data": "T5",
    "kind": "switch",
    "n_docs": 300,
-   "source": "artifacts/t54_definition_arm.json",
+   "source": "artifacts/t54_definition_arm.json: descriptive.h8c_def",
    "categories": {
     "software": {
      "diff": 0.0167,
@@ -126,7 +126,7 @@
    "data": "T5",
    "kind": "switch",
    "n_docs": 299,
-   "source": "artifacts/t46_u2.json",
+   "source": "artifacts/t46_u2.json: h8.H8c.categories",
    "categories": {
     "social": {
      "diff": 0.0368,
@@ -156,7 +156,7 @@
    "data": "T5",
    "kind": "switch",
    "n_docs": 299,
-   "source": "artifacts/t46_u2n.json",
+   "source": "artifacts/t46_u2n.json: h8.H8c.categories",
    "categories": {
     "social": {
      "diff": 0.0502,
@@ -186,7 +186,7 @@
    "data": "T5",
    "kind": "switch",
    "n_docs": 299,
-   "source": "artifacts/t58_pipeline_switch.json",
+   "source": "artifacts/t58_pipeline_switch.json: descriptive.h8.H8c.categories",
    "categories": {
     "character": {
      "diff": 0.204,
@@ -216,7 +216,7 @@
    "data": "T5",
    "kind": "rerun",
    "n_docs": 300,
-   "source": "computed here: T8_glm53flash_r1 vs T8_glm53flash_r2",
+   "source": "computed here: T8_glm53flash_r1 vs T8_glm53flash_r2; copied from the previous figures/_fig7_data.json (the frozen category file is only on the user's computer)",
    "categories": {
     "character": {
      "diff": -0.0267,
@@ -246,7 +246,7 @@
    "data": "SkillSpan",
    "kind": "switch",
    "n_docs": 263,
-   "source": "artifacts/t47_e2_ss.json",
+   "source": "artifacts/t47_e2_ss.json: E_H8c.categories",
    "categories": {
     "social": {
      "diff": 0.1065,
@@ -276,7 +276,7 @@
    "data": "NYC Jobs",
    "kind": "switch",
    "n_docs": 1315,
-   "source": "artifacts/t47_e2_nyc.json",
+   "source": "artifacts/t47_e2_nyc.json: E_H8c.categories",
    "categories": {
     "character": {
      "diff": 0.0806,
@@ -306,7 +306,7 @@
    "data": "USAJOBS",
    "kind": "switch",
    "n_docs": 1000,
-   "source": "artifacts/t47_e2_uj.json",
+   "source": "artifacts/t47_e2_uj.json: E_H8c.categories",
    "categories": {
     "social": {
      "diff": 0.157,
@@ -336,7 +336,7 @@
    "data": "SkillSpan",
    "kind": "switch",
    "n_docs": 261,
-   "source": "artifacts/t47_e2_ss_qwen.json",
+   "source": "artifacts/t47_e2_ss_qwen.json: E_H8c.categories",
    "categories": {
     "social": {
      "diff": 0.1456,
@@ -366,7 +366,7 @@
    "data": "NYC Jobs",
    "kind": "switch",
    "n_docs": 1291,
-   "source": "artifacts/t47_e2_nyc_qwen.json",
+   "source": "artifacts/t47_e2_nyc_qwen.json: E_H8c.categories",
    "categories": {
     "social": {
      "diff": 0.0627,
@@ -396,7 +396,7 @@
    "data": "USAJOBS",
    "kind": "switch",
    "n_docs": 979,
-   "source": "artifacts/t47_e2_uj_qwen.json",
+   "source": "artifacts/t47_e2_uj_qwen.json: E_H8c.categories",
    "categories": {
     "social": {
      "diff": 0.1256,
@@ -416,6 +416,216 @@
     "software": {
      "diff": 0.001,
      "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B, definitions stated",
+   "data": "SkillSpan",
+   "kind": "switch",
+   "n_docs": 260,
+   "source": "artifacts/t60_english_definition.json: per_data.ss.def_e2.categories",
+   "categories": {
+    "social": {
+     "diff": 0.0615,
+     "p": 0.0195,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.0346,
+     "p": 0.272,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0154,
+     "p": 0.424,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0077,
+     "p": 0.754,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B, definitions stated",
+   "data": "NYC Jobs",
+   "kind": "switch",
+   "n_docs": 1289,
+   "source": "artifacts/t60_english_definition.json: per_data.nyc.def_e2.categories",
+   "categories": {
+    "computer": {
+     "diff": 0.0411,
+     "p": 2.82e-05,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0101,
+     "p": 0.436,
+     "significant": false
+    },
+    "social": {
+     "diff": -0.0047,
+     "p": 0.766,
+     "significant": false
+    },
+    "software": {
+     "diff": -0.0023,
+     "p": 0.775,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen2.5-7B → Qwen3-8B, definitions stated",
+   "data": "USAJOBS",
+   "kind": "switch",
+   "n_docs": 959,
+   "source": "artifacts/t60_english_definition.json: per_data.uj.def_e2.categories",
+   "categories": {
+    "social": {
+     "diff": 0.0761,
+     "p": 8.12e-07,
+     "significant": true
+    },
+    "computer": {
+     "diff": 0.0104,
+     "p": 0.212,
+     "significant": false
+    },
+    "character": {
+     "diff": 0.0146,
+     "p": 0.282,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.001,
+     "p": 1.0,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3-8B, bf16 → AWQ 4-bit",
+   "data": "NYC Jobs",
+   "kind": "switch",
+   "n_docs": 1297,
+   "source": "artifacts/t62_quantization.json: descriptive.nyc.categories",
+   "categories": {
+    "social": {
+     "diff": -0.0439,
+     "p": 2.94e-06,
+     "significant": true
+    },
+    "character": {
+     "diff": -0.0146,
+     "p": 0.118,
+     "significant": false
+    },
+    "software": {
+     "diff": -0.0015,
+     "p": 0.832,
+     "significant": false
+    },
+    "computer": {
+     "diff": 0.0015,
+     "p": 0.91,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3-8B → Qwen3.5-9B (exploratory)",
+   "data": "SkillSpan",
+   "kind": "switch",
+   "n_docs": 260,
+   "source": "artifacts/t47_e2_ss_qwen35.json: E_H8c.categories",
+   "categories": {
+    "software": {
+     "diff": 0.0615,
+     "p": 0.000145,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0615,
+     "p": 0.0402,
+     "significant": false
+    },
+    "social": {
+     "diff": 0.0423,
+     "p": 0.0989,
+     "significant": false
+    },
+    "computer": {
+     "diff": 0.0231,
+     "p": 0.18,
+     "significant": false
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3-8B → Qwen3.5-9B (exploratory)",
+   "data": "NYC Jobs",
+   "kind": "switch",
+   "n_docs": 1303,
+   "source": "artifacts/t47_e2_nyc_qwen35.json: E_H8c.categories",
+   "categories": {
+    "computer": {
+     "diff": 0.0821,
+     "p": 8.61e-24,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.0476,
+     "p": 1.65e-15,
+     "significant": true
+    },
+    "character": {
+     "diff": 0.0944,
+     "p": 3.72e-15,
+     "significant": true
+    },
+    "social": {
+     "diff": 0.0744,
+     "p": 3.74e-12,
+     "significant": true
+    }
+   }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3-8B → Qwen3.5-9B (exploratory)",
+   "data": "USAJOBS",
+   "kind": "switch",
+   "n_docs": 995,
+   "source": "artifacts/t47_e2_uj_qwen35.json: E_H8c.categories",
+   "categories": {
+    "character": {
+     "diff": 0.0704,
+     "p": 3.67e-08,
+     "significant": true
+    },
+    "computer": {
+     "diff": 0.0271,
+     "p": 0.00155,
+     "significant": true
+    },
+    "software": {
+     "diff": 0.005,
+     "p": 0.18,
+     "significant": false
+    },
+    "social": {
+     "diff": 0.0121,
+     "p": 0.439,
      "significant": false
     }
    }
@@ -449,10 +659,40 @@
      "significant": false
     }
    }
+  },
+  {
+   "group": "en",
+   "label": "Qwen3.5-9B run twice",
+   "data": "NYC Jobs",
+   "kind": "rerun",
+   "n_docs": 1315,
+   "source": "computed here: nyc_qwen35_9b_r1 vs nyc_qwen35_9b_r2",
+   "categories": {
+    "character": {
+     "diff": 0.0068,
+     "p": 0.163,
+     "significant": false
+    },
+    "social": {
+     "diff": 0.0023,
+     "p": 0.701,
+     "significant": false
+    },
+    "computer": {
+     "diff": -0.0015,
+     "p": 0.727,
+     "significant": false
+    },
+    "software": {
+     "diff": 0.0008,
+     "p": 1.0,
+     "significant": false
+    }
+   }
   }
  ],
  "pending": [],
  "meta": {
-  "run_at": "2026-11-03T07:21:18"
+  "run_at": "2026-11-04T07:58:36"
  }
 }

@@ -8,9 +8,11 @@
         T5 上 GLM-4.7 → GLM-5.3（t46_u1）、同一对加了定义（t54 的 h8c_def）、
         7 月的 DeepSeek → 现在用同一个名字调用（t46_u2）和它关思考的附带一轮（t46_u2n）、
         同一个 GLM-5.3 从 7 月流程换成团队现行流程（t58_pipeline_switch，11-03 加）
-  英文：GLM-4.7 → GLM-5.3、Qwen2.5-7B → Qwen3-8B，各在 SkillSpan、NYC Jobs、USAJOBS 上（t47_e2_*）
-另有两行灰色参照：同一模型跑两遍（T5 上 GLM-5.3 r1 对 r2，NYC 上 Qwen3-8B r1 对 r2）。这两行的类别差以前没算过，
-在这里用登记过的同一套代码（t42 的 h8()、t47 的 e2()）第一次算，只描述，不是检验。
+  英文：GLM-4.7 → GLM-5.3、Qwen2.5-7B → Qwen3-8B，各在 SkillSpan、NYC Jobs、USAJOBS 上（t47_e2_*）；
+        11-04 加：同一对 Qwen 加了定义（t60 的 per_data.*.def_e2，三份数据）、Qwen3-8B bf16 → 官方 AWQ 4 位（t62 的
+        descriptive.nyc，只有 NYC）、Qwen3-8B → Qwen3.5-9B（t47_e2_*_qwen35，T61 改动 1，探索性，三份数据）
+另有灰色参照：同一模型跑两遍（T5 上 GLM-5.3 r1 对 r2，NYC 上 Qwen3-8B r1 对 r2，11-04 加 NYC 上 Qwen3.5-9B r1 对 r2）。
+这几行的类别差以前没算过，在这里用登记过的同一套代码（t42 的 h8()、t47 的 e2()）第一次算，只描述，不是检验。
 
 分两步，因为算参照行要后端的 Python（artifex），作图要装了 matplotlib 的 Python：
   python scripts/s5e_figure_category_shifts.py --data   （后端 Python）→ figures/_fig7_data.json
@@ -38,7 +40,8 @@ INK, INK2, GRID, REST = "#0b0b0b", "#52514e", "#e6e5e1", "#8f8d87"
 SOFT, TECH = "#eb6834", "#2a78d6"
 PANELS = (("social", "Social (soft)", SOFT), ("character", "Character (soft)", SOFT),
           ("computer", "Computer (technical)", TECH), ("software", "Software (technical)", TECH))
-# (组, 这一对, 数据, 结果文件, 文件里类别表的位置, 种类)；文件不在（4B 那次分析还没做）就先跳过这一行
+# (组, 这一对, 数据, 结果文件, 文件里类别表的位置, 种类[, 文件里岗位数的位置])；文件不在（4B 那次分析还没做）就先跳过这一行。
+# 没写岗位数的位置就取顶层的 n_docs（是字典时取 "def"）。参照行没有结果文件，「位置」一栏写 reference_rows() 里的键。
 ROWS = (
     ("zh", "DeepSeek → GLM-5.3", "pool", "t42_h8_glm.json", ("H8c", "categories"), "switch"),
     ("zh", "DeepSeek → 4B student (distilled)", "pool", "t42_h8_4b.json", ("H8c", "categories"), "switch"),
@@ -48,14 +51,26 @@ ROWS = (
     ("zh", "DeepSeek July → same name, thinking off", "T5", "t46_u2n.json", ("h8", "H8c", "categories"), "switch"),
     ("zh", "GLM-5.3, July pipeline → current pipeline", "T5", "t58_pipeline_switch.json", ("descriptive", "h8", "H8c", "categories"),
      "switch"),
-    ("zh", "GLM-5.3 run twice", "T5", None, None, "rerun"),
+    ("zh", "GLM-5.3 run twice", "T5", None, "zh", "rerun"),
     ("en", "GLM-4.7 → GLM-5.3", "SkillSpan", "t47_e2_ss.json", ("E_H8c", "categories"), "switch"),
     ("en", "GLM-4.7 → GLM-5.3", "NYC Jobs", "t47_e2_nyc.json", ("E_H8c", "categories"), "switch"),
     ("en", "GLM-4.7 → GLM-5.3", "USAJOBS", "t47_e2_uj.json", ("E_H8c", "categories"), "switch"),
     ("en", "Qwen2.5-7B → Qwen3-8B", "SkillSpan", "t47_e2_ss_qwen.json", ("E_H8c", "categories"), "switch"),
     ("en", "Qwen2.5-7B → Qwen3-8B", "NYC Jobs", "t47_e2_nyc_qwen.json", ("E_H8c", "categories"), "switch"),
     ("en", "Qwen2.5-7B → Qwen3-8B", "USAJOBS", "t47_e2_uj_qwen.json", ("E_H8c", "categories"), "switch"),
-    ("en", "Qwen3-8B run twice", "NYC Jobs", None, None, "rerun"),
+    ("en", "Qwen2.5-7B → Qwen3-8B, definitions stated", "SkillSpan", "t60_english_definition.json",
+     ("per_data", "ss", "def_e2", "categories"), "switch", ("per_data", "ss", "n_docs_def")),
+    ("en", "Qwen2.5-7B → Qwen3-8B, definitions stated", "NYC Jobs", "t60_english_definition.json",
+     ("per_data", "nyc", "def_e2", "categories"), "switch", ("per_data", "nyc", "n_docs_def")),
+    ("en", "Qwen2.5-7B → Qwen3-8B, definitions stated", "USAJOBS", "t60_english_definition.json",
+     ("per_data", "uj", "def_e2", "categories"), "switch", ("per_data", "uj", "n_docs_def")),
+    ("en", "Qwen3-8B, bf16 → AWQ 4-bit", "NYC Jobs", "t62_quantization.json", ("descriptive", "nyc", "categories"), "switch",
+     ("Q2", "n_docs")),
+    ("en", "Qwen3-8B → Qwen3.5-9B (exploratory)", "SkillSpan", "t47_e2_ss_qwen35.json", ("E_H8c", "categories"), "switch"),
+    ("en", "Qwen3-8B → Qwen3.5-9B (exploratory)", "NYC Jobs", "t47_e2_nyc_qwen35.json", ("E_H8c", "categories"), "switch"),
+    ("en", "Qwen3-8B → Qwen3.5-9B (exploratory)", "USAJOBS", "t47_e2_uj_qwen35.json", ("E_H8c", "categories"), "switch"),
+    ("en", "Qwen3-8B run twice", "NYC Jobs", None, "en", "rerun"),
+    ("en", "Qwen3.5-9B run twice", "NYC Jobs", None, "en35", "rerun"),
 )
 GROUPS = (("zh", "Chinese postings"), ("en", "English postings"))
 
@@ -73,44 +88,60 @@ def pick(cats: list) -> dict:
 
 
 def reference_rows() -> dict:
-    """两行同一模型重跑（只描述）：中文用 t46 的口径和 t42 的 h8()，英文用 t47 的 e2()，和对应的换尺子行同一套代码。"""
+    """同一模型重跑的几行（只描述）：中文用 t46 的口径和 t42 的 h8()，英文用 t47 的 e2()，和对应的换尺子行同一套代码。
+    英文两行：NYC 上 Qwen3-8B r1 对 r2（t47_e2_nyc_qwen 记着的那一对重跑），Qwen3.5-9B r1 对 r2（t47_e2_nyc_qwen35 记着的）。"""
     t46 = _load("t46", "t46_t5_pairs.py")
     t47 = _load("t47", "t47_english_pairs.py")
-    preds = t46.t17.load_predictions()
-    r1, r2 = t46.BASELINE
-    ids = sorted(set(preds[r1]) & set(preds[r2]))
-    group_of = json.load(io.open(t46.t42.CATS, encoding="utf-8"))["group_of_skill"]
-    A = [t46.t42.t34.names(preds[r1][i].get("skills")) for i in ids]
-    B = [t46.t42.t34.names(preds[r2][i].get("skills")) for i in ids]
-    zh = {"n_docs": len(ids), "a": r1, "b": r2, "categories": t46.t42.h8(A, B, group_of)["H8c"]["categories"]}
-    q = json.load(io.open(os.path.join(paths.ARTIFACTS, "t47_e2_nyc_qwen.json"), encoding="utf-8"))
+    if os.path.exists(t46.t42.CATS):
+        preds = t46.t17.load_predictions()
+        r1, r2 = t46.BASELINE
+        ids = sorted(set(preds[r1]) & set(preds[r2]))
+        group_of = json.load(io.open(t46.t42.CATS, encoding="utf-8"))["group_of_skill"]
+        A = [t46.t42.t34.names(preds[r1][i].get("skills")) for i in ids]
+        B = [t46.t42.t34.names(preds[r2][i].get("skills")) for i in ids]
+        out = {"zh": {"n_docs": len(ids), "source": f"computed here: {r1} vs {r2}",
+                      "categories": t46.t42.h8(A, B, group_of)["H8c"]["categories"]}}
+    else:   # 冻结的 200 技能类别表是 t33 文档池数据，只在用户本机：沿用上一次 --data 在本机算出、11-01 已登记的那一行
+        prev = next(r for r in json.load(io.open(DATA_JSON, encoding="utf-8"))["rows"] if r["group"] == "zh" and r["kind"] == "rerun")
+        src = prev["source"]
+        if "copied from" not in src:
+            src += "; copied from the previous figures/_fig7_data.json (the frozen category file is only on the user's computer)"
+        out = {"zh": {"n_docs": prev["n_docs"], "source": src, "categories": [{"unit": u, **v} for u, v in prev["categories"].items()]}}
     order = [json.loads(l)["record_id"] for l in io.open(os.path.join(t47.EN, t47.DATA["nyc"][0]), encoding="utf-8") if l.strip()]
-    (ra, _), (rb, _) = t47.readings(q["b"]), t47.readings(q["rerun"])
-    eids = [i for i in order if i in ra and i in rb]
-    en = {"n_docs": len(eids), "a": q["b"], "b": q["rerun"],
-          "categories": t47.e2([ra[i] for i in eids], [rb[i] for i in eids])["E_H8c"]["categories"]}
-    return {"zh": zh, "en": en}
+    for key, file in (("en", "t47_e2_nyc_qwen.json"), ("en35", "t47_e2_nyc_qwen35.json")):
+        q = json.load(io.open(os.path.join(paths.ARTIFACTS, file), encoding="utf-8"))
+        (ra, _), (rb, _) = t47.readings(q["b"]), t47.readings(q["rerun"])
+        eids = [i for i in order if i in ra and i in rb]
+        out[key] = {"n_docs": len(eids), "source": f"computed here: {q['b']} vs {q['rerun']}",
+                    "categories": t47.e2([ra[i] for i in eids], [rb[i] for i in eids])["E_H8c"]["categories"]}
+    return out
+
+
+def at(d, keys):
+    for k in keys:
+        d = d[k]
+    return d
 
 
 def collect() -> int:
     rows, pending, ref = [], [], reference_rows()
-    for group, label, data, file, where, kind in ROWS:
+    for group, label, data, file, where, kind, *n_at in ROWS:
         if file is None:
-            r = ref[group]
+            r = ref[where]
             rows.append({"group": group, "label": label, "data": data, "kind": kind, "n_docs": r["n_docs"],
-                         "source": f"computed here: {r['a']} vs {r['b']}", "categories": pick(r["categories"])})
+                         "source": r["source"], "categories": pick(r["categories"])})
             continue
         p = os.path.join(paths.ARTIFACTS, file)
         if not os.path.exists(p):
             pending.append(file)
             continue
         d = json.load(io.open(p, encoding="utf-8"))
-        cats = d
-        for k in where:
-            cats = cats[k]
-        n = d["n_docs"]["def"] if isinstance(d["n_docs"], dict) else d["n_docs"]
+        if n_at:
+            n = at(d, n_at[0])
+        else:
+            n = d["n_docs"]["def"] if isinstance(d["n_docs"], dict) else d["n_docs"]
         rows.append({"group": group, "label": label, "data": data, "kind": kind, "n_docs": n,
-                     "source": f"artifacts/{file}", "categories": pick(cats)})
+                     "source": f"artifacts/{file}: {'.'.join(where)}", "categories": pick(at(d, where))})
     out = {"rows": rows, "pending": pending, "meta": {"run_at": datetime.datetime.now().isoformat(timespec="seconds")}}
     os.makedirs(FIG, exist_ok=True)
     json.dump(out, io.open(DATA_JSON, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -178,8 +209,8 @@ def draw() -> int:
                Line2D([], [], ls="", marker="o", ms=4.5, mfc="white", mec=REST, label="grey: same model run twice (reference)")]
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, fontsize=6.5, handletextpad=0.3)
     fig.text(fx, -0.1, "Each row compares two instruments on the same postings (count in brackets: postings both read). Categories follow "
-             "Deming and Kahn; a posting\ncounts for a category if the instrument extracted at least one skill in it. The two grey rows "
-             "are descriptive and were computed for this figure.", fontsize=6, color=INK2, va="top")
+             "Deming and Kahn; a posting\ncounts for a category if the instrument extracted at least one skill in it. The grey rows "
+             "are descriptive and were computed for this figure; the Qwen3.5-9B rows are exploratory.", fontsize=6, color=INK2, va="top")
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(FIG, f"fig7_category_shifts.{ext}"))
     plt.close(fig)
