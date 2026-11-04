@@ -1,4 +1,4 @@
-# 论文工作交接（2026-11-04 15:42 更新；上一版 11-03 22:19）
+# 论文工作交接（2026-11-04 16:48 更新；上一版 11-04 15:42）
 
 接手的会话（Claude 云端或换号）先读完这一页再动手。个人筹备文档（11 号事实、17 号蓝图、18 号状态、19 号审稿意见）只在用户本机，不进仓库；需要的规矩、状态和待办都抄在这里。总索引见 `README.md`。
 
@@ -56,9 +56,15 @@
 - **登记表**：最后几条依次是：
   - 11-04 14:03、14:07：T65 的计划和画图脚本；
   - 15:30：看结果前的说明；
-  - 15:33：结果校验值和判定。
+  - 15:33：结果校验值和判定；
+  - 15:56–15:59：图 2（fig7）脚本改动、一次崩溃的修复（类别表只在本机，中文重跑参照沿用 11-01 登记的数）、输出校验值和新看到的 Qwen3.5-9B 重跑参照行；
+  - 16:12–16:13：换尺子轻重图的双栏版（`--compact`，只读已有数据、不重算）和输出校验值。
+- **图**：
+  - 图 2（`figures/fig7_category_shifts.*`）已重画：加了 T60 补定义三行、T62 量化（NYC）一行、C2 三行（探索性）和 Qwen3.5-9B 重跑参照一行，共 23 行。
+  - 图 1 的双栏版 `figures/fig_ladder_compact.*`：给 LaTeX 用，原来的 `fig_ladder.*` 不动。
 - **初稿**：
-  - `drafts/draft_v3.md`：用户还没审。最新的会议版，加了这批结果，也改了 1b 里定下的那几处。干净版是 `drafts/draft_v3_clean.{pdf,docx,md}`。
+  - `drafts/draft_v3.md`：长版，用户 11-04 审完。11-04 下午又改了：图 2 图说；表 1 补上漏列的检验（E3b、U2c、U1b/U2b 的 H8a/H8b、H4 分两对、T54 D2/D3、T57 L3、T60 D3），图注改成「每一项有事先判定规则的检验」；附录 A 加了登记时间线表 A1；附录 I 补回 Said & Villaneau (2026)。干净版 `drafts/draft_v3_clean.{pdf,docx,md}` 已按这一版重新导出（PDF 21 页，LibreOffice 转的）。
+  - `latex/main.tex`：会议版，用户 11-04 审完。ACL 官方模板（`acl.sty`、`acl_natbib.bst` 原样从 acl-org/acl-style-files 取来，没改），用 `[preprint]` 选项：作者栏照用户的意思写「保留」（`CJKutf8` 排中文），不出「Anonymous ACL submission」，有页码、没有行号；真投稿时改回 `[review]`。`references.bib` 照抄 v3 的文献表，未核实的 10 条标了 unverified。正文 8 页（局限性从第 9 页开始），全文 17 页。比长版删了重复、细节挪进附录；正文的检验表只列主要主张（LaTeX 按出现顺序编号，所以是表 3），次要检验放附录表 5；新加附录 L 放挪出来的细节。在 `latex/` 下编译：`pdflatex main && bibtex main && pdflatex main && pdflatex main`，图从 `../figures/` 读。
   - `drafts/draft_v2.md`：上一版，原样保留。
   - `drafts/draft_v1_reframed.md`：长版底稿，细节数字都在这里。
   - 思路记录：`drafts/ideas_2026-11-03.md`。
@@ -72,28 +78,15 @@
 
 ## 待办（按顺序）
 
-1. **等用户审 v3 初稿**。11-04 晚上已按用户意见改成「主次分明」：正文以主线为主，补救实验的细节挪到附录 K；失败的检验一条不删，表 1 照列。用户问过能不能少写不利的结果，结论是：可以主次分明，不能删、不能改写登记过的结果。重点看：
-   - 摘要；
-   - 三条贡献；
-   - §2 的「翻转之和与之差」和表 2；
-   - §5「提示词能缩小、不能消除」那一段（表在附录 K）；
-   - 表 1。
-   按意见改。
-2. **压到 8 页并换 ACL LaTeX 模板**：v3 正文约 6,950 词（含表），估计 10 页左右。压法见 v3 开头的中文说明：
-   - 表 1 正文只留主要主张；
-   - 图 2 挪进附录；
-   - 几段细节挪进附录。
-3. **核实参考文献**：
+1. **核实参考文献**（用户 11-04 已在网络设置里放开全部域名；那个会话是放开之前开的，还是连不上，新开的会话应该能连）：
    - v2 新加的 5 条：Benjamini & Hochberg 1995、Demszky 等 2020、Kwon 等 2023、Qwen2.5 和 Qwen3 技术报告；
    - v3 新加、标 † 的 5 条：Forman 2008、Esuli 等 2023、Gao 等 2025、Yan 等 2021、Xie 等 2021。
-   只信原始页面。云端会话访问不了 arXiv、ACL Anthology、doi.org，要在环境的网络设置里放行这三个域名，或者在本机做。
-4. **重画图 2**（`scripts/s5e_figure_category_shifts.py`）：加上 T60 英文补定义臂、T62 量化（NYC）、C2 的几行。改脚本要在登记表里记一行。
-5. **本机跑 `t48_english_e1.py --pair qwen35`**：探索性，只跑一次，登记结果校验值。
-6. **附录 A 的登记时间线表**：从 `data/t33/plan_sha256.txt` 整理每项的计划登记时间、运行时间和分析时间。
-7. **要用户定的**：
-   - 投稿赛道和时间：和吕老师商量后定；
-   - 作者栏：最后处理。
-8. **可选**：
+   只信原始页面（出版社页、doi.org、ACL Anthology、arXiv、OpenReview、CVF）。核实一条，就去掉 v3 里的 † 和 `latex/references.bib` 里的 unverified，标题、作者、年份、卷期页码不对就照原始页面改，两版一起改，再重编 PDF、重导干净版。
+   下面这些线索是凭记忆写的，只用来找页面，不能当核实结果：Benjamini & Hochberg 的 doi 可能是 10.1111/j.2517-6161.1995.tb02031.x；Demszky 等在 ACL Anthology 的编号可能是 2020.acl-main.372；Kwon 等（vLLM、PagedAttention）有 arXiv 2309.06180；Gao 等有 arXiv 2410.20247；Forman 2008 在 Data Mining and Knowledge Discovery；Esuli 等是 Springer 的 The Information Retrieval Series；Yan 等在 CVF 的 CVPR 2021 开放论文集；Xie 等在 ACL Anthology 的 ACL-IJCNLP 2021 长文。
+2. **补跑 `t48_english_e1.py --pair qwen35`**：探索性，只跑一次。做法见 `local_run_t48_qwen35.md`：本机跑（交给本机的 Claude Code 或自己照命令跑），或者交给网络放开以后新开的云端会话（要下 bge-m3）。结果出来以后写进 v3 和会议版的附录 G，删掉两版局限性里「Its SkillSpan agreement ladder has not been computed yet」那句。
+3. **和吕老师商量**：投稿赛道和时间。作者栏用户 11-04 定了：先写「保留」。
+4. **可选**：
+   - 附录里三张图（fig7、fig5、fig6）缩到双栏整页宽以后字只有 5pt 左右，可以像图 1 一样加双栏版（只改排版，改脚本先登记）。
    - 多模型大研究（8–10 个开源家族，加「小组里每次只换一个成员」的设计）：留给期刊版。
    - 开源小工具（桥接估计、该重抽多少）：等竞赛评审（T28）结束才能公开。
 
@@ -105,5 +98,6 @@
   - 分析用的：`numpy scipy pandas pyarrow matplotlib python-docx scikit-learn pyyaml markitdown==0.1.6 pypdfium2 pydantic-settings langgraph loguru sqlalchemy`（后面几个只是让后端模块能导入）。
 - 云端会话连不上 modelscope.cn；魔搭上的运行都由用户操作。
 - 云端连不到用户的 Windows 电脑：Remote Control 列表里的文件夹不对云端开放，可能要更新 Claude 应用。
-- `--pdf` 导出用的是 Word，只能在用户的 Windows 机器上跑；云端只导出 docx，或者用 LibreOffice 转 PDF。
+- `--pdf` 导出用的是 Word，只能在用户的 Windows 机器上跑；云端只导出 docx，再用 LibreOffice 转 PDF（`soffice --headless --convert-to pdf`）。
+- 云端没有 TeX，11-04 用 apt 装过（会话结束就没了，约 5 分钟）：`texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra latexmk lmodern`，作者栏的中文还要 `latex-cjk-chinese latex-cjk-chinese-arphic-gbsn00lp`。没装 `texlive-fonts-extra`，所以模板里的 inconsolata 字体会跳过（`main.tex` 里有判断），对页数几乎没有影响；Overleaf 上有这个字体。
 - 用户本机推送要绕开代理：`env -u HTTPS_PROXY -u HTTP_PROXY -u https_proxy -u http_proxy -u ALL_PROXY -u all_proxy git -c http.proxy= -c https.proxy= push origin paper/workspace`。云端直接 `git push origin paper/workspace`。

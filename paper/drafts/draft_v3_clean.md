@@ -139,7 +139,7 @@ A model distilled from the retiring instrument looks like the ideal successor. O
 
 **Soft versus technical is a coarse description.** Social and character skills correlate less across instruments than computer and software skills (median 0.38 vs. 0.64, p = 1.5 × 10⁻⁶), but nearly every skill in both groups shifts on 4,774 postings, and the registered category criterion, that social or character skills shift more than computer and software skills, fails on four of nine comparisons (Table 1). Named software moves by at most 1.7 points in every registered comparison (Figure 2), but by up to 6.2 for the newest Qwen generation, which lists more skills in every category (exploratory). Some soft-skill shifts are pure naming, and a stratified homogeneity test finds field-dependent shifts for only 4 of 177 skills, so a per-skill bridge suffices (Appendix G).
 
-**Figure 2.** *Category-level shifts caused by the instrument alone (new minus old share of postings with at least one skill in the category, percentage points) for every skill comparison on shared postings: the Chinese pool and test set, and English SkillSpan, NYC Jobs and USAJOBS. Filled: significant (paired McNemar test, BH within the row); hollow: not significant; grey rows: the same model run twice.*
+**Figure 2.** *Category-level shifts caused by the instrument alone (new minus old share of postings with at least one skill in the category, percentage points) for every skill comparison on shared postings: the Chinese pool and test set, and English SkillSpan, NYC Jobs and USAJOBS, including the arms with definitions stated, 4-bit quantization and the newest Qwen generation (exploratory). Filled: significant (paired McNemar test, BH within the row); hollow: not significant; grey rows: the same model run twice.*
 
 **Prompts narrow the shifts but do not remove them.** If the disagreement comes from judgment, telling the instruments how to judge should narrow it. A one-sentence definition that character traits count as skills shrinks the character-trait gap of the hosted upgrade from −14.0 to −1.3 points (T54) and the English soft-skill gap of the open-weight upgrade from 0.146 to 0.047 (T60); boundary rules for the nine emotions raters agree on least narrow their summed gap by a fifth (T63). None removes the switch: 22 of 27 emotions and more English skills than before still shift, because definitions do not touch naming, rules help only an instrument that follows them (T57), and asking for a quoted span of evidence leaves the gap unchanged (T64). Appendix K gives all five prompt arms. Prompts are no substitute for a bridge, and adding a definition partway through a series is itself a switch (Figure 1).
 
@@ -153,7 +153,7 @@ A model distilled from the retiring instrument looks like the ideal successor. O
 
 **Size and cost.** On the pool the median ρ is 0.38, so a 30% bridge is worth an effective 33% of a full re-annotation: the archived readings add little precision, and the bridge's value lies in removing the bias. For ε between 0.5 and 1 the rule asks for 46–63% of the old window for social and character skills and 37–54% for computer and software skills. At list prices a 30% bridge of a 1,000-posting window costs about CNY 4.5 with GLM-5.3 (Appendix H). Corrections that target the truth instead need gold labels or conditionally independent errors (Appendix I).
 
-**Table 1.** *Every registered confirmatory test, each analyzed once. Primary claims carry the paper; secondary predictions test the mechanism. Post hoc: registered after related results had been seen, before the new runs. ✓ holds; ✗ fails; ½ partly. Plans, hashes and times: Appendix A.*
+**Table 1.** *Every registered test with a pre-set decision rule, each analyzed once. Primary claims carry the paper; secondary predictions test the mechanism; checks are manipulation checks of the prompt arms (T54's is descriptive by plan). Post hoc: registered after related results had been seen, before the new runs. ✓ holds; ✗ fails; ½ partly. Plans, hashes and times: Appendix A.*
 
 | Claim | Test (plan) | Data | Result | Holds |
 |---|---|---|---|---|
@@ -166,20 +166,23 @@ A model distilled from the retiring instrument looks like the ideal successor. O
 | | Open-weight upgrade (A1) | GoEmotions | 26/28 vs. 0/28 | ✓ |
 | | Planted change: naive vs. full re-read (H7) | Chinese pool | GLM-5.3: 36 vs. 0 false per run; 4B: 1 vs. 1 | ✓ / ✗ |
 | **Primary: the bridge contains it** | Bridge placebo (H2) | Chinese pool | ≤ 1.5% (GLM-5.3), ≤ 2.0% (4B) at 30% | ✓ |
-| | Bridge placebo (T43, T55) | NYC Jobs, USAJOBS | ≤ 4.5% (GLM), ≤ 7.0% (Qwen) | ✓ |
+| | Bridge placebo (E3a; T43, T55) | NYC Jobs, USAJOBS | ≤ 4.5% (GLM), ≤ 7.0% (Qwen) | ✓ |
+| | Bridge nearer the reference in real months (E3b; T43, T55) | NYC Jobs, USAJOBS | skill and category level, both upgrades | ✓ |
 | | Naive fails and worsens; bridge controls (A2) | GoEmotions | naive 100%, 6.2 → 22.2 per split; bridge ≤ 6.0% | ✓ |
 | | Bridge detects planted change at 30% (H5) | Chinese pool | GLM-5.3 only at 50%; 4B at 30% | ½ / ✓ |
 | **Post hoc: quantization** | Quantization shifts labels (T62 Q1 / Q2) | GoEmotions / NYC Jobs | 23/28 vs. 0/28 / 0/158 vs. 0/146 | ✓ / ✗ |
 | | Naive fails; bridge controls (T62 Q3) | GoEmotions | naive 42% at 1,000, 100% from 5,000; bridge ≤ 5.5% | ✓ |
-| **Secondary: where the change concentrates** | Verbatim rate predicts stability (H9) | Chinese pool | ρ = 0.32, p = 0.0003 | ✓ |
+| **Secondary: where the change concentrates** | Verbatim rate predicts stability (H9; U2c) | Chinese pool; test set | ρ = 0.32, p = 0.0003; same-name update 0.53, p = 0.0064 | ✓ / ✓ |
 | | Rater and model agreement align (A3) | GoEmotions | ρ = 0.64, p = 0.0004 | ✓ |
 | | Soft skills correlate less (H8a) / shift more often (H8b) | Chinese pool | p = 1.5 × 10⁻⁶ / not significant | ✓ / ✗ |
+| | The same on the test set, same-vendor upgrade (U1b H8a / H8b) | Chinese test set | p = 0.015 / p = 0.41 | ✓ / ✗ |
+| | The same on the test set, same-name update (U2b H8a / H8b) | Chinese test set | p = 0.005 / p = 0.10 | ✓ / ✗ |
 | | Category selectivity (H8c, English rule) | 9 comparisons | holds: SkillSpan, NYC Jobs (GLM); 3 English sets (Qwen). Fails: pool, U1, U2, USAJOBS (GLM) | ½ |
-| | Ratio equating loses control (H4) | Chinese pool | 2 of 12 cells | ✗ |
+| | Ratio equating loses control (H4: GLM-5.3 / 4B) | Chinese pool | 2 of 12 cells / 1 of 12 | ✗ / ✗ |
 | | Student misses unseen planted skills (H6) | Chinese pool | 91.6% vs. 99.1% extracted | ✓ |
-| **Secondary, post hoc: prompts** | Character definition (T54) | Chinese test set | gap −14.0 → −1.3 points | ✓ |
-| | Seniority rules: distribution / agreement (T57) | Chinese test set | TVD 0.275 → 0.215 (n.s.) / κ 0.42 → 0.54 | ✗ / ✓ |
-| | English definition: soft gap / shifted skills (T60) | 3 English sets | 0.146 → 0.047 / 200 → 231 shifted | ✓ / ✗ |
+| **Secondary, post hoc: prompts** | Character definition: gap / fewer shifted skills / check (T54 D1 / D2 / D3) | Chinese test set | gap −14.0 → −1.3 points / 3/44 vs. 10/36 / both models list more traits | ✓ / ✓ / ✓ |
+| | Seniority rules: distribution / agreement / check (T57 L1 / L2 / L3) | Chinese test set | TVD 0.275 → 0.215 (n.s.) / κ 0.42 → 0.54 / only GLM-5.3 follows the rules | ✗ / ✓ / ✗ |
+| | English definition: soft gap / shifted skills / check (T60 D1 / D2 / D3) | 3 English sets | 0.146 → 0.047 / 200 → 231 shifted / both models list more traits | ✓ / ✗ / ✓ |
 | | Boundary rules: target gap / only targets / fewer shifted / agreement (T63) | GoEmotions | 0.83 → 0.66 / −0.26 / 22/27 vs. 26/28 / 0.36 → 0.45 | ✓ / ✓ / ✗ / ✓ |
 | | Quoted evidence: target gap / vs. rules / all emotions / accuracy kept (T64) | GoEmotions | 0.98 → 1.04 / 1.04 vs. 0.75 / 0.69 → 0.73 / F1 unchanged | ✗ / ✗ / ✗ / ✓ |
 
@@ -269,7 +272,31 @@ Job postings are public advertisements; we analyze stated requirements, not appl
 
 ### A Registration log
 
-Every plan, script and launch file was hashed into an append-only log (`data/t33/plan_sha256.txt`) before the instrument it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. Table A1 will list each registered test with its registration time, run window and analysis time.
+Every plan, script and launch file was hashed into an append-only log (`data/t33/plan_sha256.txt`) before the instrument it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. Table A1 lists each plan with the time it was logged, the window in which the instruments read the texts, and the time of its single analysis; in every row the plan precedes the first reading. Analysis code crashed three times before computing anything (E3 on NYC Jobs and twice the data step of Figure 2); each fix was logged and the analysis run once. Mistyped times are corrected in appended lines, never edited.
+
+**Table A1.** *Registration timeline (2026, UTC+8). Logged: when the plan, or the amendment that adds the test, was hashed into the log. Runs: first and last completed reading in the run files, including reruns and pilots; the archived readings (DeepSeek, July; GLM-5.3 r1 on the test set, 10-29 00:39–03:19) were made before the plans that use them. For the Chinese pool and the planted postings, whose run files stay on our machines, the window is bounded by the log entries stating that no posting had been read and by the analysis. Am.: amendment.*
+
+| Plan | Tests | Logged | Runs | One look |
+|---|---|---|---|---|
+| T33 | H1, H2, H4 (DeepSeek → 4B) | 10-29 01:34 | 10-29 03:14 – 11-01 08:20 (bounds) | 11-01 08:23 |
+| T33 am. 1, 4, 6, 8 | H1, H2, H4 (DeepSeek → GLM-5.3); H8a–c; H9 | 10-29 02:57; H8 09:14; H8c 10:06; H9 16:52 | 10-29 21:21 – 23:14 (bounds) | 10-29 23:14 |
+| T33 am. 11, 12 | Mechanism table, field DIF (descriptive) | 10-30 10:06, 13:23 | pool readings above | 10-30 10:08, 13:25 |
+| T36 | H5–H7 (planted change) | 10-29 03:07; GLM arm 09:54 | GLM-5.3 10-29 21:09 – 23:16; 4B 10-29 04:31 – 11-01 08:23 (bounds) | 10-29 23:16; 11-01 08:23 |
+| T43 part A | U1; SkillSpan E1, E2 | 10-29 13:19 | GLM-4.7 on the test set 10-29 23:18 – 10-30 20:56 (GLM-5.3 rerun 10-29 15:18 – 18:50); SkillSpan 10-29 21:14 – 10-30 04:41 | SkillSpan 10-30 08:39; U1 10-30 20:58 |
+| T43 part B | NYC Jobs, USAJOBS E2′, E3 | 10-29 13:31 | NYC Jobs 10-29 22:26 – 10-31 02:47; USAJOBS 10-29 22:33 – 10-31 17:43 | 10-31 02:51; 10-31 17:47 |
+| T43 am. 2 | U2 (same-name update) | 10-29 17:47 | 11-02 23:38 – 23:41 | 11-02 23:43 |
+| T45 | Distillation checkpoints (descriptive) | 10-29 21:11 | 11-01 08:21 – 18:20 | 11-01 18:22 |
+| T54 | Character definition | 10-31 01:10 | 10-31 01:12 – 22:20 | 10-31 22:23 |
+| T55 | Q1–Q3 (Qwen2.5-7B → Qwen3-8B) | 10-31 13:20 | 10-31 18:39 – 23:26 | 10-31 23:32 |
+| T57 | L1–L3 (seniority rules) | 11-03 00:33 | 11-03 00:39 – 07:35 | 11-03 07:36 |
+| T58 | P1 (pipeline upgrade) | 11-03 05:13 | 11-03 07:12 – 07:18 | 11-03 07:19 |
+| T59 | A1–A3 (GoEmotions) | 11-03 07:58 | 11-03 09:13 – 10:58 | 11-03 16:08 |
+| T60 | D1–D3 (English definition) | 11-03 07:58 | 11-03 11:53 – 15:56 | 11-03 16:08 |
+| T61 | Qwen3.5-9B (exploratory) | 11-03 07:58; am. 1 17:26 | pilot 11-03 11:13 – 11:30 (infeasible); am. 1 11-03 23:07 – 11-04 13:51 | 11-04 15:31 |
+| T62 | Q1–Q3 (quantization) | 11-03 17:26 | 11-03 20:47 – 22:18 | 11-04 15:30 |
+| T63 | E1–E4 (boundary rules) | 11-03 17:26 | 11-03 20:46 – 22:21 | 11-04 15:31 |
+| T64 | F1–F4 (quoted evidence) | 11-03 22:09 | 11-03 22:37 – 11-04 00:19 | 11-04 15:31 |
+| T65 | Switch ladder, Figure 1 (descriptive) | 11-04 14:03 | runs above | 11-04 15:33 |
 
 ### B Agreement ladder
 
@@ -353,7 +380,7 @@ Per 1,000 Chinese postings: GLM-5.3 about CNY 12 at list price (CNY 6 at the cur
 
 ### I Corrections that target the truth
 
-Prediction-powered inference with human labels (Angelopoulos et al., 2023) targets the truth but needs gold labels in both windows, and §4.1 shows that the available labels are not gold; with 150 perfect labels per window its power stays at 0.10–0.22 in simulation. Gold-free latent-class corrections (Egami & Shin, 2026) require conditionally independent errors; coupling two of three instruments the way distillation does biases the estimated prevalence by −10% to −20% in simulation.
+Prediction-powered inference with human labels (Angelopoulos et al., 2023) targets the truth but needs gold labels in both windows, and §4.1 shows that the available labels are not gold; with 150 perfect labels per window its power stays at 0.10–0.22 in simulation. Gold-free latent-class corrections (Egami & Shin, 2026) require conditionally independent errors; coupling two of three instruments the way distillation does biases the estimated prevalence by −10% to −20% in simulation, the failure Said & Villaneau (2026) report for consensus among LLMs in emotion annotation.
 
 ### J Swapping one human coder (post hoc)
 
