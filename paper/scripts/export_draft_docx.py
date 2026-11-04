@@ -271,7 +271,7 @@ def build(src: str, dst: str, date: str) -> dict:
         else:
             note = FIG_NOTE.search(x)
             x = FIG_NOTE.sub("", x)
-            m = re.match(r"\*\*Figure (\d+)\.\*\*", x)
+            m = re.match(r"\*\*Figure ([A-Z]?\d+)\.\*\*", x)          # 正文的数字图号，也认附录的 F1、F2
             if m:
                 # 图说末尾写了文件位置就按它找（图号可以重排）；没写才按图号找 figN_*.png
                 f = os.path.join(os.path.dirname(fig_dir), os.path.splitext(note.group(1))[0] + ".png") if note else \
