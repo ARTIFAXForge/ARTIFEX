@@ -1,0 +1,492 @@
+{
+ "n_sample": 10000,
+ "F1": {
+  "n_docs": 9806,
+  "R_T_orig": 0.9768,
+  "R_T_evid": 1.043,
+  "change": 0.0662,
+  "upper95_one_sided": 0.0874,
+  "holds": false
+ },
+ "F2": {
+  "n_docs": 9800,
+  "R_T_def": 0.7494,
+  "R_T_evid": 1.0439,
+  "change": 0.2945,
+  "upper95_one_sided": 0.316,
+  "holds": false
+ },
+ "F3": {
+  "n_docs": 9806,
+  "R_all_orig": 0.6881,
+  "R_all_evid": 0.7252,
+  "change": 0.0371,
+  "upper95_one_sided": 0.0517,
+  "holds": false
+ },
+ "F4": {
+  "n_docs": 9185,
+  "macro_f1": {
+   "orig_a": 0.2911,
+   "orig_b": 0.2982,
+   "evid_a": 0.2913,
+   "evid_b": 0.2976
+  },
+  "tolerance": 0.02,
+  "holds": true
+ },
+ "descriptive": {
+  "n_docs_all_six": 9739,
+  "per_label": [
+   {
+    "label": "disappointment",
+    "target": true,
+    "orig_a": 0.3134,
+    "orig_b": 0.0616,
+    "def_a": 0.2346,
+    "def_b": 0.0472,
+    "evid_a": 0.2858,
+    "evid_b": 0.0562,
+    "delta_orig": -0.2518,
+    "delta_def": -0.1874,
+    "delta_evid": -0.2296
+   },
+   {
+    "label": "annoyance",
+    "target": true,
+    "orig_a": 0.0311,
+    "orig_b": 0.2297,
+    "def_a": 0.0246,
+    "def_b": 0.19,
+    "evid_a": 0.0248,
+    "evid_b": 0.1287,
+    "delta_orig": 0.1986,
+    "delta_def": 0.1653,
+    "delta_evid": 0.1038
+   },
+   {
+    "label": "disapproval",
+    "target": true,
+    "orig_a": 0.0779,
+    "orig_b": 0.1713,
+    "def_a": 0.1927,
+    "def_b": 0.2287,
+    "evid_a": 0.0702,
+    "evid_b": 0.1727,
+    "delta_orig": 0.0933,
+    "delta_def": 0.0359,
+    "delta_evid": 0.1025
+   },
+   {
+    "label": "approval",
+    "target": true,
+    "orig_a": 0.0872,
+    "orig_b": 0.1741,
+    "def_a": 0.1246,
+    "def_b": 0.1819,
+    "evid_a": 0.0621,
+    "evid_b": 0.1502,
+    "delta_orig": 0.087,
+    "delta_def": 0.0574,
+    "delta_evid": 0.0881
+   },
+   {
+    "label": "disgust",
+    "target": true,
+    "orig_a": 0.0971,
+    "orig_b": 0.0129,
+    "def_a": 0.0792,
+    "def_b": 0.0117,
+    "evid_a": 0.0608,
+    "evid_b": 0.0093,
+    "delta_orig": -0.0842,
+    "delta_def": -0.0675,
+    "delta_evid": -0.0514
+   },
+   {
+    "label": "desire",
+    "target": true,
+    "orig_a": 0.0354,
+    "orig_b": 0.1008,
+    "def_a": 0.0434,
+    "def_b": 0.1232,
+    "evid_a": 0.0319,
+    "evid_b": 0.0861,
+    "delta_orig": 0.0654,
+    "delta_def": 0.0798,
+    "delta_evid": 0.0542
+   },
+   {
+    "label": "amusement",
+    "target": false,
+    "orig_a": 0.1762,
+    "orig_b": 0.1134,
+    "def_a": 0.17,
+    "def_b": 0.0917,
+    "evid_a": 0.1654,
+    "evid_b": 0.1037,
+    "delta_orig": -0.0628,
+    "delta_def": -0.0783,
+    "delta_evid": -0.0617
+   },
+   {
+    "label": "gratitude",
+    "target": false,
+    "orig_a": 0.1047,
+    "orig_b": 0.0429,
+    "def_a": 0.0801,
+    "def_b": 0.0397,
+    "evid_a": 0.0712,
+    "evid_b": 0.0442,
+    "delta_orig": -0.0618,
+    "delta_def": -0.0404,
+    "delta_evid": -0.027
+   },
+   {
+    "label": "anger",
+    "target": false,
+    "orig_a": 0.1508,
+    "orig_b": 0.0901,
+    "def_a": 0.1567,
+    "def_b": 0.0535,
+    "evid_a": 0.1426,
+    "evid_b": 0.0788,
+    "delta_orig": -0.0608,
+    "delta_def": -0.1032,
+    "delta_evid": -0.0639
+   },
+   {
+    "label": "curiosity",
+    "target": false,
+    "orig_a": 0.0804,
+    "orig_b": 0.1196,
+    "def_a": 0.0663,
+    "def_b": 0.1122,
+    "evid_a": 0.0613,
+    "evid_b": 0.092,
+    "delta_orig": 0.0392,
+    "delta_def": 0.0459,
+    "delta_evid": 0.0307
+   },
+   {
+    "label": "caring",
+    "target": true,
+    "orig_a": 0.0905,
+    "orig_b": 0.0538,
+    "def_a": 0.0949,
+    "def_b": 0.0444,
+    "evid_a": 0.1097,
+    "evid_b": 0.0299,
+    "delta_orig": -0.0367,
+    "delta_def": -0.0505,
+    "delta_evid": -0.0798
+   },
+   {
+    "label": "neutral",
+    "target": false,
+    "orig_a": 0.0743,
+    "orig_b": 0.0434,
+    "def_a": 0.058,
+    "def_b": 0.0407,
+    "evid_a": 0.0516,
+    "evid_b": 0.0612,
+    "delta_orig": -0.0309,
+    "delta_def": -0.0174,
+    "delta_evid": 0.0095
+   },
+   {
+    "label": "surprise",
+    "target": false,
+    "orig_a": 0.0231,
+    "orig_b": 0.0509,
+    "def_a": 0.0191,
+    "def_b": 0.041,
+    "evid_a": 0.0102,
+    "evid_b": 0.0375,
+    "delta_orig": 0.0278,
+    "delta_def": 0.0219,
+    "delta_evid": 0.0273
+   },
+   {
+    "label": "confusion",
+    "target": false,
+    "orig_a": 0.036,
+    "orig_b": 0.0607,
+    "def_a": 0.0268,
+    "def_b": 0.0551,
+    "evid_a": 0.0373,
+    "evid_b": 0.0512,
+    "delta_orig": 0.0246,
+    "delta_def": 0.0283,
+    "delta_evid": 0.014
+   },
+   {
+    "label": "joy",
+    "target": false,
+    "orig_a": 0.0774,
+    "orig_b": 0.061,
+    "def_a": 0.0843,
+    "def_b": 0.0456,
+    "evid_a": 0.0363,
+    "evid_b": 0.0414,
+    "delta_orig": -0.0164,
+    "delta_def": -0.0387,
+    "delta_evid": 0.005
+   },
+   {
+    "label": "love",
+    "target": false,
+    "orig_a": 0.0408,
+    "orig_b": 0.0244,
+    "def_a": 0.0304,
+    "def_b": 0.0236,
+    "evid_a": 0.0327,
+    "evid_b": 0.0216,
+    "delta_orig": -0.0163,
+    "delta_def": -0.0068,
+    "delta_evid": -0.0111
+   },
+   {
+    "label": "sadness",
+    "target": false,
+    "orig_a": 0.0636,
+    "orig_b": 0.0792,
+    "def_a": 0.0757,
+    "def_b": 0.0721,
+    "evid_a": 0.0491,
+    "evid_b": 0.075,
+    "delta_orig": 0.0156,
+    "delta_def": -0.0036,
+    "delta_evid": 0.0259
+   },
+   {
+    "label": "admiration",
+    "target": false,
+    "orig_a": 0.1339,
+    "orig_b": 0.1476,
+    "def_a": 0.1247,
+    "def_b": 0.1481,
+    "evid_a": 0.1154,
+    "evid_b": 0.1491,
+    "delta_orig": 0.0137,
+    "delta_def": 0.0234,
+    "delta_evid": 0.0337
+   },
+   {
+    "label": "relief",
+    "target": false,
+    "orig_a": 0.007,
+    "orig_b": 0.0174,
+    "def_a": 0.006,
+    "def_b": 0.012,
+    "evid_a": 0.0041,
+    "evid_b": 0.0114,
+    "delta_orig": 0.0104,
+    "delta_def": 0.0061,
+    "delta_evid": 0.0073
+   },
+   {
+    "label": "optimism",
+    "target": false,
+    "orig_a": 0.0199,
+    "orig_b": 0.0107,
+    "def_a": 0.0132,
+    "def_b": 0.0048,
+    "evid_a": 0.016,
+    "evid_b": 0.007,
+    "delta_orig": -0.0092,
+    "delta_def": -0.0084,
+    "delta_evid": -0.009
+   },
+   {
+    "label": "excitement",
+    "target": true,
+    "orig_a": 0.0616,
+    "orig_b": 0.0537,
+    "def_a": 0.0501,
+    "def_b": 0.0436,
+    "evid_a": 0.0487,
+    "evid_b": 0.0328,
+    "delta_orig": -0.0079,
+    "delta_def": -0.0065,
+    "delta_evid": -0.0159
+   },
+   {
+    "label": "fear",
+    "target": false,
+    "orig_a": 0.0201,
+    "orig_b": 0.0128,
+    "def_a": 0.0166,
+    "def_b": 0.0112,
+    "evid_a": 0.0131,
+    "evid_b": 0.0135,
+    "delta_orig": -0.0073,
+    "delta_def": -0.0054,
+    "delta_evid": 0.0003
+   },
+   {
+    "label": "realization",
+    "target": true,
+    "orig_a": 0.0262,
+    "orig_b": 0.0204,
+    "def_a": 0.0306,
+    "def_b": 0.019,
+    "evid_a": 0.0155,
+    "evid_b": 0.0151,
+    "delta_orig": -0.0058,
+    "delta_def": -0.0116,
+    "delta_evid": -0.0004
+   },
+   {
+    "label": "nervousness",
+    "target": false,
+    "orig_a": 0.0055,
+    "orig_b": 0.0025,
+    "def_a": 0.0023,
+    "def_b": 0.0016,
+    "evid_a": 0.0046,
+    "evid_b": 0.0011,
+    "delta_orig": -0.0031,
+    "delta_def": -0.0006,
+    "delta_evid": -0.0035
+   },
+   {
+    "label": "pride",
+    "target": false,
+    "orig_a": 0.007,
+    "orig_b": 0.0092,
+    "def_a": 0.0044,
+    "def_b": 0.0055,
+    "evid_a": 0.0037,
+    "evid_b": 0.0058,
+    "delta_orig": 0.0023,
+    "delta_def": 0.0011,
+    "delta_evid": 0.0021
+   },
+   {
+    "label": "remorse",
+    "target": false,
+    "orig_a": 0.0017,
+    "orig_b": 0.0037,
+    "def_a": 0.0013,
+    "def_b": 0.0017,
+    "evid_a": 0.0005,
+    "evid_b": 0.002,
+    "delta_orig": 0.002,
+    "delta_def": 0.0004,
+    "delta_evid": 0.0014
+   },
+   {
+    "label": "grief",
+    "target": false,
+    "orig_a": 0.0007,
+    "orig_b": 0.0012,
+    "def_a": 0.0005,
+    "def_b": 0.0005,
+    "evid_a": 0.0005,
+    "evid_b": 0.0003,
+    "delta_orig": 0.0005,
+    "delta_def": 0.0,
+    "delta_evid": -0.0002
+   },
+   {
+    "label": "embarrassment",
+    "target": false,
+    "orig_a": 0.0031,
+    "orig_b": 0.003,
+    "def_a": 0.0022,
+    "def_b": 0.0015,
+    "evid_a": 0.0018,
+    "evid_b": 0.002,
+    "delta_orig": -0.0001,
+    "delta_def": -0.0006,
+    "delta_evid": 0.0001
+   }
+  ],
+  "G_T": {
+   "orig": 0.8306,
+   "def": 0.6619,
+   "evid": 0.7257
+  },
+  "psa_targets": {
+   "orig": 0.3649,
+   "def": 0.4496,
+   "evid": 0.3403
+  },
+  "neutral": {
+   "gold": 0.3099,
+   "orig_a": 0.0743,
+   "orig_b": 0.0434,
+   "def_a": 0.058,
+   "def_b": 0.0407,
+   "evid_a": 0.0516,
+   "evid_b": 0.0612
+  },
+  "jaccard_orig_vs_evid": {
+   "a": 0.6325,
+   "b": 0.6651
+  },
+  "labels_per_comment": {
+   "orig_a": 1.847,
+   "orig_b": 1.772,
+   "def_a": 1.813,
+   "def_b": 1.652,
+   "evid_a": 1.527,
+   "evid_b": 1.479
+  }
+ },
+ "bootstrap": {
+  "B": 10000,
+  "seed": 20261112,
+  "chunk": 500,
+  "order": "F1/F3 first, then F2"
+ },
+ "failed": {
+  "ge_qwen25_7b_r1": 114,
+  "ge_qwen3_8b_r1": 3,
+  "ge_qwen25_7b_def_r1": 120,
+  "ge_qwen3_8b_def_r1": 1,
+  "ge_qwen25_7b_evid_r1": 59,
+  "ge_qwen3_8b_evid_r1": 34
+ },
+ "runs": {
+  "ge_qwen25_7b_evid_r1": {
+   "first_pass_share": 0.9283,
+   "evidence": {
+    "quotes": 14689,
+    "mean_chars": 28.1,
+    "median_chars": 23
+   }
+  },
+  "ge_qwen3_8b_evid_r1": {
+   "first_pass_share": 0.9638,
+   "evidence": {
+    "quotes": 14160,
+    "mean_chars": 32.9,
+    "median_chars": 28.0
+   }
+  }
+ },
+ "meta": {
+  "run_at": "2026-11-04T07:31:36",
+  "runs": {
+   "orig_a": "ge_qwen25_7b_r1",
+   "orig_b": "ge_qwen3_8b_r1",
+   "def_a": "ge_qwen25_7b_def_r1",
+   "def_b": "ge_qwen3_8b_def_r1",
+   "evid_a": "ge_qwen25_7b_evid_r1",
+   "evid_b": "ge_qwen3_8b_evid_r1"
+  },
+  "targets": [
+   "realization",
+   "excitement",
+   "disappointment",
+   "annoyance",
+   "approval",
+   "disapproval",
+   "disgust",
+   "desire",
+   "caring"
+  ]
+ }
+}

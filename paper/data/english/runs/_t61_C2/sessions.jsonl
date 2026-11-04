@@ -1,0 +1,2 @@
+{"started_at": "2026-11-03T23:00:36+08:00", "runner_version": "t62-modelscope/1.1.0", "arm": "C2", "gpu": {"name": "NVIDIA A10", "driver": "550.54.15", "memory": "23028 MiB", "used_mib": 0, "count": 1}}
+{"started_at": "2026-11-04T09:34:54+08:00", "runner_version": "t62-modelscope/1.1.0", "arm": "C2", "gpu": {"name": "NVIDIA A10", "driver": "550.54.15", "memory": "23028 MiB", "used_mib": 0, "count": 1}}

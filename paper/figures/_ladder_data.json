@@ -1,0 +1,365 @@
+{
+ "goemotions": [
+  {
+   "tier": "rerun",
+   "label": "Qwen3-8B",
+   "a": "ge_qwen3_8b_r1",
+   "b": "ge_qwen3_8b_r2",
+   "n_docs": 9997,
+   "tested": 28,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.038
+  },
+  {
+   "tier": "rerun",
+   "label": "Qwen3-8B 4-bit",
+   "a": "ge_qwen3_8b_awq_r1",
+   "b": "ge_qwen3_8b_awq_r2",
+   "n_docs": 9995,
+   "tested": 27,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.029
+  },
+  {
+   "tier": "quantization",
+   "label": "Qwen3-8B → 4-bit AWQ",
+   "a": "ge_qwen3_8b_r1",
+   "b": "ge_qwen3_8b_awq_r1",
+   "n_docs": 9993,
+   "tested": 28,
+   "significant": 23,
+   "M1": 0.8214,
+   "M2_pp": 1.072
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen3-8B: + boundary rules",
+   "a": "ge_qwen3_8b_r1",
+   "b": "ge_qwen3_8b_def_r1",
+   "n_docs": 9996,
+   "tested": 28,
+   "significant": 23,
+   "M1": 0.8214,
+   "M2_pp": 1.06
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen3-8B: + quote evidence",
+   "a": "ge_qwen3_8b_r1",
+   "b": "ge_qwen3_8b_evid_r1",
+   "n_docs": 9964,
+   "tested": 28,
+   "significant": 23,
+   "M1": 0.8214,
+   "M2_pp": 1.208
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen2.5-7B: + boundary rules",
+   "a": "ge_qwen25_7b_r1",
+   "b": "ge_qwen25_7b_def_r1",
+   "n_docs": 9820,
+   "tested": 27,
+   "significant": 24,
+   "M1": 0.8889,
+   "M2_pp": 1.561
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen2.5-7B: + quote evidence",
+   "a": "ge_qwen25_7b_r1",
+   "b": "ge_qwen25_7b_evid_r1",
+   "n_docs": 9839,
+   "tested": 27,
+   "significant": 25,
+   "M1": 0.9259,
+   "M2_pp": 1.334
+  },
+  {
+   "tier": "version upgrade",
+   "label": "Qwen2.5-7B → Qwen3-8B",
+   "a": "ge_qwen25_7b_r1",
+   "b": "ge_qwen3_8b_r1",
+   "n_docs": 9883,
+   "tested": 28,
+   "significant": 26,
+   "M1": 0.9286,
+   "M2_pp": 4.431
+  },
+  {
+   "tier": "version upgrade",
+   "label": "Qwen2.5-7B → Qwen3-8B, boundary rules",
+   "a": "ge_qwen25_7b_def_r1",
+   "b": "ge_qwen3_8b_def_r1",
+   "n_docs": 9879,
+   "tested": 27,
+   "significant": 22,
+   "M1": 0.8148,
+   "M2_pp": 4.05
+  },
+  {
+   "tier": "version upgrade",
+   "label": "Qwen2.5-7B → Qwen3-8B, quote evidence",
+   "a": "ge_qwen25_7b_evid_r1",
+   "b": "ge_qwen3_8b_evid_r1",
+   "n_docs": 9910,
+   "tested": 27,
+   "significant": 24,
+   "M1": 0.8889,
+   "M2_pp": 3.917
+  }
+ ],
+ "human_coder": [
+  {
+   "pair": [
+    37,
+    61
+   ],
+   "n_docs": 656,
+   "tested": 20,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.305
+  },
+  {
+   "pair": [
+    4,
+    61
+   ],
+   "n_docs": 462,
+   "tested": 21,
+   "significant": 8,
+   "M1": 0.381,
+   "M2_pp": 2.927
+  },
+  {
+   "pair": [
+    4,
+    37
+   ],
+   "n_docs": 460,
+   "tested": 21,
+   "significant": 12,
+   "M1": 0.5714,
+   "M2_pp": 3.582
+  },
+  {
+   "pair": [
+    4,
+    60
+   ],
+   "n_docs": 390,
+   "tested": 13,
+   "significant": 2,
+   "M1": 0.1538,
+   "M2_pp": 2.88
+  },
+  {
+   "pair": [
+    19,
+    66
+   ],
+   "n_docs": 354,
+   "tested": 17,
+   "significant": 10,
+   "M1": 0.5882,
+   "M2_pp": 3.955
+  },
+  {
+   "pair": [
+    60,
+    61
+   ],
+   "n_docs": 348,
+   "tested": 17,
+   "significant": 9,
+   "M1": 0.5294,
+   "M2_pp": 4.192
+  },
+  {
+   "pair": [
+    37,
+    60
+   ],
+   "n_docs": 321,
+   "tested": 16,
+   "significant": 8,
+   "M1": 0.5,
+   "M2_pp": 4.595
+  },
+  {
+   "pair": [
+    27,
+    61
+   ],
+   "n_docs": 223,
+   "tested": 13,
+   "significant": 4,
+   "M1": 0.3077,
+   "M2_pp": 4.381
+  },
+  {
+   "pair": [
+    27,
+    37
+   ],
+   "n_docs": 208,
+   "tested": 12,
+   "significant": 6,
+   "M1": 0.5,
+   "M2_pp": 5.689
+  },
+  {
+   "pair": [
+    7,
+    36
+   ],
+   "n_docs": 173,
+   "tested": 11,
+   "significant": 9,
+   "M1": 0.8182,
+   "M2_pp": 11.088
+  },
+  {
+   "pair": [
+    35,
+    61
+   ],
+   "n_docs": 137,
+   "tested": 7,
+   "significant": 5,
+   "M1": 0.7143,
+   "M2_pp": 9.489
+  },
+  {
+   "pair": [
+    4,
+    36
+   ],
+   "n_docs": 135,
+   "tested": 5,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 5.185
+  }
+ ],
+ "nyc": [
+  {
+   "tier": "rerun",
+   "label": "Qwen3-8B",
+   "a": "nyc_qwen3_8b_r1",
+   "b": "nyc_qwen3_8b_r2",
+   "n_docs": 1301,
+   "tested": 146,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.089
+  },
+  {
+   "tier": "rerun",
+   "label": "Qwen3.5-9B",
+   "a": "nyc_qwen35_9b_r1",
+   "b": "nyc_qwen35_9b_r2",
+   "n_docs": 1315,
+   "tested": 240,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.104
+  },
+  {
+   "tier": "quantization",
+   "label": "Qwen3-8B → 4-bit AWQ",
+   "a": "nyc_qwen3_8b_r1",
+   "b": "nyc_qwen3_8b_awq_r1",
+   "n_docs": 1297,
+   "tested": 158,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.37
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen3-8B: + definition",
+   "a": "nyc_qwen3_8b_r1",
+   "b": "nyc_qwen3_8b_def_r1",
+   "n_docs": 1295,
+   "tested": 161,
+   "significant": 38,
+   "M1": 0.236,
+   "M2_pp": 0.684
+  },
+  {
+   "tier": "prompt edit",
+   "label": "Qwen2.5-7B: + definition",
+   "a": "nyc_qwen25_7b_r1",
+   "b": "nyc_qwen25_7b_def_r1",
+   "n_docs": 1292,
+   "tested": 191,
+   "significant": 0,
+   "M1": 0.0,
+   "M2_pp": 0.284
+  },
+  {
+   "tier": "version upgrade",
+   "label": "Qwen2.5-7B → Qwen3-8B",
+   "a": "nyc_qwen25_7b_r1",
+   "b": "nyc_qwen3_8b_r1",
+   "n_docs": 1291,
+   "tested": 218,
+   "significant": 125,
+   "M1": 0.5734,
+   "M2_pp": 1.286
+  },
+  {
+   "tier": "version upgrade",
+   "label": "Qwen3-8B → Qwen3.5-9B",
+   "a": "nyc_qwen3_8b_r1",
+   "b": "nyc_qwen35_9b_r1",
+   "n_docs": 1303,
+   "tested": 270,
+   "significant": 152,
+   "M1": 0.563,
+   "M2_pp": 1.158
+  },
+  {
+   "tier": "version upgrade",
+   "label": "GLM-4.7 → GLM-5.3",
+   "a": "nyc_glm47_r1",
+   "b": "nyc_glm53_r1",
+   "n_docs": 1315,
+   "tested": 461,
+   "significant": 290,
+   "M1": 0.6291,
+   "M2_pp": 1.156
+  },
+  {
+   "tier": "vendor switch",
+   "label": "GLM-5.3 → Qwen3-8B",
+   "a": "nyc_glm53_r1",
+   "b": "nyc_qwen3_8b_r1",
+   "n_docs": 1303,
+   "tested": 313,
+   "significant": 246,
+   "M1": 0.7859,
+   "M2_pp": 1.486
+  },
+  {
+   "tier": "vendor switch",
+   "label": "GLM-4.7 → Qwen2.5-7B",
+   "a": "nyc_glm47_r1",
+   "b": "nyc_qwen25_7b_r1",
+   "n_docs": 1301,
+   "tested": 392,
+   "significant": 229,
+   "M1": 0.5842,
+   "M2_pp": 1.142
+  }
+ ],
+ "missing": [],
+ "meta": {
+  "run_at": "2026-11-04T07:33:17",
+  "plan": "artifacts/t65_switch_ladder_plan.md"
+ }
+}

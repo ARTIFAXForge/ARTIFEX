@@ -1,0 +1,1458 @@
+{
+ "n_sample": 10000,
+ "Q1": {
+  "significant": 23,
+  "tested": 28,
+  "n_docs": 9993,
+  "rerun_significant": 0,
+  "rerun_tested": 28,
+  "rerun_n_docs": 9997,
+  "fisher_p_one_sided": 3.1e-11,
+  "holds": true
+ },
+ "Q2": {
+  "significant": 0,
+  "tested": 158,
+  "rerun_significant": 0,
+  "rerun_tested": 146,
+  "fisher_p_one_sided": 1.0,
+  "holds": false,
+  "n_docs": 1297,
+  "rerun_n_docs": 1301
+ },
+ "Q3": {
+  "verdicts": {
+   "controlled_threshold": 0.0808,
+   "H1_naive_fails_and_worsens": true,
+   "H2_bridge_reg_controlled_at_30pct": true,
+   "H4_ratio_uncontrolled": false
+  },
+  "naive_fails_and_worsens": true,
+  "bridge_reg_controlled": true,
+  "holds": true,
+  "results": {
+   "400": {
+    "0.1": {
+     "testable_share": 0.0,
+     "naive": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.105
+     },
+     "remeasure": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "bridge_only": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "ratio": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     }
+    },
+    "0.3": {
+     "testable_share": 0.08,
+     "naive": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.105
+     },
+     "remeasure": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "bridge_only": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "ratio": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     }
+    },
+    "0.5": {
+     "testable_share": 0.228,
+     "naive": {
+      "share_splits_any": 0.085,
+      "mean_false_changes": 0.105
+     },
+     "remeasure": {
+      "share_splits_any": 0.005,
+      "mean_false_changes": 0.005
+     },
+     "bridge_only": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.025
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     },
+     "ratio": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     }
+    }
+   },
+   "1000": {
+    "0.1": {
+     "testable_share": 0.04,
+     "naive": {
+      "share_splits_any": 0.42,
+      "mean_false_changes": 0.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.03
+     },
+     "ratio": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.025
+     }
+    },
+    "0.3": {
+     "testable_share": 0.369,
+     "naive": {
+      "share_splits_any": 0.42,
+      "mean_false_changes": 0.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.015,
+      "mean_false_changes": 0.015
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.01,
+      "mean_false_changes": 0.01
+     },
+     "ratio": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     }
+    },
+    "0.5": {
+     "testable_share": 0.549,
+     "naive": {
+      "share_splits_any": 0.42,
+      "mean_false_changes": 0.625
+     },
+     "remeasure": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_only": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.025,
+      "mean_false_changes": 0.03
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     }
+    }
+   },
+   "2000": {
+    "0.1": {
+     "testable_share": 0.229,
+     "naive": {
+      "share_splits_any": 0.815,
+      "mean_false_changes": 1.905
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.05
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.08,
+      "mean_false_changes": 0.085
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "ratio": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     }
+    },
+    "0.3": {
+     "testable_share": 0.583,
+     "naive": {
+      "share_splits_any": 0.815,
+      "mean_false_changes": 1.905
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.06,
+      "mean_false_changes": 0.06
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.05
+     },
+     "ratio": {
+      "share_splits_any": 0.05,
+      "mean_false_changes": 0.05
+     }
+    },
+    "0.5": {
+     "testable_share": 0.661,
+     "naive": {
+      "share_splits_any": 0.815,
+      "mean_false_changes": 1.905
+     },
+     "remeasure": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.03
+     },
+     "bridge_only": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.065
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     }
+    }
+   },
+   "5000": {
+    "0.1": {
+     "testable_share": 0.548,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 6.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.145,
+      "mean_false_changes": 0.165
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.06
+     },
+     "ratio": {
+      "share_splits_any": 0.08,
+      "mean_false_changes": 0.085
+     }
+    },
+    "0.3": {
+     "testable_share": 0.746,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 6.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.07,
+      "mean_false_changes": 0.08
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.075,
+      "mean_false_changes": 0.08
+     }
+    },
+    "0.5": {
+     "testable_share": 0.842,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 6.755
+     },
+     "remeasure": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "bridge_only": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.04
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.05
+     }
+    }
+   },
+   "9993": {
+    "0.1": {
+     "testable_share": 0.662,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 11.375
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_only": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.165,
+      "mean_false_changes": 0.225
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.065,
+      "mean_false_changes": 0.07
+     }
+    },
+    "0.3": {
+     "testable_share": 0.853,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 11.375
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_only": {
+      "share_splits_any": 0.02,
+      "mean_false_changes": 0.02
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.07,
+      "mean_false_changes": 0.08
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.04,
+      "mean_false_changes": 0.045
+     },
+     "ratio": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.055
+     }
+    },
+    "0.5": {
+     "testable_share": 0.872,
+     "naive": {
+      "share_splits_any": 1.0,
+      "mean_false_changes": 11.375
+     },
+     "remeasure": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.04
+     },
+     "bridge_only": {
+      "share_splits_any": 0.055,
+      "mean_false_changes": 0.055
+     },
+     "bridge_ppi": {
+      "share_splits_any": 0.035,
+      "mean_false_changes": 0.045
+     },
+     "bridge_reg": {
+      "share_splits_any": 0.03,
+      "mean_false_changes": 0.035
+     },
+     "ratio": {
+      "share_splits_any": 0.045,
+      "mean_false_changes": 0.045
+     }
+    }
+   }
+  },
+  "R": 200,
+  "seed": 20261111
+ },
+ "descriptive": {
+  "shift": [
+   {
+    "label": "annoyance",
+    "rate_bf16": 0.231,
+    "rate_awq": 0.189,
+    "diff": -0.042,
+    "p": 1.92e-47,
+    "significant": true
+   },
+   {
+    "label": "disappointment",
+    "rate_bf16": 0.062,
+    "rate_awq": 0.093,
+    "diff": 0.031,
+    "p": 1.07e-56,
+    "significant": true
+   },
+   {
+    "label": "confusion",
+    "rate_bf16": 0.061,
+    "rate_awq": 0.089,
+    "diff": 0.028,
+    "p": 1.99e-55,
+    "significant": true
+   },
+   {
+    "label": "joy",
+    "rate_bf16": 0.06,
+    "rate_awq": 0.083,
+    "diff": 0.023,
+    "p": 7.17e-42,
+    "significant": true
+   },
+   {
+    "label": "surprise",
+    "rate_bf16": 0.051,
+    "rate_awq": 0.074,
+    "diff": 0.023,
+    "p": 1.86e-40,
+    "significant": true
+   },
+   {
+    "label": "anger",
+    "rate_bf16": 0.09,
+    "rate_awq": 0.106,
+    "diff": 0.016,
+    "p": 1.46e-25,
+    "significant": true
+   },
+   {
+    "label": "approval",
+    "rate_bf16": 0.174,
+    "rate_awq": 0.158,
+    "diff": -0.016,
+    "p": 4.36e-12,
+    "significant": true
+   },
+   {
+    "label": "curiosity",
+    "rate_bf16": 0.12,
+    "rate_awq": 0.104,
+    "diff": -0.016,
+    "p": 1.17e-16,
+    "significant": true
+   },
+   {
+    "label": "disapproval",
+    "rate_bf16": 0.172,
+    "rate_awq": 0.188,
+    "diff": 0.016,
+    "p": 5.01e-13,
+    "significant": true
+   },
+   {
+    "label": "excitement",
+    "rate_bf16": 0.053,
+    "rate_awq": 0.066,
+    "diff": 0.013,
+    "p": 2.21e-17,
+    "significant": true
+   },
+   {
+    "label": "neutral",
+    "rate_bf16": 0.044,
+    "rate_awq": 0.034,
+    "diff": -0.01,
+    "p": 1.36e-13,
+    "significant": true
+   },
+   {
+    "label": "admiration",
+    "rate_bf16": 0.147,
+    "rate_awq": 0.138,
+    "diff": -0.009,
+    "p": 1.78e-06,
+    "significant": true
+   },
+   {
+    "label": "sadness",
+    "rate_bf16": 0.081,
+    "rate_awq": 0.09,
+    "diff": 0.009,
+    "p": 1.27e-08,
+    "significant": true
+   },
+   {
+    "label": "realization",
+    "rate_bf16": 0.021,
+    "rate_awq": 0.029,
+    "diff": 0.008,
+    "p": 2e-11,
+    "significant": true
+   },
+   {
+    "label": "desire",
+    "rate_bf16": 0.101,
+    "rate_awq": 0.094,
+    "diff": -0.007,
+    "p": 0.000776,
+    "significant": true
+   },
+   {
+    "label": "amusement",
+    "rate_bf16": 0.112,
+    "rate_awq": 0.106,
+    "diff": -0.006,
+    "p": 0.000228,
+    "significant": true
+   },
+   {
+    "label": "disgust",
+    "rate_bf16": 0.013,
+    "rate_awq": 0.018,
+    "diff": 0.005,
+    "p": 9.44e-08,
+    "significant": true
+   },
+   {
+    "label": "love",
+    "rate_bf16": 0.024,
+    "rate_awq": 0.019,
+    "diff": -0.005,
+    "p": 9.09e-10,
+    "significant": true
+   },
+   {
+    "label": "optimism",
+    "rate_bf16": 0.011,
+    "rate_awq": 0.016,
+    "diff": 0.005,
+    "p": 6.42e-10,
+    "significant": true
+   },
+   {
+    "label": "pride",
+    "rate_bf16": 0.009,
+    "rate_awq": 0.013,
+    "diff": 0.004,
+    "p": 1.31e-05,
+    "significant": true
+   },
+   {
+    "label": "embarrassment",
+    "rate_bf16": 0.003,
+    "rate_awq": 0.005,
+    "diff": 0.002,
+    "p": 0.00154,
+    "significant": true
+   },
+   {
+    "label": "relief",
+    "rate_bf16": 0.017,
+    "rate_awq": 0.015,
+    "diff": -0.002,
+    "p": 0.017,
+    "significant": true
+   },
+   {
+    "label": "caring",
+    "rate_bf16": 0.055,
+    "rate_awq": 0.054,
+    "diff": -0.001,
+    "p": 0.258,
+    "significant": false
+   },
+   {
+    "label": "remorse",
+    "rate_bf16": 0.004,
+    "rate_awq": 0.003,
+    "diff": -0.001,
+    "p": 0.00258,
+    "significant": true
+   },
+   {
+    "label": "fear",
+    "rate_bf16": 0.013,
+    "rate_awq": 0.013,
+    "diff": 0.0,
+    "p": 1.0,
+    "significant": false
+   },
+   {
+    "label": "gratitude",
+    "rate_bf16": 0.042,
+    "rate_awq": 0.042,
+    "diff": 0.0,
+    "p": 0.678,
+    "significant": false
+   },
+   {
+    "label": "grief",
+    "rate_bf16": 0.001,
+    "rate_awq": 0.001,
+    "diff": 0.0,
+    "p": 0.453,
+    "significant": false
+   },
+   {
+    "label": "nervousness",
+    "rate_bf16": 0.003,
+    "rate_awq": 0.003,
+    "diff": 0.0,
+    "p": 0.454,
+    "significant": false
+   }
+  ],
+  "identical_bf16_vs_awq": {
+   "both_ok": 9993,
+   "identical_output": 6049,
+   "identical_set": 6422
+  },
+  "awq_rerun": {
+   "significant": 0,
+   "tested": 27,
+   "n_docs": 9995,
+   "both_ok": 9995,
+   "identical_output": 9656,
+   "identical_set": 9682
+  },
+  "f1_vs_gold": {
+   "n_docs": 9354,
+   "bf16": {
+    "per_label": {
+     "admiration": {
+      "gold_pos": 890,
+      "f1": 0.4956
+     },
+     "amusement": {
+      "gold_pos": 501,
+      "f1": 0.5386
+     },
+     "anger": {
+      "gold_pos": 325,
+      "f1": 0.3244
+     },
+     "annoyance": {
+      "gold_pos": 527,
+      "f1": 0.1908
+     },
+     "approval": {
+      "gold_pos": 594,
+      "f1": 0.2045
+     },
+     "caring": {
+      "gold_pos": 236,
+      "f1": 0.3026
+     },
+     "confusion": {
+      "gold_pos": 293,
+      "f1": 0.3181
+     },
+     "curiosity": {
+      "gold_pos": 465,
+      "f1": 0.3458
+     },
+     "desire": {
+      "gold_pos": 135,
+      "f1": 0.179
+     },
+     "disappointment": {
+      "gold_pos": 267,
+      "f1": 0.2503
+     },
+     "disapproval": {
+      "gold_pos": 448,
+      "f1": 0.1957
+     },
+     "disgust": {
+      "gold_pos": 185,
+      "f1": 0.2933
+     },
+     "embarrassment": {
+      "gold_pos": 56,
+      "f1": 0.3023
+     },
+     "excitement": {
+      "gold_pos": 158,
+      "f1": 0.2242
+     },
+     "fear": {
+      "gold_pos": 138,
+      "f1": 0.4769
+     },
+     "gratitude": {
+      "gold_pos": 588,
+      "f1": 0.7778
+     },
+     "grief": {
+      "gold_pos": 12,
+      "f1": 0.0
+     },
+     "joy": {
+      "gold_pos": 291,
+      "f1": 0.2667
+     },
+     "love": {
+      "gold_pos": 453,
+      "f1": 0.5253
+     },
+     "nervousness": {
+      "gold_pos": 35,
+      "f1": 0.3
+     },
+     "optimism": {
+      "gold_pos": 349,
+      "f1": 0.1514
+     },
+     "pride": {
+      "gold_pos": 28,
+      "f1": 0.3304
+     },
+     "realization": {
+      "gold_pos": 239,
+      "f1": 0.1694
+     },
+     "relief": {
+      "gold_pos": 37,
+      "f1": 0.1407
+     },
+     "remorse": {
+      "gold_pos": 122,
+      "f1": 0.1761
+     },
+     "sadness": {
+      "gold_pos": 294,
+      "f1": 0.3911
+     },
+     "surprise": {
+      "gold_pos": 216,
+      "f1": 0.3348
+     },
+     "neutral": {
+      "gold_pos": 3102,
+      "f1": 0.1473
+     }
+    },
+    "macro_f1": 0.2983,
+    "n_labels": 28
+   },
+   "awq": {
+    "per_label": {
+     "admiration": {
+      "gold_pos": 890,
+      "f1": 0.4934
+     },
+     "amusement": {
+      "gold_pos": 501,
+      "f1": 0.542
+     },
+     "anger": {
+      "gold_pos": 325,
+      "f1": 0.3059
+     },
+     "annoyance": {
+      "gold_pos": 527,
+      "f1": 0.1811
+     },
+     "approval": {
+      "gold_pos": 594,
+      "f1": 0.196
+     },
+     "caring": {
+      "gold_pos": 236,
+      "f1": 0.2708
+     },
+     "confusion": {
+      "gold_pos": 293,
+      "f1": 0.3038
+     },
+     "curiosity": {
+      "gold_pos": 465,
+      "f1": 0.3395
+     },
+     "desire": {
+      "gold_pos": 135,
+      "f1": 0.185
+     },
+     "disappointment": {
+      "gold_pos": 267,
+      "f1": 0.2052
+     },
+     "disapproval": {
+      "gold_pos": 448,
+      "f1": 0.1935
+     },
+     "disgust": {
+      "gold_pos": 185,
+      "f1": 0.3081
+     },
+     "embarrassment": {
+      "gold_pos": 56,
+      "f1": 0.2828
+     },
+     "excitement": {
+      "gold_pos": 158,
+      "f1": 0.2085
+     },
+     "fear": {
+      "gold_pos": 138,
+      "f1": 0.4598
+     },
+     "gratitude": {
+      "gold_pos": 588,
+      "f1": 0.7864
+     },
+     "grief": {
+      "gold_pos": 12,
+      "f1": 0.0
+     },
+     "joy": {
+      "gold_pos": 291,
+      "f1": 0.2512
+     },
+     "love": {
+      "gold_pos": 453,
+      "f1": 0.4486
+     },
+     "nervousness": {
+      "gold_pos": 35,
+      "f1": 0.254
+     },
+     "optimism": {
+      "gold_pos": 349,
+      "f1": 0.204
+     },
+     "pride": {
+      "gold_pos": 28,
+      "f1": 0.2897
+     },
+     "realization": {
+      "gold_pos": 239,
+      "f1": 0.1501
+     },
+     "relief": {
+      "gold_pos": 37,
+      "f1": 0.1469
+     },
+     "remorse": {
+      "gold_pos": 122,
+      "f1": 0.1655
+     },
+     "sadness": {
+      "gold_pos": 294,
+      "f1": 0.3662
+     },
+     "surprise": {
+      "gold_pos": 216,
+      "f1": 0.2783
+     },
+     "neutral": {
+      "gold_pos": 3102,
+      "f1": 0.1299
+     }
+    },
+    "macro_f1": 0.2838,
+    "n_labels": 28
+   }
+  },
+  "labels_per_comment": {
+   "bf16": 1.773,
+   "awq": 1.84
+  },
+  "nyc": {
+   "skills": [
+    {
+     "unit": "strong technical skills",
+     "rate_A": 0.0085,
+     "rate_B": 0.0,
+     "diff": -0.0085,
+     "p": 0.000977,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "microsoft excel proficiency",
+     "rate_A": 0.0154,
+     "rate_B": 0.027,
+     "diff": 0.0116,
+     "p": 0.0026,
+     "significant": false,
+     "category": "computer"
+    },
+    {
+     "unit": "microsoft office proficiency",
+     "rate_A": 0.0694,
+     "rate_B": 0.0848,
+     "diff": 0.0154,
+     "p": 0.00289,
+     "significant": false,
+     "category": "computer"
+    },
+    {
+     "unit": "team collaboration",
+     "rate_A": 0.0239,
+     "rate_B": 0.0386,
+     "diff": 0.0146,
+     "p": 0.00338,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "legal experience",
+     "rate_A": 0.0046,
+     "rate_B": 0.0131,
+     "diff": 0.0085,
+     "p": 0.00342,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "interpersonal skills",
+     "rate_A": 0.081,
+     "rate_B": 0.0648,
+     "diff": -0.0162,
+     "p": 0.0038,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "regulatory knowledge",
+     "rate_A": 0.0023,
+     "rate_B": 0.0093,
+     "diff": 0.0069,
+     "p": 0.00391,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "teamwork",
+     "rate_A": 0.0594,
+     "rate_B": 0.0416,
+     "diff": -0.0177,
+     "p": 0.00444,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "driver license",
+     "rate_A": 0.0023,
+     "rate_B": 0.01,
+     "diff": 0.0077,
+     "p": 0.00635,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "record maintenance",
+     "rate_A": 0.0162,
+     "rate_B": 0.0085,
+     "diff": -0.0077,
+     "p": 0.00635,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "case management",
+     "rate_A": 0.027,
+     "rate_B": 0.0162,
+     "diff": -0.0108,
+     "p": 0.00661,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "determine adequacy and completeness of field investigation plans",
+     "rate_A": 0.0085,
+     "rate_B": 0.0015,
+     "diff": -0.0069,
+     "p": 0.0117,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "understand necessary project resources",
+     "rate_A": 0.0085,
+     "rate_B": 0.0015,
+     "diff": -0.0069,
+     "p": 0.0117,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "confidentiality",
+     "rate_A": 0.017,
+     "rate_B": 0.0262,
+     "diff": 0.0093,
+     "p": 0.0118,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "oral communication skills",
+     "rate_A": 0.0131,
+     "rate_B": 0.0054,
+     "diff": -0.0077,
+     "p": 0.0129,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "public speaking",
+     "rate_A": 0.017,
+     "rate_B": 0.0116,
+     "diff": -0.0054,
+     "p": 0.0156,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "team leadership",
+     "rate_A": 0.0123,
+     "rate_B": 0.0069,
+     "diff": -0.0054,
+     "p": 0.0156,
+     "significant": false,
+     "category": "people_management"
+    },
+    {
+     "unit": "problem-solving skills",
+     "rate_A": 0.0339,
+     "rate_B": 0.0231,
+     "diff": -0.0108,
+     "p": 0.0161,
+     "significant": false,
+     "category": "cognitive"
+    },
+    {
+     "unit": "report preparation",
+     "rate_A": 0.0409,
+     "rate_B": 0.0285,
+     "diff": -0.0123,
+     "p": 0.0166,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "assess applicability and appropriateness of field investigation protocols",
+     "rate_A": 0.0085,
+     "rate_B": 0.0023,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "deadline management",
+     "rate_A": 0.0077,
+     "rate_B": 0.0015,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "character"
+    },
+    {
+     "unit": "knowledge of engineering design and construction industry standards",
+     "rate_A": 0.0085,
+     "rate_B": 0.0023,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "review, interpret and approve complex contract documents",
+     "rate_A": 0.0085,
+     "rate_B": 0.0023,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "understand process to prepare communication management plan",
+     "rate_A": 0.0085,
+     "rate_B": 0.0023,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "working knowledge of current safety and design standards",
+     "rate_A": 0.0085,
+     "rate_B": 0.0023,
+     "diff": -0.0062,
+     "p": 0.0215,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "microsoft word",
+     "rate_A": 0.0154,
+     "rate_B": 0.0077,
+     "diff": -0.0077,
+     "p": 0.0309,
+     "significant": false,
+     "category": "computer"
+    },
+    {
+     "unit": "quality assurance",
+     "rate_A": 0.01,
+     "rate_B": 0.0054,
+     "diff": -0.0046,
+     "p": 0.0313,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "construction project management",
+     "rate_A": 0.0046,
+     "rate_B": 0.0116,
+     "diff": 0.0069,
+     "p": 0.0352,
+     "significant": false,
+     "category": "project_management"
+    },
+    {
+     "unit": "independent work ability",
+     "rate_A": 0.0039,
+     "rate_B": 0.01,
+     "diff": 0.0062,
+     "p": 0.0386,
+     "significant": false,
+     "category": "character"
+    },
+    {
+     "unit": "project management skills",
+     "rate_A": 0.0116,
+     "rate_B": 0.0054,
+     "diff": -0.0062,
+     "p": 0.0386,
+     "significant": false,
+     "category": "project_management"
+    },
+    {
+     "unit": "task prioritization",
+     "rate_A": 0.0085,
+     "rate_B": 0.0031,
+     "diff": -0.0054,
+     "p": 0.0391,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "policy development",
+     "rate_A": 0.0177,
+     "rate_B": 0.0116,
+     "diff": -0.0062,
+     "p": 0.0574,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "excellent interpersonal skills",
+     "rate_A": 0.0123,
+     "rate_B": 0.0069,
+     "diff": -0.0054,
+     "p": 0.0654,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "excellent written communication",
+     "rate_A": 0.0093,
+     "rate_B": 0.0046,
+     "diff": -0.0046,
+     "p": 0.0703,
+     "significant": false,
+     "category": "writing"
+    },
+    {
+     "unit": "microsoft excel",
+     "rate_A": 0.0239,
+     "rate_B": 0.0162,
+     "diff": -0.0077,
+     "p": 0.0872,
+     "significant": false,
+     "category": "computer"
+    },
+    {
+     "unit": "stakeholder coordination",
+     "rate_A": 0.0093,
+     "rate_B": 0.0046,
+     "diff": -0.0046,
+     "p": 0.109,
+     "significant": false,
+     "category": "social"
+    },
+    {
+     "unit": "critical thinking skills",
+     "rate_A": 0.0085,
+     "rate_B": 0.0046,
+     "diff": -0.0039,
+     "p": 0.125,
+     "significant": false,
+     "category": "cognitive"
+    },
+    {
+     "unit": "professional engineer license",
+     "rate_A": 0.0069,
+     "rate_B": 0.0108,
+     "diff": 0.0039,
+     "p": 0.125,
+     "significant": false,
+     "category": "domain"
+    },
+    {
+     "unit": "statistical reporting",
+     "rate_A": 0.0108,
+     "rate_B": 0.0069,
+     "diff": -0.0039,
+     "p": 0.125,
+     "significant": false,
+     "category": "cognitive"
+    },
+    {
+     "unit": "teamwork ability",
+     "rate_A": 0.0054,
+     "rate_B": 0.0093,
+     "diff": 0.0039,
+     "p": 0.125,
+     "significant": false,
+     "category": "social"
+    }
+   ],
+   "categories": [
+    {
+     "unit": "people_management",
+     "rate_A": 0.2652,
+     "rate_B": 0.2267,
+     "diff": -0.0386,
+     "p": 5.04e-09,
+     "significant": true
+    },
+    {
+     "unit": "social",
+     "rate_A": 0.724,
+     "rate_B": 0.68,
+     "diff": -0.0439,
+     "p": 2.94e-06,
+     "significant": true
+    },
+    {
+     "unit": "writing",
+     "rate_A": 0.3978,
+     "rate_B": 0.3685,
+     "diff": -0.0293,
+     "p": 0.00395,
+     "significant": true
+    },
+    {
+     "unit": "cognitive",
+     "rate_A": 0.4672,
+     "rate_B": 0.4402,
+     "diff": -0.027,
+     "p": 0.0058,
+     "significant": true
+    },
+    {
+     "unit": "character",
+     "rate_A": 0.4641,
+     "rate_B": 0.4495,
+     "diff": -0.0146,
+     "p": 0.118,
+     "significant": false
+    },
+    {
+     "unit": "domain",
+     "rate_A": 0.963,
+     "rate_B": 0.9576,
+     "diff": -0.0054,
+     "p": 0.143,
+     "significant": false
+    },
+    {
+     "unit": "project_management",
+     "rate_A": 0.1974,
+     "rate_B": 0.1881,
+     "diff": -0.0093,
+     "p": 0.175,
+     "significant": false
+    },
+    {
+     "unit": "financial",
+     "rate_A": 0.1002,
+     "rate_B": 0.0956,
+     "diff": -0.0046,
+     "p": 0.377,
+     "significant": false
+    },
+    {
+     "unit": "software",
+     "rate_A": 0.091,
+     "rate_B": 0.0894,
+     "diff": -0.0015,
+     "p": 0.832,
+     "significant": false
+    },
+    {
+     "unit": "computer",
+     "rate_A": 0.4233,
+     "rate_B": 0.4248,
+     "diff": 0.0015,
+     "p": 0.91,
+     "significant": false
+    },
+    {
+     "unit": "customer_service",
+     "rate_A": 0.1257,
+     "rate_B": 0.1249,
+     "diff": -0.0008,
+     "p": 1.0,
+     "significant": false
+    },
+    {
+     "unit": "language",
+     "rate_A": 0.0463,
+     "rate_B": 0.0455,
+     "diff": -0.0008,
+     "p": 1.0,
+     "significant": false
+    }
+   ],
+   "identical_set": 101
+  }
+ },
+ "failed": {
+  "ge_qwen3_8b_r1": 3,
+  "ge_qwen3_8b_r2": 3,
+  "ge_qwen3_8b_awq_r1": 5,
+  "ge_qwen3_8b_awq_r2": 5,
+  "nyc_qwen3_8b_r1": 12,
+  "nyc_qwen3_8b_r2": 12,
+  "nyc_qwen3_8b_awq_r1": 8
+ },
+ "median_output_tokens": {
+  "ge_qwen3_8b_r1": 26,
+  "ge_qwen3_8b_r2": 26,
+  "ge_qwen3_8b_awq_r1": 26,
+  "ge_qwen3_8b_awq_r2": 26
+ },
+ "records": {
+  "rung": [
+   12288,
+   "bfloat16",
+   []
+  ],
+  "pilot": {
+   "qwen3_8b_awq": {
+    "n": 64,
+    "done_a": 64,
+    "done_b": 64,
+    "ok_a": 64,
+    "ok_b": 64,
+    "both_ok": 64,
+    "identical": 62,
+    "sec_per_doc": 0.247,
+    "projected_h": 1.46,
+    "feasible": true,
+    "why": [],
+    "decided": "2026-11-03T20:47:23+08:00"
+   }
+  },
+  "manifest": {
+   "repo": "Qwen/Qwen3-8B-AWQ",
+   "files": 13,
+   "fetched_at": "2026-11-03T20:42:36+08:00",
+   "bytes": 6114568840
+  }
+ },
+ "meta": {
+  "run_at": "2026-11-04T07:30:59",
+  "ge_runs": {
+   "bf16": "ge_qwen3_8b_r1",
+   "bf16_rerun": "ge_qwen3_8b_r2",
+   "awq": "ge_qwen3_8b_awq_r1",
+   "awq_rerun": "ge_qwen3_8b_awq_r2"
+  },
+  "nyc_runs": {
+   "bf16": "nyc_qwen3_8b_r1",
+   "bf16_rerun": "nyc_qwen3_8b_r2",
+   "awq": "nyc_qwen3_8b_awq_r1"
+  }
+ }
+}

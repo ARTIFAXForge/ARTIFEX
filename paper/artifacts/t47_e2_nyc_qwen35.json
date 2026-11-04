@@ -1,0 +1,2563 @@
+{
+ "data": "nyc",
+ "title": "NYC Jobs（E2′）",
+ "a": "nyc_qwen3_8b_r1",
+ "b": "nyc_qwen35_9b_r1",
+ "n_docs": 1303,
+ "skills_tested": 270,
+ "skills_significant": 152,
+ "skills": [
+  {
+   "unit": "written communication",
+   "rate_A": 0.1021,
+   "rate_B": 0.2594,
+   "diff": 0.1573,
+   "p": 1.67e-33,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "oral communication",
+   "rate_A": 0.0054,
+   "rate_B": 0.0798,
+   "diff": 0.0744,
+   "p": 4.06e-27,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "verbal communication",
+   "rate_A": 0.053,
+   "rate_B": 0.1642,
+   "diff": 0.1113,
+   "p": 8.38e-26,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "written communication skills",
+   "rate_A": 0.0215,
+   "rate_B": 0.1182,
+   "diff": 0.0967,
+   "p": 1.35e-25,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "verbal communication skills",
+   "rate_A": 0.0146,
+   "rate_B": 0.0829,
+   "diff": 0.0683,
+   "p": 1.46e-19,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "analytical skills",
+   "rate_A": 0.053,
+   "rate_B": 0.1213,
+   "diff": 0.0683,
+   "p": 2.69e-18,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "communication skills",
+   "rate_A": 0.221,
+   "rate_B": 0.1136,
+   "diff": -0.1074,
+   "p": 4.69e-17,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "microsoft excel proficiency",
+   "rate_A": 0.0153,
+   "rate_B": 0.0675,
+   "diff": 0.0522,
+   "p": 1.5e-16,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "microsoft word proficiency",
+   "rate_A": 0.01,
+   "rate_B": 0.0491,
+   "diff": 0.0391,
+   "p": 8.55e-14,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "interpersonal skills",
+   "rate_A": 0.0806,
+   "rate_B": 0.1358,
+   "diff": 0.0553,
+   "p": 3.18e-10,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "organizational skills",
+   "rate_A": 0.145,
+   "rate_B": 0.2103,
+   "diff": 0.0652,
+   "p": 3.22e-10,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "microsoft powerpoint proficiency",
+   "rate_A": 0.0015,
+   "rate_B": 0.0238,
+   "diff": 0.0223,
+   "p": 3.73e-09,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "valid driver's license",
+   "rate_A": 0.0246,
+   "rate_B": 0.0031,
+   "diff": -0.0215,
+   "p": 7.45e-09,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "research skills",
+   "rate_A": 0.0107,
+   "rate_B": 0.0422,
+   "diff": 0.0315,
+   "p": 1.31e-08,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "working independently",
+   "rate_A": 0.0,
+   "rate_B": 0.0207,
+   "diff": 0.0207,
+   "p": 1.49e-08,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "excel proficiency",
+   "rate_A": 0.0038,
+   "rate_B": 0.0292,
+   "diff": 0.0253,
+   "p": 3.61e-08,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "attention to detail",
+   "rate_A": 0.1074,
+   "rate_B": 0.1573,
+   "diff": 0.0499,
+   "p": 4.1e-08,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "deadline management",
+   "rate_A": 0.0077,
+   "rate_B": 0.0353,
+   "diff": 0.0276,
+   "p": 2.1e-07,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "oral communication skills",
+   "rate_A": 0.013,
+   "rate_B": 0.0414,
+   "diff": 0.0284,
+   "p": 2.37e-07,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "independent work",
+   "rate_A": 0.0322,
+   "rate_B": 0.0675,
+   "diff": 0.0353,
+   "p": 9.2e-07,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "microsoft outlook proficiency",
+   "rate_A": 0.0008,
+   "rate_B": 0.0169,
+   "diff": 0.0161,
+   "p": 9.54e-07,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "organization",
+   "rate_A": 0.0015,
+   "rate_B": 0.0177,
+   "diff": 0.0161,
+   "p": 9.54e-07,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "driver's license",
+   "rate_A": 0.0192,
+   "rate_B": 0.0023,
+   "diff": -0.0169,
+   "p": 2.98e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "prioritization",
+   "rate_A": 0.0031,
+   "rate_B": 0.02,
+   "diff": 0.0169,
+   "p": 2.98e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "preparing reports",
+   "rate_A": 0.0,
+   "rate_B": 0.0146,
+   "diff": 0.0146,
+   "p": 3.81e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "presentation skills",
+   "rate_A": 0.01,
+   "rate_B": 0.033,
+   "diff": 0.023,
+   "p": 5.3e-06,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "fast-paced environment",
+   "rate_A": 0.0169,
+   "rate_B": 0.0008,
+   "diff": -0.0161,
+   "p": 5.72e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft powerpoint",
+   "rate_A": 0.0054,
+   "rate_B": 0.0261,
+   "diff": 0.0207,
+   "p": 7.43e-06,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "quality management",
+   "rate_A": 0.0,
+   "rate_B": 0.0138,
+   "diff": 0.0138,
+   "p": 7.63e-06,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "managing construction projects",
+   "rate_A": 0.0,
+   "rate_B": 0.013,
+   "diff": 0.013,
+   "p": 1.53e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft access proficiency",
+   "rate_A": 0.0008,
+   "rate_B": 0.0138,
+   "diff": 0.013,
+   "p": 1.53e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft word",
+   "rate_A": 0.0153,
+   "rate_B": 0.0407,
+   "diff": 0.0253,
+   "p": 1.92e-05,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "multitasking",
+   "rate_A": 0.0169,
+   "rate_B": 0.0414,
+   "diff": 0.0246,
+   "p": 2.09e-05,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "preparing change orders",
+   "rate_A": 0.0,
+   "rate_B": 0.0123,
+   "diff": 0.0123,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "schedule management",
+   "rate_A": 0.0031,
+   "rate_B": 0.0153,
+   "diff": 0.0123,
+   "p": 3.05e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "team supervision",
+   "rate_A": 0.0061,
+   "rate_B": 0.0246,
+   "diff": 0.0184,
+   "p": 3.86e-05,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "communication",
+   "rate_A": 0.0284,
+   "rate_B": 0.0092,
+   "diff": -0.0192,
+   "p": 4.13e-05,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "stakeholder communication",
+   "rate_A": 0.0077,
+   "rate_B": 0.0238,
+   "diff": 0.0161,
+   "p": 4.92e-05,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "addressing construction issues",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "addressing design issues",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "analytic skills",
+   "rate_A": 0.0015,
+   "rate_B": 0.013,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "coordinating construction projects",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "independent data analysis",
+   "rate_A": 0.0008,
+   "rate_B": 0.0123,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "maintaining project history files",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "managing construction managers",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "planning construction projects",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "preparing project correspondence",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "reviewing projects",
+   "rate_A": 0.0,
+   "rate_B": 0.0115,
+   "diff": 0.0115,
+   "p": 6.1e-05,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "staff supervision",
+   "rate_A": 0.0092,
+   "rate_B": 0.0299,
+   "diff": 0.0207,
+   "p": 6.57e-05,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "supervisory experience",
+   "rate_A": 0.0445,
+   "rate_B": 0.023,
+   "diff": -0.0215,
+   "p": 9.02e-05,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "risk mitigation",
+   "rate_A": 0.0038,
+   "rate_B": 0.0177,
+   "diff": 0.0138,
+   "p": 0.000121,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "excellent interpersonal skills",
+   "rate_A": 0.0123,
+   "rate_B": 0.0015,
+   "diff": -0.0107,
+   "p": 0.000122,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "following completion schedules",
+   "rate_A": 0.0,
+   "rate_B": 0.0107,
+   "diff": 0.0107,
+   "p": 0.000122,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "keeping costs within budget",
+   "rate_A": 0.0,
+   "rate_B": 0.0107,
+   "diff": 0.0107,
+   "p": 0.000122,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "working under pressure",
+   "rate_A": 0.0008,
+   "rate_B": 0.0115,
+   "diff": 0.0107,
+   "p": 0.000122,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "self-motivation",
+   "rate_A": 0.0092,
+   "rate_B": 0.0223,
+   "diff": 0.013,
+   "p": 0.000221,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "coordinating project schedules",
+   "rate_A": 0.0,
+   "rate_B": 0.01,
+   "diff": 0.01,
+   "p": 0.000244,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "powerpoint proficiency",
+   "rate_A": 0.0,
+   "rate_B": 0.01,
+   "diff": 0.01,
+   "p": 0.000244,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "r programming",
+   "rate_A": 0.0,
+   "rate_B": 0.01,
+   "diff": 0.01,
+   "p": 0.000244,
+   "significant": true,
+   "category": "software"
+  },
+  {
+   "unit": "time management",
+   "rate_A": 0.0361,
+   "rate_B": 0.0599,
+   "diff": 0.0238,
+   "p": 0.000244,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "reporting",
+   "rate_A": 0.0015,
+   "rate_B": 0.013,
+   "diff": 0.0115,
+   "p": 0.000275,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "motor vehicle driver license",
+   "rate_A": 0.0169,
+   "rate_B": 0.0031,
+   "diff": -0.0138,
+   "p": 0.000277,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "data entry",
+   "rate_A": 0.0161,
+   "rate_B": 0.0338,
+   "diff": 0.0177,
+   "p": 0.000294,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "strategic planning",
+   "rate_A": 0.01,
+   "rate_B": 0.0269,
+   "diff": 0.0169,
+   "p": 0.000313,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "quantitative analysis",
+   "rate_A": 0.0054,
+   "rate_B": 0.0177,
+   "diff": 0.0123,
+   "p": 0.000402,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "assess consultant/contractor performance",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "change order management",
+   "rate_A": 0.0,
+   "rate_B": 0.0092,
+   "diff": 0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "detailed understanding of permitting",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "effective time management practices",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "experience in writing and reviewing contract specifications",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "language fluency",
+   "rate_A": 0.01,
+   "rate_B": 0.0008,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "proficient oral and written communication skills",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "software proficiency",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "understand schedule implications of change orders",
+   "rate_A": 0.0092,
+   "rate_B": 0.0,
+   "diff": -0.0092,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "attention to details",
+   "rate_A": 0.0031,
+   "rate_B": 0.0161,
+   "diff": 0.013,
+   "p": 0.000488,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "excellent communication skills",
+   "rate_A": 0.0253,
+   "rate_B": 0.0092,
+   "diff": -0.0161,
+   "p": 0.000508,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "field investigations",
+   "rate_A": 0.0038,
+   "rate_B": 0.0153,
+   "diff": 0.0115,
+   "p": 0.000729,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "relationship building",
+   "rate_A": 0.0123,
+   "rate_B": 0.0292,
+   "diff": 0.0169,
+   "p": 0.000941,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "assess applicability and appropriateness of field investigation protocols",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "determine adequacy and completeness of field investigation plans",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "directing construction projects",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "email communication",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "engineering reports understanding",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "environmental health and safety compliance",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "fast-paced environment work",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "knowledge of engineering design and construction industry standards",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "liaising with contractors",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "liaison role",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "managing multiple projects",
+   "rate_A": 0.0008,
+   "rate_B": 0.0092,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "multidisciplinary collaboration",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "outlook proficiency",
+   "rate_A": 0.0,
+   "rate_B": 0.0084,
+   "diff": 0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "review, interpret and approve complex contract documents",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "understand necessary project resources",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "understand process to prepare communication management plan",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "working knowledge of current safety and design standards",
+   "rate_A": 0.0084,
+   "rate_B": 0.0,
+   "diff": -0.0084,
+   "p": 0.000977,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft excel",
+   "rate_A": 0.0238,
+   "rate_B": 0.0453,
+   "diff": 0.0215,
+   "p": 0.00129,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "conflict resolution",
+   "rate_A": 0.0054,
+   "rate_B": 0.0161,
+   "diff": 0.0107,
+   "p": 0.00131,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "program development",
+   "rate_A": 0.0023,
+   "rate_B": 0.013,
+   "diff": 0.0107,
+   "p": 0.00131,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "supervisory skills",
+   "rate_A": 0.013,
+   "rate_B": 0.0023,
+   "diff": -0.0107,
+   "p": 0.00131,
+   "significant": true,
+   "category": "people_management"
+  },
+  {
+   "unit": "written and verbal communication",
+   "rate_A": 0.0207,
+   "rate_B": 0.0069,
+   "diff": -0.0138,
+   "p": 0.00143,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "keyboard familiarity",
+   "rate_A": 0.0015,
+   "rate_B": 0.0107,
+   "diff": 0.0092,
+   "p": 0.00183,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "technical documentation",
+   "rate_A": 0.0008,
+   "rate_B": 0.01,
+   "diff": 0.0092,
+   "p": 0.00183,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "communications skills",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "conducting field visits",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "cost estimation",
+   "rate_A": 0.0015,
+   "rate_B": 0.0092,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "engineering reports reading",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "financial analysis",
+   "rate_A": 0.0031,
+   "rate_B": 0.0107,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "managing capital design projects",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "project prioritization",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "project scoping",
+   "rate_A": 0.0,
+   "rate_B": 0.0077,
+   "diff": 0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "strong technical skills",
+   "rate_A": 0.0084,
+   "rate_B": 0.0008,
+   "diff": -0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "travel ability",
+   "rate_A": 0.0077,
+   "rate_B": 0.0,
+   "diff": -0.0077,
+   "p": 0.00195,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "excellent written communication",
+   "rate_A": 0.0092,
+   "rate_B": 0.0008,
+   "diff": -0.0084,
+   "p": 0.00342,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "meeting facilitation",
+   "rate_A": 0.0015,
+   "rate_B": 0.01,
+   "diff": 0.0084,
+   "p": 0.00342,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "ms word proficiency",
+   "rate_A": 0.0008,
+   "rate_B": 0.0077,
+   "diff": 0.0069,
+   "p": 0.00391,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "sound judgment",
+   "rate_A": 0.0023,
+   "rate_B": 0.0092,
+   "diff": 0.0069,
+   "p": 0.00391,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "interpersonal communication skills",
+   "rate_A": 0.0046,
+   "rate_B": 0.0153,
+   "diff": 0.0107,
+   "p": 0.00434,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "meeting deadlines",
+   "rate_A": 0.0031,
+   "rate_B": 0.013,
+   "diff": 0.01,
+   "p": 0.00443,
+   "significant": true,
+   "category": "character"
+  },
+  {
+   "unit": "writing skills",
+   "rate_A": 0.0261,
+   "rate_B": 0.0422,
+   "diff": 0.0161,
+   "p": 0.0046,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "budget administration",
+   "rate_A": 0.0015,
+   "rate_B": 0.0092,
+   "diff": 0.0077,
+   "p": 0.00635,
+   "significant": true,
+   "category": "financial"
+  },
+  {
+   "unit": "fiscal management",
+   "rate_A": 0.0008,
+   "rate_B": 0.0084,
+   "diff": 0.0077,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "priority management",
+   "rate_A": 0.0008,
+   "rate_B": 0.0084,
+   "diff": 0.0077,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "strong interpersonal skills",
+   "rate_A": 0.0092,
+   "rate_B": 0.0015,
+   "diff": -0.0077,
+   "p": 0.00635,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "word proficiency",
+   "rate_A": 0.0008,
+   "rate_B": 0.0084,
+   "diff": 0.0077,
+   "p": 0.00635,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft outlook",
+   "rate_A": 0.0054,
+   "rate_B": 0.0161,
+   "diff": 0.0107,
+   "p": 0.00661,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "project planning",
+   "rate_A": 0.0015,
+   "rate_B": 0.01,
+   "diff": 0.0084,
+   "p": 0.00739,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "python programming",
+   "rate_A": 0.0015,
+   "rate_B": 0.01,
+   "diff": 0.0084,
+   "p": 0.00739,
+   "significant": true,
+   "category": "software"
+  },
+  {
+   "unit": "multi-trade project management",
+   "rate_A": 0.013,
+   "rate_B": 0.0038,
+   "diff": -0.0092,
+   "p": 0.00754,
+   "significant": true,
+   "category": "project_management"
+  },
+  {
+   "unit": "data collection and analysis",
+   "rate_A": 0.0015,
+   "rate_B": 0.0077,
+   "diff": 0.0061,
+   "p": 0.00781,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "quantitative skills",
+   "rate_A": 0.0031,
+   "rate_B": 0.0092,
+   "diff": 0.0061,
+   "p": 0.00781,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "troubleshooting",
+   "rate_A": 0.0015,
+   "rate_B": 0.0077,
+   "diff": 0.0061,
+   "p": 0.00781,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "data analysis",
+   "rate_A": 0.0806,
+   "rate_B": 0.0606,
+   "diff": -0.02,
+   "p": 0.00878,
+   "significant": true,
+   "category": "cognitive"
+  },
+  {
+   "unit": "bilingual ability",
+   "rate_A": 0.0023,
+   "rate_B": 0.0092,
+   "diff": 0.0069,
+   "p": 0.0117,
+   "significant": true,
+   "category": "language"
+  },
+  {
+   "unit": "computer proficiency",
+   "rate_A": 0.0084,
+   "rate_B": 0.0015,
+   "diff": -0.0069,
+   "p": 0.0117,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "procurement",
+   "rate_A": 0.0008,
+   "rate_B": 0.0077,
+   "diff": 0.0069,
+   "p": 0.0117,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "project scheduling",
+   "rate_A": 0.0008,
+   "rate_B": 0.0077,
+   "diff": 0.0069,
+   "p": 0.0117,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "urban planning",
+   "rate_A": 0.0015,
+   "rate_B": 0.0084,
+   "diff": 0.0069,
+   "p": 0.0117,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "meeting coordination",
+   "rate_A": 0.0046,
+   "rate_B": 0.0138,
+   "diff": 0.0092,
+   "p": 0.0118,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "collaboration",
+   "rate_A": 0.0215,
+   "rate_B": 0.0368,
+   "diff": 0.0153,
+   "p": 0.0119,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "detail orientation",
+   "rate_A": 0.0023,
+   "rate_B": 0.01,
+   "diff": 0.0077,
+   "p": 0.0129,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "typing speed",
+   "rate_A": 0.0023,
+   "rate_B": 0.01,
+   "diff": 0.0077,
+   "p": 0.0129,
+   "significant": true,
+   "category": "computer"
+  },
+  {
+   "unit": "stakeholder coordination",
+   "rate_A": 0.0092,
+   "rate_B": 0.0192,
+   "diff": 0.01,
+   "p": 0.0146,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "crisis intervention",
+   "rate_A": 0.0023,
+   "rate_B": 0.0077,
+   "diff": 0.0054,
+   "p": 0.0156,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "facilitation skills",
+   "rate_A": 0.0023,
+   "rate_B": 0.0077,
+   "diff": 0.0054,
+   "p": 0.0156,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "report writing",
+   "rate_A": 0.0115,
+   "rate_B": 0.023,
+   "diff": 0.0115,
+   "p": 0.0167,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "legal writing",
+   "rate_A": 0.0023,
+   "rate_B": 0.01,
+   "diff": 0.0077,
+   "p": 0.0213,
+   "significant": true,
+   "category": "writing"
+  },
+  {
+   "unit": "interagency communication",
+   "rate_A": 0.0015,
+   "rate_B": 0.0077,
+   "diff": 0.0061,
+   "p": 0.0215,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "interpersonal and communication skills",
+   "rate_A": 0.0077,
+   "rate_B": 0.0015,
+   "diff": -0.0061,
+   "p": 0.0215,
+   "significant": true,
+   "category": "social"
+  },
+  {
+   "unit": "power bi",
+   "rate_A": 0.0038,
+   "rate_B": 0.01,
+   "diff": 0.0061,
+   "p": 0.0215,
+   "significant": true,
+   "category": "software"
+  },
+  {
+   "unit": "maintaining confidentiality",
+   "rate_A": 0.0015,
+   "rate_B": 0.0084,
+   "diff": 0.0069,
+   "p": 0.0225,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "managing multiple priorities",
+   "rate_A": 0.0015,
+   "rate_B": 0.0084,
+   "diff": 0.0069,
+   "p": 0.0225,
+   "significant": true,
+   "category": "domain"
+  },
+  {
+   "unit": "project management skills",
+   "rate_A": 0.0123,
+   "rate_B": 0.0038,
+   "diff": -0.0084,
+   "p": 0.0266,
+   "significant": true,
+   "category": "project_management"
+  },
+  {
+   "unit": "strong computer skills",
+   "rate_A": 0.0077,
+   "rate_B": 0.0031,
+   "diff": -0.0046,
+   "p": 0.0313,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "wastewater treatment systems knowledge",
+   "rate_A": 0.0046,
+   "rate_B": 0.0092,
+   "diff": 0.0046,
+   "p": 0.0313,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "customer service",
+   "rate_A": 0.0261,
+   "rate_B": 0.0384,
+   "diff": 0.0123,
+   "p": 0.0328,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "teamwork",
+   "rate_A": 0.0591,
+   "rate_B": 0.0752,
+   "diff": 0.0161,
+   "p": 0.0334,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "database management",
+   "rate_A": 0.0169,
+   "rate_B": 0.0269,
+   "diff": 0.01,
+   "p": 0.0351,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "telephone communication",
+   "rate_A": 0.0031,
+   "rate_B": 0.01,
+   "diff": 0.0069,
+   "p": 0.0352,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "interpersonal communication",
+   "rate_A": 0.0138,
+   "rate_B": 0.0246,
+   "diff": 0.0107,
+   "p": 0.0385,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "application review",
+   "rate_A": 0.0023,
+   "rate_B": 0.0084,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "budget monitoring",
+   "rate_A": 0.0038,
+   "rate_B": 0.01,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "change management",
+   "rate_A": 0.0054,
+   "rate_B": 0.0115,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "confidentiality maintenance",
+   "rate_A": 0.0038,
+   "rate_B": 0.01,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "personnel administration",
+   "rate_A": 0.0015,
+   "rate_B": 0.0077,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "statistical analysis",
+   "rate_A": 0.0038,
+   "rate_B": 0.01,
+   "diff": 0.0061,
+   "p": 0.0386,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "public speaking",
+   "rate_A": 0.0169,
+   "rate_B": 0.0246,
+   "diff": 0.0077,
+   "p": 0.0414,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "leadership",
+   "rate_A": 0.0046,
+   "rate_B": 0.0115,
+   "diff": 0.0069,
+   "p": 0.049,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "program management",
+   "rate_A": 0.0061,
+   "rate_B": 0.013,
+   "diff": 0.0069,
+   "p": 0.049,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "field visits",
+   "rate_A": 0.0061,
+   "rate_B": 0.0138,
+   "diff": 0.0077,
+   "p": 0.0525,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "multitasking ability",
+   "rate_A": 0.0084,
+   "rate_B": 0.0023,
+   "diff": -0.0061,
+   "p": 0.0574,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "performance management",
+   "rate_A": 0.0031,
+   "rate_B": 0.0092,
+   "diff": 0.0061,
+   "p": 0.0574,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "budget management",
+   "rate_A": 0.0115,
+   "rate_B": 0.02,
+   "diff": 0.0084,
+   "p": 0.0614,
+   "significant": false,
+   "category": "financial"
+  },
+  {
+   "unit": "community engagement",
+   "rate_A": 0.02,
+   "rate_B": 0.0115,
+   "diff": -0.0084,
+   "p": 0.0614,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "employment planning",
+   "rate_A": 0.01,
+   "rate_B": 0.0061,
+   "diff": -0.0038,
+   "p": 0.0625,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "independent judgment",
+   "rate_A": 0.0054,
+   "rate_B": 0.0123,
+   "diff": 0.0069,
+   "p": 0.0636,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "case management",
+   "rate_A": 0.0269,
+   "rate_B": 0.0192,
+   "diff": -0.0077,
+   "p": 0.0639,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "court testimony",
+   "rate_A": 0.0031,
+   "rate_B": 0.0084,
+   "diff": 0.0054,
+   "p": 0.0654,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "data cleaning",
+   "rate_A": 0.0023,
+   "rate_B": 0.0077,
+   "diff": 0.0054,
+   "p": 0.0654,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "program evaluation",
+   "rate_A": 0.01,
+   "rate_B": 0.0184,
+   "diff": 0.0084,
+   "p": 0.0708,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "organization skills",
+   "rate_A": 0.0084,
+   "rate_B": 0.0161,
+   "diff": 0.0077,
+   "p": 0.0755,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "detail-oriented",
+   "rate_A": 0.0146,
+   "rate_B": 0.0077,
+   "diff": -0.0069,
+   "p": 0.0784,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "policy analysis",
+   "rate_A": 0.0061,
+   "rate_B": 0.013,
+   "diff": 0.0069,
+   "p": 0.0784,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "critical thinking",
+   "rate_A": 0.013,
+   "rate_B": 0.0207,
+   "diff": 0.0077,
+   "p": 0.0872,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "team leadership",
+   "rate_A": 0.0123,
+   "rate_B": 0.0192,
+   "diff": 0.0069,
+   "p": 0.108,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "autocad",
+   "rate_A": 0.0061,
+   "rate_B": 0.0107,
+   "diff": 0.0046,
+   "p": 0.109,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "creative problem-solving",
+   "rate_A": 0.0031,
+   "rate_B": 0.0077,
+   "diff": 0.0046,
+   "p": 0.109,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "problem-solving",
+   "rate_A": 0.0138,
+   "rate_B": 0.0215,
+   "diff": 0.0077,
+   "p": 0.11,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "collaborative work",
+   "rate_A": 0.0061,
+   "rate_B": 0.0115,
+   "diff": 0.0054,
+   "p": 0.118,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "supervising staff",
+   "rate_A": 0.0054,
+   "rate_B": 0.0107,
+   "diff": 0.0054,
+   "p": 0.118,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "team management",
+   "rate_A": 0.0161,
+   "rate_B": 0.01,
+   "diff": -0.0061,
+   "p": 0.134,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "process improvement",
+   "rate_A": 0.0115,
+   "rate_B": 0.0169,
+   "diff": 0.0054,
+   "p": 0.167,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder engagement",
+   "rate_A": 0.02,
+   "rate_B": 0.0253,
+   "diff": 0.0054,
+   "p": 0.167,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "task prioritization",
+   "rate_A": 0.0084,
+   "rate_B": 0.0138,
+   "diff": 0.0054,
+   "p": 0.167,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "quality assurance",
+   "rate_A": 0.01,
+   "rate_B": 0.0161,
+   "diff": 0.0061,
+   "p": 0.169,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "analytical and problem-solving skills",
+   "rate_A": 0.0092,
+   "rate_B": 0.0046,
+   "diff": -0.0046,
+   "p": 0.18,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "strategic thinking",
+   "rate_A": 0.0115,
+   "rate_B": 0.0161,
+   "diff": 0.0046,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "data documentation",
+   "rate_A": 0.0038,
+   "rate_B": 0.0077,
+   "diff": 0.0038,
+   "p": 0.18,
+   "significant": false,
+   "category": "writing"
+  },
+  {
+   "unit": "data processing",
+   "rate_A": 0.0054,
+   "rate_B": 0.0092,
+   "diff": 0.0038,
+   "p": 0.18,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "report preparation",
+   "rate_A": 0.0407,
+   "rate_B": 0.0315,
+   "diff": -0.0092,
+   "p": 0.188,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "data visualization",
+   "rate_A": 0.0215,
+   "rate_B": 0.0269,
+   "diff": 0.0054,
+   "p": 0.189,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "computer skills",
+   "rate_A": 0.0483,
+   "rate_B": 0.0553,
+   "diff": 0.0069,
+   "p": 0.2,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "construction management",
+   "rate_A": 0.0061,
+   "rate_B": 0.0107,
+   "diff": 0.0046,
+   "p": 0.21,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "emergency response",
+   "rate_A": 0.01,
+   "rate_B": 0.0054,
+   "diff": -0.0046,
+   "p": 0.21,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "flexibility",
+   "rate_A": 0.0046,
+   "rate_B": 0.0092,
+   "diff": 0.0046,
+   "p": 0.21,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "public service commitment",
+   "rate_A": 0.0084,
+   "rate_B": 0.0054,
+   "diff": -0.0031,
+   "p": 0.219,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "case consultation",
+   "rate_A": 0.0046,
+   "rate_B": 0.0084,
+   "diff": 0.0038,
+   "p": 0.227,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "critical thinking skills",
+   "rate_A": 0.0084,
+   "rate_B": 0.0123,
+   "diff": 0.0038,
+   "p": 0.227,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "data interpretation",
+   "rate_A": 0.0054,
+   "rate_B": 0.0092,
+   "diff": 0.0038,
+   "p": 0.227,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "initiative",
+   "rate_A": 0.0046,
+   "rate_B": 0.0084,
+   "diff": 0.0038,
+   "p": 0.227,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "project coordination",
+   "rate_A": 0.0054,
+   "rate_B": 0.01,
+   "diff": 0.0046,
+   "p": 0.238,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "sql",
+   "rate_A": 0.0092,
+   "rate_B": 0.0138,
+   "diff": 0.0046,
+   "p": 0.263,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "strong organizational skills",
+   "rate_A": 0.0107,
+   "rate_B": 0.0061,
+   "diff": -0.0046,
+   "p": 0.263,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "adaptability",
+   "rate_A": 0.0169,
+   "rate_B": 0.0223,
+   "diff": 0.0054,
+   "p": 0.265,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "legal research",
+   "rate_A": 0.0177,
+   "rate_B": 0.023,
+   "diff": 0.0054,
+   "p": 0.265,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "autocad proficiency",
+   "rate_A": 0.0138,
+   "rate_B": 0.0177,
+   "diff": 0.0038,
+   "p": 0.267,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "field inspections",
+   "rate_A": 0.0046,
+   "rate_B": 0.0084,
+   "diff": 0.0038,
+   "p": 0.267,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "inventory management",
+   "rate_A": 0.0107,
+   "rate_B": 0.0069,
+   "diff": -0.0038,
+   "p": 0.267,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "problem-solving skills",
+   "rate_A": 0.0338,
+   "rate_B": 0.0407,
+   "diff": 0.0069,
+   "p": 0.272,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "contract administration",
+   "rate_A": 0.013,
+   "rate_B": 0.01,
+   "diff": -0.0031,
+   "p": 0.289,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "project management",
+   "rate_A": 0.142,
+   "rate_B": 0.1312,
+   "diff": -0.0107,
+   "p": 0.301,
+   "significant": false,
+   "category": "project_management"
+  },
+  {
+   "unit": "performance monitoring",
+   "rate_A": 0.0038,
+   "rate_B": 0.0077,
+   "diff": 0.0038,
+   "p": 0.302,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "data management",
+   "rate_A": 0.0207,
+   "rate_B": 0.0161,
+   "diff": -0.0046,
+   "p": 0.307,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "strong communication skills",
+   "rate_A": 0.0123,
+   "rate_B": 0.0077,
+   "diff": -0.0046,
+   "p": 0.307,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "risk management",
+   "rate_A": 0.0054,
+   "rate_B": 0.0084,
+   "diff": 0.0031,
+   "p": 0.344,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "stakeholder management",
+   "rate_A": 0.0046,
+   "rate_B": 0.0077,
+   "diff": 0.0031,
+   "p": 0.344,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "administrative support",
+   "rate_A": 0.0153,
+   "rate_B": 0.0107,
+   "diff": -0.0046,
+   "p": 0.377,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "client service",
+   "rate_A": 0.0069,
+   "rate_B": 0.0107,
+   "diff": 0.0038,
+   "p": 0.383,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "technical assistance",
+   "rate_A": 0.0123,
+   "rate_B": 0.0084,
+   "diff": -0.0038,
+   "p": 0.383,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "construction project management",
+   "rate_A": 0.0046,
+   "rate_B": 0.0077,
+   "diff": 0.0031,
+   "p": 0.388,
+   "significant": false,
+   "category": "project_management"
+  },
+  {
+   "unit": "stakeholder collaboration",
+   "rate_A": 0.0061,
+   "rate_B": 0.0092,
+   "diff": 0.0031,
+   "p": 0.388,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "multi-tasking",
+   "rate_A": 0.0238,
+   "rate_B": 0.0292,
+   "diff": 0.0054,
+   "p": 0.401,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "contract management",
+   "rate_A": 0.0107,
+   "rate_B": 0.0146,
+   "diff": 0.0038,
+   "p": 0.442,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "policy development",
+   "rate_A": 0.0177,
+   "rate_B": 0.0138,
+   "diff": -0.0038,
+   "p": 0.442,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "effective communication",
+   "rate_A": 0.0092,
+   "rate_B": 0.0061,
+   "diff": -0.0031,
+   "p": 0.454,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "risk assessment",
+   "rate_A": 0.0092,
+   "rate_B": 0.0061,
+   "diff": -0.0031,
+   "p": 0.454,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "equipment maintenance",
+   "rate_A": 0.0138,
+   "rate_B": 0.0107,
+   "diff": -0.0031,
+   "p": 0.481,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft office suite",
+   "rate_A": 0.0161,
+   "rate_B": 0.013,
+   "diff": -0.0031,
+   "p": 0.481,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "relationship management",
+   "rate_A": 0.0084,
+   "rate_B": 0.0061,
+   "diff": -0.0023,
+   "p": 0.508,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "statistical reporting",
+   "rate_A": 0.0107,
+   "rate_B": 0.0084,
+   "diff": -0.0023,
+   "p": 0.508,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "client services",
+   "rate_A": 0.01,
+   "rate_B": 0.0077,
+   "diff": -0.0023,
+   "p": 0.549,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "customer service skills",
+   "rate_A": 0.0153,
+   "rate_B": 0.0184,
+   "diff": 0.0031,
+   "p": 0.557,
+   "significant": false,
+   "category": "customer_service"
+  },
+  {
+   "unit": "record maintenance",
+   "rate_A": 0.0161,
+   "rate_B": 0.013,
+   "diff": -0.0031,
+   "p": 0.585,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "excellent writing skills",
+   "rate_A": 0.0061,
+   "rate_B": 0.0084,
+   "diff": 0.0023,
+   "p": 0.607,
+   "significant": false,
+   "category": "writing"
+  },
+  {
+   "unit": "microsoft office",
+   "rate_A": 0.0054,
+   "rate_B": 0.0077,
+   "diff": 0.0023,
+   "p": 0.607,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "negotiation skills",
+   "rate_A": 0.0077,
+   "rate_B": 0.01,
+   "diff": 0.0023,
+   "p": 0.607,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "motor vehicle operation",
+   "rate_A": 0.0077,
+   "rate_B": 0.01,
+   "diff": 0.0023,
+   "p": 0.648,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "leadership skills",
+   "rate_A": 0.0146,
+   "rate_B": 0.0161,
+   "diff": 0.0015,
+   "p": 0.774,
+   "significant": false,
+   "category": "people_management"
+  },
+  {
+   "unit": "excel",
+   "rate_A": 0.0061,
+   "rate_B": 0.0077,
+   "diff": 0.0015,
+   "p": 0.791,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "staff development",
+   "rate_A": 0.0061,
+   "rate_B": 0.0077,
+   "diff": 0.0015,
+   "p": 0.791,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "python",
+   "rate_A": 0.0077,
+   "rate_B": 0.0092,
+   "diff": 0.0015,
+   "p": 0.804,
+   "significant": false,
+   "category": "software"
+  },
+  {
+   "unit": "microsoft office proficiency",
+   "rate_A": 0.0698,
+   "rate_B": 0.0675,
+   "diff": -0.0023,
+   "p": 0.82,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "public health knowledge",
+   "rate_A": 0.013,
+   "rate_B": 0.0115,
+   "diff": -0.0015,
+   "p": 0.824,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "staff training",
+   "rate_A": 0.0069,
+   "rate_B": 0.0084,
+   "diff": 0.0015,
+   "p": 0.824,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "confidentiality",
+   "rate_A": 0.0169,
+   "rate_B": 0.0153,
+   "diff": -0.0015,
+   "p": 0.839,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "team collaboration",
+   "rate_A": 0.0238,
+   "rate_B": 0.0253,
+   "diff": 0.0015,
+   "p": 0.883,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "problem solving",
+   "rate_A": 0.0568,
+   "rate_B": 0.056,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "cognitive"
+  },
+  {
+   "unit": "record keeping",
+   "rate_A": 0.0138,
+   "rate_B": 0.013,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "community outreach",
+   "rate_A": 0.0077,
+   "rate_B": 0.0084,
+   "diff": 0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "confidential information handling",
+   "rate_A": 0.0069,
+   "rate_B": 0.0077,
+   "diff": 0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "cross-functional collaboration",
+   "rate_A": 0.0107,
+   "rate_B": 0.01,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "interagency coordination",
+   "rate_A": 0.0107,
+   "rate_B": 0.01,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "computer literacy",
+   "rate_A": 0.0092,
+   "rate_B": 0.0084,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "data collection",
+   "rate_A": 0.013,
+   "rate_B": 0.013,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "detail oriented",
+   "rate_A": 0.01,
+   "rate_B": 0.0092,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "character"
+  },
+  {
+   "unit": "dispute resolution",
+   "rate_A": 0.0069,
+   "rate_B": 0.0077,
+   "diff": 0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "interagency collaboration",
+   "rate_A": 0.0084,
+   "rate_B": 0.0077,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "social"
+  },
+  {
+   "unit": "litigation experience",
+   "rate_A": 0.0077,
+   "rate_B": 0.0077,
+   "diff": 0.0,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  },
+  {
+   "unit": "microsoft office suite proficiency",
+   "rate_A": 0.0138,
+   "rate_B": 0.0146,
+   "diff": 0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "ms office proficiency",
+   "rate_A": 0.0077,
+   "rate_B": 0.0084,
+   "diff": 0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "computer"
+  },
+  {
+   "unit": "regulatory compliance",
+   "rate_A": 0.0138,
+   "rate_B": 0.013,
+   "diff": -0.0008,
+   "p": 1.0,
+   "significant": false,
+   "category": "domain"
+  }
+ ],
+ "E_H8c": {
+  "holds": false,
+  "categories": [
+   {
+    "unit": "writing",
+    "rate_A": 0.3991,
+    "rate_B": 0.6447,
+    "diff": 0.2456,
+    "p": 2.48e-74,
+    "significant": true
+   },
+   {
+    "unit": "financial",
+    "rate_A": 0.0998,
+    "rate_B": 0.2172,
+    "diff": 0.1174,
+    "p": 1.89e-41,
+    "significant": true
+   },
+   {
+    "unit": "people_management",
+    "rate_A": 0.2663,
+    "rate_B": 0.3937,
+    "diff": 0.1274,
+    "p": 4.8e-34,
+    "significant": true
+   },
+   {
+    "unit": "cognitive",
+    "rate_A": 0.4658,
+    "rate_B": 0.6002,
+    "diff": 0.1343,
+    "p": 6.62e-28,
+    "significant": true
+   },
+   {
+    "unit": "computer",
+    "rate_A": 0.4236,
+    "rate_B": 0.5058,
+    "diff": 0.0821,
+    "p": 8.61e-24,
+    "significant": true
+   },
+   {
+    "unit": "software",
+    "rate_A": 0.0906,
+    "rate_B": 0.1381,
+    "diff": 0.0476,
+    "p": 1.65e-15,
+    "significant": true
+   },
+   {
+    "unit": "character",
+    "rate_A": 0.462,
+    "rate_B": 0.5564,
+    "diff": 0.0944,
+    "p": 3.72e-15,
+    "significant": true
+   },
+   {
+    "unit": "domain",
+    "rate_A": 0.9632,
+    "rate_B": 1.0,
+    "diff": 0.0368,
+    "p": 7.11e-15,
+    "significant": true
+   },
+   {
+    "unit": "customer_service",
+    "rate_A": 0.1251,
+    "rate_B": 0.1865,
+    "diff": 0.0614,
+    "p": 9.68e-14,
+    "significant": true
+   },
+   {
+    "unit": "social",
+    "rate_A": 0.7229,
+    "rate_B": 0.7974,
+    "diff": 0.0744,
+    "p": 3.74e-12,
+    "significant": true
+   },
+   {
+    "unit": "language",
+    "rate_A": 0.046,
+    "rate_B": 0.0675,
+    "diff": 0.0215,
+    "p": 1.94e-06,
+    "significant": true
+   },
+   {
+    "unit": "project_management",
+    "rate_A": 0.198,
+    "rate_B": 0.1957,
+    "diff": -0.0023,
+    "p": 0.868,
+    "significant": false
+   }
+  ]
+ },
+ "failed_a": 12,
+ "failed_b": 0,
+ "meta": {
+  "run_at": "2026-11-04T07:31:55"
+ },
+ "pair": "qwen35",
+ "name_a": "Qwen3-8B",
+ "name_b": "Qwen3.5-9B",
+ "rerun": "nyc_qwen35_9b_r2",
+ "Q1": {
+  "significant": 152,
+  "tested": 270,
+  "rerun_significant": 0,
+  "rerun_tested": 240,
+  "fisher_p_one_sided": 3.3e-55,
+  "holds": true
+ },
+ "rerun_identical": {
+  "both_ok": 1315,
+  "identical": 685
+ }
+}

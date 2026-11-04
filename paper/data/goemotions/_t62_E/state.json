@@ -1,0 +1,14 @@
+{
+ "arm": "E",
+ "rung_qwen3_8b": [
+  12288,
+  "bfloat16",
+  []
+ ],
+ "run_hours": 1.512,
+ "rung_qwen25_7b": [
+  12288,
+  "bfloat16",
+  []
+ ]
+}

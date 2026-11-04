@@ -1,0 +1,25 @@
+{
+ "arm": "D",
+ "rung_qwen3_8b_awq": [
+  12288,
+  "bfloat16",
+  []
+ ],
+ "pilot": {
+  "qwen3_8b_awq": {
+   "n": 64,
+   "done_a": 64,
+   "done_b": 64,
+   "ok_a": 64,
+   "ok_b": 64,
+   "both_ok": 64,
+   "identical": 62,
+   "sec_per_doc": 0.247,
+   "projected_h": 1.46,
+   "feasible": true,
+   "why": [],
+   "decided": "2026-11-03T20:47:23+08:00"
+  }
+ },
+ "run_hours": 1.5175
+}

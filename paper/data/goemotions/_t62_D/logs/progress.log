@@ -1,0 +1,28 @@
+[11-03 20:37:26] T62 第 D 组（t62-modelscope/1.0.0），工作目录 /mnt/workspace/t62_D
+[11-03 20:37:26] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 20:37:26] 建 client59 环境（/root/t62_venvs/client59），装包要几分钟
+[11-03 20:37:54] 建 vllm 环境（/root/t62_venvs/vllm），装包要几分钟
+[11-03 20:38:56]   pip_vllm：已 1 分钟
+[11-03 20:39:56]   pip_vllm：已 2 分钟
+[11-03 20:40:56]   pip_vllm：已 3 分钟
+[11-03 20:41:56]   pip_vllm：已 4 分钟
+[11-03 20:42:36] Qwen/Qwen3-8B-AWQ 的文件清单：13 个文件，6.1 GB（已记下，随结果收回）
+[11-03 20:42:36] 下载 Qwen/Qwen3-8B-AWQ（魔搭官方仓库）到 /mnt/workspace/t62_D/models/qwen3_8b_awq：缺 13 个文件共 6.1 GB，持久化盘还剩 1104108.8 GB
+[11-03 20:43:36]   download_qwen3_8b_awq：已 1 分钟，已下 6.1 GB
+[11-03 20:43:46] 核对 Qwen/Qwen3-8B-AWQ 的 13 个文件（大小和 sha256）
+[11-03 20:44:02] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 20:44:02] 起 vLLM 0.32.0：Qwen/Qwen3-8B-AWQ，max-model-len 12288，bfloat16 （日志 /mnt/workspace/t62_D/logs/vllm_qwen3_8b_awq_1103_204402.log；第一次要编译，约 5–15 分钟）
+[11-03 20:46:52] vLLM 已就绪：serve Qwen/Qwen3-8B-AWQ --served-model-name Qwen/Qwen3-8B-AWQ --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser hermes --no-enable-prefix-caching
+[11-03 20:46:52] 试跑 Qwen/Qwen3-8B-AWQ：前 64 份读两遍
+[11-03 20:47:24] 试跑结果：第一遍成功 64/64，两遍都成功 64 份里逐字相同 62 份；预计全部 1.5 小时 → 可行
+[11-03 20:47:24] ge_qwen3_8b_awq_r1：第 1 遍，10000 份
+[11-03 21:21:52] ge_qwen3_8b_awq_r2：第 1 遍，10000 份
+[11-03 21:55:30] nyc_qwen3_8b_awq_r1：第 1 遍，1315 份
+[11-03 22:16:56] ge_qwen3_8b_awq_r1：第 2 遍，6 份
+[11-03 22:17:03] ge_qwen3_8b_awq_r2：第 2 遍，6 份
+[11-03 22:17:10] nyc_qwen3_8b_awq_r1：第 2 遍，12 份
+[11-03 22:18:33] ge_qwen3_8b_awq_r1: 10000 份试过，9995 份成功，5 份两次都失败
+[11-03 22:18:33] ge_qwen3_8b_awq_r2: 10000 份试过，9995 份成功，5 份两次都失败
+[11-03 22:18:33] nyc_qwen3_8b_awq_r1: 1315 份试过，1307 份成功，8 份两次都失败
+[11-03 22:18:33] pilot_qwen3_8b_awq_a: 64 份试过，64 份成功，0 份两次都失败
+[11-03 22:18:33] pilot_qwen3_8b_awq_b: 64 份试过，64 份成功，0 份两次都失败

@@ -1,0 +1,57 @@
+[11-03 22:30:01] T62 第 C2 组（t62-modelscope/1.0.0），工作目录 /mnt/workspace/t62_C2
+[11-03 22:30:01] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 22:30:01] 建 client59 环境（/root/t62_venvs/client59），装包要几分钟
+[11-03 22:30:28] 建 vllm 环境（/root/t62_venvs/vllm），装包要几分钟
+[11-03 22:31:31]   pip_vllm：已 1 分钟
+[11-03 22:31:41] 默认源照清单装不上，改用官方 PyPI 再装一次：dd31366c82eb9692fe087c671209189dcbde53c909c81a865d4ee66b158d (from -r /mnt/workspace/t62_C2/vllm_freeze.txt (line 152)):
+        Expected sha256 df1ddd31366c82eb9692fe087c671209189dcbde53c909c81a865d4ee66b158d
+             Got        b0baf489bf2678b66b24e470e3f03e593c33839f15dc2058881183b4d9f835c2
+
+
+[11-03 22:31:41] 建 vllm 环境（/root/t62_venvs/vllm），装包要几分钟
+[11-03 22:32:43]   pip_vllm：已 1 分钟
+[11-03 22:33:43]   pip_vllm：已 2 分钟
+[11-03 22:34:43]   pip_vllm：已 3 分钟
+[11-03 22:35:43]   pip_vllm：已 4 分钟
+[11-03 22:36:43]   pip_vllm：已 5 分钟
+[11-03 22:37:43]   pip_vllm：已 6 分钟
+[11-03 22:38:43]   pip_vllm：已 7 分钟
+[11-03 22:39:43]   pip_vllm：已 8 分钟
+[11-03 22:40:43]   pip_vllm：已 9 分钟
+[11-03 22:41:43]   pip_vllm：已 10 分钟
+[11-03 22:56:00] T62 第 C2 组（t62-modelscope/1.1.0），工作目录 /mnt/workspace/t62_C2
+[11-03 22:56:00] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-03 22:56:00] 版本清单里 quack_kernels-0.6.5-py3-none-any.whl 改用随包带的官方安装包（大小、sha256 已核对）
+[11-03 22:56:04] 建 vllm 环境（/root/t62_venvs/vllm），装包要几分钟
+[11-03 22:57:06]   pip_vllm：已 1 分钟
+[11-03 22:58:06]   pip_vllm：已 2 分钟
+[11-03 22:59:06]   pip_vllm：已 3 分钟
+[11-03 23:00:06]   pip_vllm：已 4 分钟
+[11-03 23:00:36] 下载 Qwen/Qwen3.5-9B（魔搭官方仓库）到 /mnt/workspace/t62_C2/models/qwen35_9b：缺 17 个文件共 19.3 GB，持久化盘还剩 1103821.5 GB
+[11-03 23:01:36]   download_qwen35_9b：已 1 分钟，已下 19.3 GB
+[11-03 23:02:16] 核对 Qwen/Qwen3.5-9B 的 17 个文件（大小和 sha256）
+[11-03 23:02:55] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-03 23:02:55] 起 vLLM 0.32.0：Qwen/Qwen3.5-9B，max-model-len 12288，bfloat16 （日志 /mnt/workspace/t62_C2/logs/vllm_qwen35_9b_1103_230255.log；第一次要编译，约 5–15 分钟）
+[11-03 23:07:25] vLLM 已就绪：serve Qwen/Qwen3.5-9B --served-model-name Qwen/Qwen3.5-9B --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser qwen3_coder --no-enable-prefix-caching --language-model-only --max-num-seqs 16
+[11-03 23:07:25] ss_qwen35_9b_r1：第 1 遍，263 份
+[11-03 23:26:40] nyc_qwen35_9b_r1：第 1 遍，1315 份
+[11-04 09:31:29] T62 第 C2 组（t62-modelscope/1.1.0），工作目录 /mnt/workspace/t62_C2
+[11-04 09:31:29] 显卡：NVIDIA A10，23028 MiB，驱动 550.54.15
+[11-04 09:31:29] 版本清单里 quack_kernels-0.6.5-py3-none-any.whl 改用随包带的官方安装包（大小、sha256 已核对）
+[11-04 09:31:29] 建 client59 环境（/root/t62_venvs/client59），装包要几分钟
+[11-04 09:31:52] 建 vllm 环境（/root/t62_venvs/vllm），装包要几分钟
+[11-04 09:32:55]   pip_vllm：已 1 分钟
+[11-04 09:33:55]   pip_vllm：已 2 分钟
+[11-04 09:34:54] 核对 Qwen/Qwen3.5-9B 的 17 个文件（大小和 sha256）
+[11-04 09:35:04] vLLM 不继承镜像预设的 VLLM_USE_MODELSCOPE（服务设置只由开关决定）
+[11-04 09:35:04] 起 vLLM 0.32.0：Qwen/Qwen3.5-9B，max-model-len 12288，bfloat16 （日志 /mnt/workspace/t62_C2/logs/vllm_qwen35_9b_1104_093504.log；第一次要编译，约 5–15 分钟）
+[11-04 09:41:34] vLLM 已就绪：serve Qwen/Qwen3.5-9B --served-model-name Qwen/Qwen3.5-9B --host 127.0.0.1 --port 8000 --dtype bfloat16 --max-model-len 12288 --gpu-memory-utilization 0.9 --generation-config vllm --seed 0 --enable-auto-tool-choice --tool-call-parser qwen3_coder --no-enable-prefix-caching --language-model-only --max-num-seqs 16
+[11-04 09:41:34] nyc_qwen35_9b_r1：第 1 遍，82 份
+[11-04 09:46:37] uj_qwen35_9b_r1：第 1 遍，1000 份
+[11-04 12:04:31] nyc_qwen35_9b_r2：第 1 遍，1315 份
+[11-04 13:34:02] ss_qwen35_9b_r1：第 2 遍，1 份
+[11-04 13:35:14] uj_qwen35_9b_r1：第 2 遍，6 份
+[11-04 13:51:51] nyc_qwen35_9b_r1: 1315 份试过，1315 份成功，0 份两次都失败
+[11-04 13:51:51] nyc_qwen35_9b_r2: 1315 份试过，1315 份成功，0 份两次都失败
+[11-04 13:51:51] ss_qwen35_9b_r1: 263 份试过，262 份成功，1 份两次都失败
+[11-04 13:51:51] uj_qwen35_9b_r1: 1000 份试过，997 份成功，3 份两次都失败

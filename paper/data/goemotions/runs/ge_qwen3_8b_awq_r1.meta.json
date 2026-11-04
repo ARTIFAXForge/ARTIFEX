@@ -1,0 +1,60 @@
+{
+ "label": "ge_qwen3_8b_awq_r1",
+ "runner_version": "t62-modelscope/1.0.0",
+ "arm": "D",
+ "model_name": "Qwen/Qwen3-8B-AWQ",
+ "model_tag": "qwen3_8b_awq",
+ "model_files_sha256": "7d8087fab3d51385d85755d425afde59e335d53a3c1a7ed88ee57f0c2a481127",
+ "endpoint": "vllm 127.0.0.1",
+ "server": {
+  "vllm": "0.32.0",
+  "args": [
+   "serve",
+   "Qwen/Qwen3-8B-AWQ",
+   "--served-model-name",
+   "Qwen/Qwen3-8B-AWQ",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "8000",
+   "--dtype",
+   "bfloat16",
+   "--max-model-len",
+   "12288",
+   "--gpu-memory-utilization",
+   "0.9",
+   "--generation-config",
+   "vllm",
+   "--seed",
+   "0",
+   "--enable-auto-tool-choice",
+   "--tool-call-parser",
+   "hermes",
+   "--no-enable-prefix-caching"
+  ],
+  "gpu": "NVIDIA A10"
+ },
+ "prompt_variant": "goemotions_v1",
+ "prompt_sha256": "8c2d55ab00044088cc20b42fc0c640e7d8a24be3fbb8023a2a7ad832c39273fd",
+ "output": "labels (28 GoEmotions categories)",
+ "request": {
+  "temperature": 0.0,
+  "extra_body": {
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "tool_choice": "auto",
+  "output": "tool final_result",
+  "validation_retries": 2,
+  "timeout_seconds": 1800,
+  "concurrency": 32
+ },
+ "versions": {
+  "pydantic_ai": "2.9.0",
+  "openai": "2.45.0"
+ },
+ "docs": "/mnt/workspace/t62_D/data/goemotions_sample.jsonl",
+ "docs_sha256": "d1a094320c5f702b31e1430fe877ce9a3bfb27703df717929100810158066635",
+ "started_at": "2026-11-03T12:47:25+00:00"
+}

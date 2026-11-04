@@ -1,0 +1,63 @@
+{
+ "label": "nyc_qwen35_9b_r2",
+ "runner_version": "t62-modelscope/1.1.0",
+ "arm": "C2",
+ "model_name": "Qwen/Qwen3.5-9B",
+ "model_tag": "qwen35_9b",
+ "model_files_sha256": "3296b67455560e9798eac7dc2c3b0e79eecce00dfc3efa35e88062f748bf587d",
+ "endpoint": "vllm 127.0.0.1",
+ "server": {
+  "vllm": "0.32.0",
+  "args": [
+   "serve",
+   "Qwen/Qwen3.5-9B",
+   "--served-model-name",
+   "Qwen/Qwen3.5-9B",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "8000",
+   "--dtype",
+   "bfloat16",
+   "--max-model-len",
+   "12288",
+   "--gpu-memory-utilization",
+   "0.9",
+   "--generation-config",
+   "vllm",
+   "--seed",
+   "0",
+   "--enable-auto-tool-choice",
+   "--tool-call-parser",
+   "qwen3_coder",
+   "--no-enable-prefix-caching",
+   "--language-model-only",
+   "--max-num-seqs",
+   "16"
+  ],
+  "gpu": "NVIDIA A10"
+ },
+ "prompt_variant": "english_skills_v1",
+ "prompt_sha256": "0001ac0ff76e3b4c7a7b3f4e9f48cd59725c34433be3f0917d24104764692724",
+ "output": "skills (name, evidence)",
+ "request": {
+  "temperature": 0.0,
+  "extra_body": {
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "tool_choice": "auto",
+  "output": "tool final_result",
+  "validation_retries": 2,
+  "timeout_seconds": 1800,
+  "concurrency": 16
+ },
+ "versions": {
+  "pydantic_ai": "2.9.0",
+  "openai": "2.45.0"
+ },
+ "docs": "/mnt/workspace/t62_bundle_v11/paper/data/english/nycjobs_docs.jsonl",
+ "docs_sha256": "cbee83ff4f5c27b43626a82d80f3abcc208f76fc11a0da7833f7882525a679bc",
+ "started_at": "2026-11-04T04:04:32+00:00"
+}

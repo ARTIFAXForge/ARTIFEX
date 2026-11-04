@@ -1,0 +1,61 @@
+{
+ "label": "ge_qwen3_8b_evid_r1",
+ "runner_version": "t64-modelscope/1.0.0",
+ "arm": "F",
+ "model_name": "Qwen/Qwen3-8B",
+ "model_tag": "qwen3_8b",
+ "model_files_sha256": "209015d32bf8c9df44c6ab93bbb77f283898b4d2b26515dcc5a20750dac89957",
+ "endpoint": "vllm 127.0.0.1",
+ "server": {
+  "vllm": "0.32.0",
+  "args": [
+   "serve",
+   "Qwen/Qwen3-8B",
+   "--served-model-name",
+   "Qwen/Qwen3-8B",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "8000",
+   "--dtype",
+   "bfloat16",
+   "--max-model-len",
+   "12288",
+   "--gpu-memory-utilization",
+   "0.9",
+   "--generation-config",
+   "vllm",
+   "--seed",
+   "0",
+   "--enable-auto-tool-choice",
+   "--tool-call-parser",
+   "hermes",
+   "--no-enable-prefix-caching"
+  ],
+  "gpu": "NVIDIA A10"
+ },
+ "prompt_variant": "goemotions_evid_v1 (T64)",
+ "prompt_sha256": "b0bb60d398c549c7e458713811791aa955018447643d31a409c81b4bc48d8490",
+ "output": "emotions with verbatim evidence (28 GoEmotions categories)",
+ "evidence_check": "verbatim after lowercasing, collapsing whitespace, straightening quotes and stripping end punctuation; neutral exempt",
+ "request": {
+  "temperature": 0.0,
+  "extra_body": {
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "tool_choice": "auto",
+  "output": "tool final_result",
+  "validation_retries": 2,
+  "timeout_seconds": 1800,
+  "concurrency": 32
+ },
+ "versions": {
+  "pydantic_ai": "2.9.0",
+  "openai": "2.45.0"
+ },
+ "docs": "/mnt/workspace/t64_F/data/goemotions_sample.jsonl",
+ "docs_sha256": "d1a094320c5f702b31e1430fe877ce9a3bfb27703df717929100810158066635",
+ "started_at": "2026-11-03T14:37:10+00:00"
+}
