@@ -12,6 +12,7 @@ GoEmotions 的运行只认前两次尝试里的成功（t59_goemotions.load_labe
 用法（在 paper/ 下，要后端能导入、要 matplotlib）：
   python scripts/s5f_figure_ladder.py              汇总数字 → figures/_ladder_data.json，再画 figures/fig_ladder.{pdf,png}
   python scripts/s5f_figure_ladder.py --self-test  合成数据
+  python scripts/s5f_figure_ladder.py --compact    不重算，只按已有的 _ladder_data.json 画论文双栏版 fig_ladder_compact.{pdf,png}
 """
 from __future__ import annotations
 
@@ -203,6 +204,78 @@ def draw(d: dict, out_base: str) -> None:
     plt.close(fig)
 
 
+SHORT = {"Quantization (bf16 → 4-bit)": "Quantization", "Prompt edit, same model": "Prompt edit",
+         "Swap one human coder (post hoc)": "Human coder swap (post hoc)"}
+
+
+def short_label(text: str) -> str:
+    """双栏版的行名：只缩短措辞（boundary rules → rules，quote evidence → quotes，去掉冒号），不改是哪一对。"""
+    text = SHORT.get(text, text)
+    return text.replace(": + ", " + ").replace("boundary rules", "rules").replace("quote evidence", "quotes")
+
+
+def draw_compact(d: dict, out_base: str, width: float = 6.3) -> None:
+    """同一份 _ladder_data.json 画成论文双栏版（ACL 的整页宽 6.3 英寸）：两块并排，字号不缩，行名缩短，图下的说明挪进论文图注。"""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 6.5, "axes.titlesize": 7, "axes.edgecolor": GRID,
+                         "axes.linewidth": 0.6, "xtick.color": INK2, "ytick.color": INK2, "xtick.major.size": 0,
+                         "ytick.major.size": 0, "xtick.labelsize": 6, "figure.dpi": 300})
+    panels = [("GoEmotions (28 labels, 10,000 comments)", d["goemotions"], d["human_coder"]),
+              ("NYC Jobs (skills, 1,315 postings)", d["nyc"], [])]
+    lists = []
+    for _, rows, hum in panels:
+        items = []
+        for tier in TIERS:
+            grp = [r for r in rows if r["tier"] == tier]
+            if tier == "human coder" and hum:
+                grp = [{"tier": tier, "label": f"{len(hum)} rater pairs", "human": hum}]
+            if grp:
+                items.append(("head", short_label(TIER_LABEL[tier]), None))
+                items += [("row", short_label(r["label"]), r) for r in grp]
+        lists.append(items)
+    n = max(len(items) for items in lists)
+    row_in, top_in, bottom_in = 0.135, 0.22, 0.38
+    height = n * row_in + top_in + bottom_in
+    fig = plt.figure(figsize=(width, height))
+    label_w, axes_w, note_w = (1.8, 1.45), (1.05, 1.2), 0.35          # 英寸；左块的行名更长
+    starts = (0.0, label_w[0] + axes_w[0] + note_w)
+    for k, ((title, _, _), items) in enumerate(zip(panels, lists)):
+        h = len(items) * row_in
+        label_in, axes_in = label_w[k], axes_w[k]
+        ax = fig.add_axes([(starts[k] + label_in) / width, (bottom_in + (n * row_in - h)) / height, axes_in / width, h / height])
+        ys = list(range(len(items)))[::-1]
+        for y, (kind, text, r) in zip(ys, items):
+            if kind == "head":
+                ax.text(-0.03, y, text, transform=ax.get_yaxis_transform(), ha="right", va="center", fontsize=6.5, fontweight="bold", color=INK)
+                continue
+            if "human" in r:
+                v = sorted(h_["M2_pp"] for h_ in r["human"] if h_["M2_pp"] is not None)
+                ax.plot([v[0], v[-1]], [y, y], color=REST, lw=0.9)
+                ax.scatter([statistics.median(v)], [y], s=14, facecolor="white", edgecolor=REST, linewidths=0.9, zorder=3)
+                note = f"median {statistics.median(h_['significant'] for h_ in r['human']):g}"
+            else:
+                col = REST if r["tier"] == "rerun" else TECH
+                ax.plot([0, r["M2_pp"]], [y, y], color=col, lw=0.9)
+                ax.scatter([r["M2_pp"]], [y], s=14, color=col, zorder=3)
+                note = f"{r['significant']}/{r['tested']}"
+            ax.text(1.03, y, note, transform=ax.get_yaxis_transform(), ha="left", va="center", fontsize=6, color=INK2)
+            ax.text(-0.03, y, text, transform=ax.get_yaxis_transform(), ha="right", va="center", fontsize=6.3, color=INK2)
+        ax.set_yticks([])
+        ax.set_ylim(-0.7, len(items) - 0.3)
+        ax.set_xlim(left=0)
+        ax.grid(axis="x", color=GRID, lw=0.5)
+        ax.set_axisbelow(True)
+        ax.set_title(title, loc="left", color=INK, x=-label_in / axes_in, ha="left", fontsize=7)
+        ax.set_xlabel("mean |change in prevalence| (pp)", fontsize=6, color=INK2, labelpad=2)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+    for ext in ("pdf", "png"):
+        fig.savefig(f"{out_base}.{ext}", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
 def self_test() -> int:
     import tempfile
     t59g = _load("t59_goemotions", "t59_goemotions.py")
@@ -222,6 +295,9 @@ def self_test() -> int:
     tmp = tempfile.mkdtemp(prefix="s5f_")
     draw(d, os.path.join(tmp, "fig"))
     assert os.path.getsize(os.path.join(tmp, "fig.png")) > 1000
+    draw_compact(d, os.path.join(tmp, "fig_compact"))
+    assert os.path.getsize(os.path.join(tmp, "fig_compact.png")) > 1000
+    assert short_label("Qwen2.5-7B: + quote evidence") == "Qwen2.5-7B + quotes" and short_label("Qwen3-8B → 4-bit AWQ") == "Qwen3-8B → 4-bit AWQ"
     for pairs in (GE_PAIRS, NYC_PAIRS):                      # 计划第三节的顺序：从重跑到换厂商
         idx = [TIERS.index(pr[0]) for pr in pairs]
         assert idx == sorted(idx), pairs
@@ -232,9 +308,16 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--compact", action="store_true",
+                    help="不重算：只读已有的 figures/_ladder_data.json，画论文双栏版 figures/fig_ladder_compact.{pdf,png}")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
+    if a.compact:
+        d = json.load(io.open(DATA_JSON, encoding="utf-8"))
+        draw_compact(d, os.path.join(FIG, "fig_ladder_compact"))
+        print("已写出 figures/fig_ladder_compact.{pdf,png}（读的是已有的 _ladder_data.json，没有重算）")
+        return 0
     d = collect()
     os.makedirs(FIG, exist_ok=True)
     json.dump(d, io.open(DATA_JSON, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
