@@ -27,8 +27,8 @@
 >   - 类别图挪进附录 G；同名更新的拆分、生产门禁、真实月份的细节挪进新的附录 L；
 >   - 图 1 用双栏版 `figures/fig_ladder_compact.pdf`（同一份数据，没有重算）。
 > - **还没做**：
->   - 参考文献：v2 新加的 5 条和这一版新加的 5 条（标 †）都还没核实；云端连不上 arXiv、ACL Anthology、doi.org。会议版的文献表里这 10 条标了「unverified」。
->   - SkillSpan 上 Qwen3.5-9B 的一致性阶梯（t48）要在本机跑。
+>   - 参考文献（11-04 17:00 更新）：要核实的 10 条里 6 条已对原件核实（Demszky 等、Kwon 等、Qwen2.5、Qwen3、Gao 等、Xie 等），Xie 等补了卷号和页码；还剩 4 条标 †：Benjamini & Hochberg（1995）、Forman（2008）、Esuli 等（2023）三条的出版社页面云端连不上；Yan 等（2021）题目和作者已对 arXiv 原件，CVPR 2021 这个出处还没对 CVF 页面。会议版的文献表里这 4 条仍标「unverified」。
+>   - SkillSpan 上 Qwen3.5-9B 的一致性阶梯（t48）还没跑：11-04 17:00 的云端会话仍连不上 Hugging Face，下不了 bge-m3。要在本机跑，或者等网络放开后在新的云端会话跑（`local_run_t48_qwen35.md`）。
 > - **篇幅**：这份长版摘要约 225 词、正文约 6,950 词（含表）；压到 8 页的是上面的会议版。
 > - **数字来源**：全部抄自 `artifacts/` 的结果文件和 v2。
 
@@ -81,7 +81,7 @@ Our contributions are three:
 
   θ̂ = B̄_S + β̂ (Ā_{W1} − Ā_S),  β̂ = cov_S(A, B) / var_S(A),
 
-which is the power-tuned prediction-powered estimator (PPI++; Angelopoulos, Duchi & Zrnic, 2023) with the new instrument, rather than human labels, as the target. We compare θ̂ with B's reading of W2 by a z statistic with variance σ̂²[(1 − ρ̂²)/n + ρ̂²/N_1] + σ̂²/N_2 and control the false discovery rate across labels (Benjamini & Hochberg, 1995). Labels seen fewer than ten times in S are compared by Fisher's exact test between B's counts in S and in W2, which keeps emerging labels testable. The bridge assumes only that S is a probability sample, which the analyst controls, and that B's error rates are the same in both windows, the assumption of any same-instrument comparison. It does not assume few false positives, stable errors of A, independence between instruments or human labels; for fixed β it is design-unbiased for B's reading of W1.
+which is the power-tuned prediction-powered estimator (PPI++; Angelopoulos, Duchi & Zrnic, 2023) with the new instrument, rather than human labels, as the target. We compare θ̂ with B's reading of W2 by a z statistic with variance σ̂²[(1 − ρ̂²)/n + ρ̂²/N_1] + σ̂²/N_2 and control the false discovery rate across labels (Benjamini & Hochberg, 1995†). Labels seen fewer than ten times in S are compared by Fisher's exact test between B's counts in S and in W2, which keeps emerging labels testable. The bridge assumes only that S is a probability sample, which the analyst controls, and that B's error rates are the same in both windows, the assumption of any same-instrument comparison. It does not assume few false positives, stable errors of A, independence between instruments or human labels; for fixed β it is design-unbiased for B's reading of W1.
 
 **How much to re-annotate.** Relative to re-annotating all of W1, the bridge inflates the variance by at most a factor 1 + ε when n/N_1 ≥ (1 − ρ²)/(1 + ε − ρ²), where ρ is the text-level correlation between the two instruments' readings of a label. A bridge of fraction f is worth an effective fraction e(f) = 1/(ρ² + (1 − ρ²)/f) of a full re-annotation.
 
@@ -238,9 +238,9 @@ A model distilled from the retiring instrument looks like the ideal successor. O
 
 ## 7 Related work
 
-**LLMs as measurement instruments.** LLM outputs vary with prompt, model and schema; "deterministic" settings are not reproducible across runs (Atil et al., 2025); hosted models change behavior under the same name (Chen, Zaharia & Zou, 2023); underspecified prompts degrade unpredictably across models (Yang et al., 2025); and LLM raters compress ordinal scales (Zhang et al., 2026). Messing (2026) shows that ignoring model and prompt variance makes confidence intervals undercover, and Baumann et al. (2025) that analyst choices of model and prompt can flip conclusions. Nakamura, Tan & Yean (2026) find that LLM–expert agreement matches expert–expert agreement on political-science coding tasks. Closest to us, Zhang & Yang (2026) show that replacing an LLM judge with its next version shifts its scores and propose an anchor audit. Statistical tests can tell whether an API serves a different model (Gao, Liang & Guestrin, 2025†); we ask whether the difference moves the measured quantity, identify which constructs move and why, and provide an estimator with a cost rule.
+**LLMs as measurement instruments.** LLM outputs vary with prompt, model and schema; "deterministic" settings are not reproducible across runs (Atil et al., 2025); hosted models change behavior under the same name (Chen, Zaharia & Zou, 2023); underspecified prompts degrade unpredictably across models (Yang et al., 2025); and LLM raters compress ordinal scales (Zhang et al., 2026). Messing (2026) shows that ignoring model and prompt variance makes confidence intervals undercover, and Baumann et al. (2025) that analyst choices of model and prompt can flip conclusions. Nakamura, Tan & Yean (2026) find that LLM–expert agreement matches expert–expert agreement on political-science coding tasks. Closest to us, Zhang & Yang (2026) show that replacing an LLM judge with its next version shifts its scores and propose an anchor audit. Statistical tests can tell whether an API serves a different model (Gao, Liang & Guestrin, 2025); we ask whether the difference moves the measured quantity, identify which constructs move and why, and provide an estimator with a cost rule.
 
-**Model updates and class shares.** Work on backward-compatible model updates counts the instances a new model gets wrong that the old one got right (Yan et al., 2021†; Xie et al., 2021†); we study the aggregate prevalence a replacement shifts, which can change when accuracy does not. Estimating class shares by classifying and counting is biased whenever false positives and false negatives do not balance, the problem studied as quantification (Forman, 2008†; Esuli et al., 2023†).
+**Model updates and class shares.** Work on backward-compatible model updates counts the instances a new model gets wrong that the old one got right (Yan et al., 2021†; Xie et al., 2021); we study the aggregate prevalence a replacement shifts, which can change when accuracy does not. Estimating class shares by classifying and counting is biased whenever false positives and false negatives do not balance, the problem studied as quantification (Forman, 2008†; Esuli et al., 2023†).
 
 **Inference with imperfect AI labels.** Prediction-powered inference (Angelopoulos et al., 2023; Angelopoulos, Duchi & Zrnic, 2023) and design-based supervised learning (Egami et al., 2023) correct downstream estimates with a small set of gold labels, and Ludwig, Mullainathan & Rambachan (2025) formalize when LLM outputs can stand in for measurements. Egami & Shin (2026) remove the gold labels by combining measurements that are conditionally independent given the truth, while Chen, Rambachan & Tamer (2026) show that prevalence is not identified when LLM errors are dependent. Our bridge borrows the PPI++ estimator but targets the new instrument's reading rather than the truth; this weaker target is what lets it dispense with gold labels and with independence.
 
@@ -282,13 +282,13 @@ Job postings are public advertisements; we analyze stated requirements, not appl
 
 ## References
 
-> 2026-11-04：v1 的 34 条已核实（核实方法见 v1）；v2 新加的 Benjamini & Hochberg、Demszky 等、Kwon 等、Qwen Team 两条还没逐条核实；这一版新加的 5 条标了 †，凭记忆写的，题目、作者、年份、出处都要对原文核实以后再去掉 †。
+> 2026-11-04：v1 的 34 条已核实（核实方法见 v1）。v2、v3 新加的 10 条，11-04 17:00 在云端核实了 6 条：arXiv 上的四条（Qwen2.5 技术报告 2412.15115 v1/v2、Qwen3 技术报告 2505.09388、Kwon 等 2309.06180、Gao 等 2410.20247 v2）读的是 arXiv 自己的 PDF 原件（arXiv 放在 Google Cloud 上的批量存储 gs://arxiv-dataset，带 arXiv 的版本戳），Kwon 等的 SOSP '23 出处见原件第一页的 ACM 版权栏（doi 10.1145/3600006.3613165），Gao 等的 ICLR 2025 见 v2 页眉「Published as a conference paper at ICLR 2025」；ACL Anthology 的两条（Demszky 等 2020.acl-main.372，4040–4054；Xie 等 2021.acl-long.515，6589–6602）对的是 ACL Anthology 网站的源数据（GitHub 上 acl-org/acl-anthology 的 data/xml），Xie 等据此补了卷号和页码，Lai 的名改成 Y.-A.。还标 † 的 4 条没对过原件：Benjamini & Hochberg、Forman、Esuli 等的出版社页面（Wiley/OUP、Springer）和 doi.org 云端连不上；Yan 等的题目、作者对过 arXiv 2011.09161 原件，CVPR 2021 这个出处还没对 CVF 页面。
 
 - Angelopoulos, A. N., Bates, S., Fannjiang, C., Jordan, M. I., & Zrnic, T. (2023). Prediction-powered inference. *Science*, 382(6671), 669–674.
 - Angelopoulos, A. N., Duchi, J. C., & Zrnic, T. (2023). PPI++: Efficient prediction-powered inference. arXiv:2311.01453.
 - Atil, B., Aykent, S., Chittams, A., Fu, L., Passonneau, R. J., Radcliffe, E., Rajagopal, G. R., Sloan, A., Tudrej, T., Ture, F., Wu, Z., Xu, L., & Baldwin, B. (2025). Non-determinism of "deterministic" LLM settings. arXiv:2408.04667 (v5).
 - Baumann, J., Röttger, P., Urman, A., Wendsjö, A., Plaza-del-Arco, F. M., Gruber, J. B., & Hovy, D. (2025). Large language model hacking: Quantifying the hidden risks of using LLMs for text annotation. arXiv:2509.08825.
-- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B*, 57(1), 289–300.
+- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B*, 57(1), 289–300. †
 - Bross, I. (1954). Misclassification in 2 × 2 tables. *Biometrics*, 10(4), 478–486.
 - Chen, L., Zaharia, M., & Zou, J. (2023). How is ChatGPT's behavior changing over time? arXiv:2307.09009.
 - Chen, Q., Fang, Y., Wang, X., & Yang, L. Y. (2026). The pulse beneath the job title: Monthly readings of requirements and tasks from 750 million Chinese job ads. arXiv:2608.26924.
@@ -303,7 +303,7 @@ Job postings are public advertisements; we analyze stated requirements, not appl
 - Egami, N., & Shin, S. (2026). Debiased inference for AI-generated data without gold-standard labels: Identification via multiple imperfect measurements. arXiv:2608.18294.
 - Esuli, A., Fabris, A., Moreo, A., & Sebastiani, F. (2023). *Learning to Quantify*. Springer. †
 - Forman, G. (2008). Quantifying counts and costs via classification. *Data Mining and Knowledge Discovery*, 17(2), 164–206. †
-- Gao, I., Liang, P., & Guestrin, C. (2025). Model equality testing: Which model is this API serving? In *Proceedings of ICLR 2025*. †
+- Gao, I., Liang, P., & Guestrin, C. (2025). Model equality testing: Which model is this API serving? In *Proceedings of ICLR 2025*.
 - Holland, P. W., & Thayer, D. T. (1988). Differential item performance and the Mantel–Haenszel procedure. In H. Wainer & H. I. Braun (Eds.), *Test Validity* (pp. 129–145). Erlbaum.
 - Jurek, A. M., Greenland, S., Maldonado, G., & Church, T. R. (2005). Proper interpretation of non-differential misclassification effects: Expectations vs observations. *International Journal of Epidemiology*, 34(3), 680–687.
 - Kolen, M. J., & Brennan, R. L. (2014). *Test Equating, Scaling, and Linking: Methods and Practices* (3rd ed.). Springer.
@@ -321,7 +321,7 @@ Job postings are public advertisements; we analyze stated requirements, not appl
 - Qwen Team (2025). Qwen3 technical report. arXiv:2505.09388.
 - Rony, S. (2026). LLM meets job advertisements: Unmasking skill premia in the UK. MERIT Working Paper 2026-010, UNU-MERIT.
 - Said, F., & Villaneau, J. (2026). Multi-source emotion annotation in children's language: When LLM consensus diverges from human judgment. In *Proceedings of Computational Affective Science (CAS) @ LREC 2026*, 125–135.
-- Xie, Y., Lai, Y., Xiong, Y., Zhang, Y., & Soatto, S. (2021). Regression bugs are in your model! Measuring, reducing and analyzing regressions in NLP model updates. In *Proceedings of ACL-IJCNLP 2021*. †
+- Xie, Y., Lai, Y.-A., Xiong, Y., Zhang, Y., & Soatto, S. (2021). Regression bugs are in your model! Measuring, reducing and analyzing regressions in NLP model updates. In *Proceedings of ACL-IJCNLP 2021 (Volume 1: Long Papers)*, 6589–6602.
 - Yan, S., Xiong, Y., Kundu, K., Yang, S., Deng, S., Wang, M., Xia, W., & Soatto, S. (2021). Positive-congruent training: Towards regression-free model updates. In *Proceedings of CVPR 2021*. †
 - Yang, C., Shi, Y., Ma, Q., Liu, M. X., Kästner, C., & Wu, T. (2025). What prompts don't say: Understanding and managing underspecification in LLM prompts. arXiv:2505.13360.
 - Zhang, G., & Yang, H. (2026). LLM-as-a-judge version shift: The instrument changed, not the standard. arXiv:2610.32986.

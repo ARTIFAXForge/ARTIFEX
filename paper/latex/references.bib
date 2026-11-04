@@ -1,7 +1,11 @@
 % References for latex/main.tex, copied from the reference list of drafts/draft_v3.md (2026-11-04).
-% Entries whose note says "unverified" have not yet been checked against the original page:
-% the five added in v2 (Benjamini & Hochberg 1995, Demszky et al. 2020, Kwon et al. 2023, Qwen2.5 and Qwen3 reports)
-% and the five added in v3 (Forman 2008, Esuli et al. 2023, Gao et al. 2025, Yan et al. 2021, Xie et al. 2021).
+% Entries whose note says "unverified" have not yet been checked against the original page.
+% Of the ten entries added in v2 and v3, six were checked on 2026-11-04 17:00 +0800: Qwen2.5 and Qwen3 reports,
+% Kwon et al. 2023 and Gao et al. 2025 against arXiv's own PDFs (arXiv bulk store gs://arxiv-dataset; SOSP '23 from
+% the ACM rights block on page 1, ICLR 2025 from the v2 header), Demszky et al. 2020 and Xie et al. 2021 against the
+% ACL Anthology source data (acl-org/acl-anthology data/xml; Xie et al. gained volume and pages).
+% Still unverified: Benjamini & Hochberg 1995, Forman 2008, Esuli et al. 2023 (publisher pages not reachable from the
+% cloud session) and Yan et al. 2021 (title and authors checked on arXiv 2011.09161; the CVPR 2021 venue not yet).
 % Remove the note only after checking title, authors, year and venue against the original.
 
 @article{angelopoulos2023ppi,
@@ -127,8 +131,7 @@
   title     = {{GoEmotions}: A dataset of fine-grained emotions},
   booktitle = {Proceedings of ACL 2020},
   pages     = {4040--4054},
-  year      = {2020},
-  note      = {\textdagger{} unverified}
+  year      = {2020}
 }
 
 @inproceedings{egami2023,
@@ -168,8 +171,7 @@
   author    = {Gao, I. and Liang, P. and Guestrin, C.},
   title     = {Model equality testing: Which model is this {API} serving?},
   booktitle = {Proceedings of ICLR 2025},
-  year      = {2025},
-  note      = {\textdagger{} unverified}
+  year      = {2025}
 }
 
 @incollection{holland1988,
@@ -204,8 +206,7 @@
   author    = {Kwon, W. and Li, Z. and Zhuang, S. and Sheng, Y. and Zheng, L. and Yu, C. H. and Gonzalez, J. E. and Zhang, H. and Stoica, I.},
   title     = {Efficient memory management for large language model serving with {PagedAttention}},
   booktitle = {Proceedings of SOSP 2023},
-  year      = {2023},
-  note      = {\textdagger{} unverified}
+  year      = {2023}
 }
 
 @misc{li2026,
@@ -290,16 +291,14 @@
   author       = {{Qwen Team}},
   title        = {{Qwen2.5} technical report},
   howpublished = {arXiv:2412.15115},
-  year         = {2024},
-  note         = {\textdagger{} unverified}
+  year         = {2024}
 }
 
 @misc{qwen2025,
   author       = {{Qwen Team}},
   title        = {{Qwen3} technical report},
   howpublished = {arXiv:2505.09388},
-  year         = {2025},
-  note         = {\textdagger{} unverified}
+  year         = {2025}
 }
 
 @misc{rony2026,
@@ -318,11 +317,11 @@
 }
 
 @inproceedings{xie2021,
-  author    = {Xie, Y. and Lai, Y. and Xiong, Y. and Zhang, Y. and Soatto, S.},
+  author    = {Xie, Y. and Lai, Y.-A. and Xiong, Y. and Zhang, Y. and Soatto, S.},
   title     = {Regression bugs are in your model! {Measuring}, reducing and analyzing regressions in {NLP} model updates},
-  booktitle = {Proceedings of ACL-IJCNLP 2021},
-  year      = {2021},
-  note      = {\textdagger{} unverified}
+  booktitle = {Proceedings of ACL-IJCNLP 2021 (Volume 1: Long Papers)},
+  pages     = {6589--6602},
+  year      = {2021}
 }
 
 @inproceedings{yan2021,
