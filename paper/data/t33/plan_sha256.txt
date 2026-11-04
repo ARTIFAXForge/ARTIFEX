@@ -345,3 +345,7 @@ T65 figure script, wording only, logged 2026-11-04 16:13 +0800: the compact GoEm
 cc150f856a44cf3a34ed49aea049c272d0f26ea8887d920dc64a699e8571f80e *figures/fig_ladder_compact.pdf
 fe6caac219c007f01b774006ba2708ca0a8b30c099d3010748f29dfbf665f6b6 *figures/fig_ladder_compact.png
 T65 compact figure outputs above, logged 2026-11-04 16:13 +0800 after that --compact run: drawn from figures/_ladder_data.json (601ca1ad..., unchanged since 15:33); same rows, values and order as figures/fig_ladder.{pdf,png}; for the two-column paper.
+Pre-look note for t48 --pair qwen35 (T61 amendment 1, exploratory, appendix only), written 2026-11-04 17:15 +0800 on the user's computer before its one run: scripts/t48_english_e1.py sha256 86e51d393ae5509f192315d0dbf1d33b1dc3d572bf652879a116e97078349d91 (unchanged since logged); the strings were written with --strings --pair qwen35 and the missing embeddings added to the local cache with --embed (CPU, bge-m3 from the local hub); no E1 result for this pair has been computed or seen. Next: --final --pair qwen35 once.
+e38fa94a0dd7231b6eefced1db7e5644fbc0725c4e2ec9fa7a72ae7629789c88 *artifacts/t48_e1_skillspan_qwen35.json
+554bc46bb6f520072a0387194aa28409791aca31b31053f85f28c08317405a2f *artifacts/t48_e1_skillspan_qwen35.md
+Result of t48 --pair qwen35 (T61 amendment 1, exploratory, appendix only), logged 2026-11-04 17:15 +0800 after its one run on the user's computer: the two files above.
