@@ -1,12 +1,12 @@
 % References for latex/main.tex, copied from the reference list of drafts/draft_v3.md (2026-11-04).
-% Entries whose note says "unverified" have not yet been checked against the original page.
-% Of the ten entries added in v2 and v3, six were checked on 2026-11-04 17:00 +0800: Qwen2.5 and Qwen3 reports,
-% Kwon et al. 2023 and Gao et al. 2025 against arXiv's own PDFs (arXiv bulk store gs://arxiv-dataset; SOSP '23 from
-% the ACM rights block on page 1, ICLR 2025 from the v2 header), Demszky et al. 2020 and Xie et al. 2021 against the
-% ACL Anthology source data (acl-org/acl-anthology data/xml; Xie et al. gained volume and pages).
-% Still unverified: Benjamini & Hochberg 1995, Forman 2008, Esuli et al. 2023 (publisher pages not reachable from the
-% cloud session) and Yan et al. 2021 (title and authors checked on arXiv 2011.09161; the CVPR 2021 venue not yet).
-% Remove the note only after checking title, authors, year and venue against the original.
+% All entries added in v2 and v3 have now been checked against original pages.
+% 2026-11-04 17:00 +0800: Qwen2.5 and Qwen3 reports, Kwon et al. 2023 and Gao et al. 2025 against arXiv's own PDFs (arXiv bulk store
+% gs://arxiv-dataset; SOSP '23 from the ACM rights block on page 1, ICLR 2025 from the v2 header), Demszky et al. 2020 and Xie et al. 2021
+% against the ACL Anthology source data (acl-org/acl-anthology data/xml; Xie et al. gained volume and pages).
+% 2026-11-04 17:23 +0800, on the user's computer: Benjamini & Hochberg 1995 against OUP's article page via doi.org (journal name of the time,
+% Series B (Methodological)); Forman 2008 against the Springer article page and doi.org; Esuli et al. 2023 against the Springer book page and
+% doi.org (gained series and volume 47); Yan et al. 2021 against the CVF open-access page (gained pages 14299-14308 as given there; IEEE Xplore
+% paginates the same paper 14294-14303).
 
 @article{angelopoulos2023ppi,
   author  = {Angelopoulos, A. N. and Bates, S. and Fannjiang, C. and Jordan, M. I. and Zrnic, T.},
@@ -42,12 +42,11 @@
 @article{benjamini1995,
   author  = {Benjamini, Y. and Hochberg, Y.},
   title   = {Controlling the false discovery rate: A practical and powerful approach to multiple testing},
-  journal = {Journal of the Royal Statistical Society: Series B},
+  journal = {Journal of the Royal Statistical Society: Series B (Methodological)},
   volume  = {57},
   number  = {1},
   pages   = {289--300},
-  year    = {1995},
-  note    = {\textdagger{} unverified}
+  year    = {1995}
 }
 
 @article{bross1954,
@@ -151,9 +150,10 @@
 @book{esuli2023,
   author    = {Esuli, A. and Fabris, A. and Moreo, A. and Sebastiani, F.},
   title     = {Learning to Quantify},
+  series    = {The Information Retrieval Series},
+  volume    = {47},
   publisher = {Springer},
-  year      = {2023},
-  note      = {\textdagger{} unverified}
+  year      = {2023}
 }
 
 @article{forman2008,
@@ -163,8 +163,7 @@
   volume  = {17},
   number  = {2},
   pages   = {164--206},
-  year    = {2008},
-  note    = {\textdagger{} unverified}
+  year    = {2008}
 }
 
 @inproceedings{gao2025,
@@ -328,8 +327,8 @@
   author    = {Yan, S. and Xiong, Y. and Kundu, K. and Yang, S. and Deng, S. and Wang, M. and Xia, W. and Soatto, S.},
   title     = {Positive-congruent training: Towards regression-free model updates},
   booktitle = {Proceedings of CVPR 2021},
-  year      = {2021},
-  note      = {\textdagger{} unverified}
+  pages     = {14299--14308},
+  year      = {2021}
 }
 
 @misc{yang2025,
