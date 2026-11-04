@@ -1,0 +1,9 @@
+# LaTeX 编译产生的中间文件（main.pdf 保留）
+*.aux
+*.log
+*.out
+*.blg
+*.bbl
+*.fls
+*.fdb_latexmk
+*.synctex.gz

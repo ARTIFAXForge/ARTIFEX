@@ -1,0 +1,520 @@
+% Conference version of drafts/draft_v3.md in the official ACL template (acl.sty and acl_natbib.bst from
+% github.com/acl-org/acl-style-files, unchanged). Every number is copied from drafts/draft_v3.md and the result
+% files in artifacts/. Internal copy: [preprint] shows the author block (authors reserved) and page numbers;
+% switch to [review] for an anonymous submission. Compile from this folder:
+%   pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[11pt]{article}
+
+\usepackage[preprint]{acl}
+
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\IfFileExists{inconsolata.sty}{\usepackage{inconsolata}}{}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{pifont}
+\usepackage{enumitem}
+\usepackage{CJKutf8}
+
+\graphicspath{{../figures/}}
+\DeclareCaptionType{algorithm}[Algorithm][List of Algorithms]
+\newcommand{\yes}{\ding{51}}
+\newcommand{\no}{\ding{55}}
+\newcommand{\partly}{\textonehalf}
+\newcommand{\ra}{\ensuremath{\rightarrow}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{When the Ruler Changes: Instrument Switches in LLM Annotation\\Manufacture Spurious Change, and a Gold-Free Bridge}
+
+\author{\begin{CJK}{UTF8}{gbsn}保留\end{CJK}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+LLM annotations are increasingly compared across time, yet the annotator keeps changing: hosted models are updated under the same name, pipelines are upgraded, weights are quantized, and teams switch models. In pre-registered, one-look analyses of Chinese and English job postings and GoEmotions, two runs of one model never shift a label's prevalence, while switches shift many labels on identical texts: 173 of 200 skills for a vendor switch, 13 of 39 for a silent same-name update, 20 of 44 for a pipeline upgrade, 26 of 28 emotions for an equally accurate open-weight upgrade, and 23 of 28 for 4-bit quantization. Agreement checks cannot see this: they count disagreements, whereas a trend depends on their balance, so a model that disagrees with itself on half the texts shifts nothing. Naive comparisons across a switch therefore report false change in nearly every placebo split once windows reach a few thousand texts. The shifts concentrate on judgment-dependent constructs; prompt definitions narrow but do not remove them. A design-based bridge that re-annotates a random subsample of the old window with the new model needs neither gold labels nor independent errors and keeps false change at or below 7\% of placebo splits in every dataset.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+LLMs have become measurement instruments. Social scientists use them to code text for downstream regressions \citep{egami2023,ludwig2025}, and labor economists turn hundreds of millions of job postings into monthly skill indicators \citep{chen2026pulse,rony2026,desanto2026}. Many such uses are longitudinal: the claim is a difference between windows, which needs a \emph{constant} instrument rather than a \emph{correct} one; a fixed annotator with stable errors measures change consistently even if its levels are off.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_ladder_compact.pdf}
+\caption{How much each kind of instrument change moves label prevalence on identical texts: mean absolute change over the labels tested (percentage points); right: labels that change significantly / labels tested (paired exact McNemar, BH 0.05). Grey: the same model run twice and, for GoEmotions, median and range over 12 pairs of human raters (post hoc; 135--656 comments per pair). Descriptive; rows fixed before the new results were seen.}
+\label{fig:ladder}
+\end{figure*}
+
+Instruments do not stay constant. The model that labeled our corpus in July 2026, \texttt{deepseek-v4-flash}, has been retired, but its name still works: the provider's change log records three changes of the model behind it by mid-October \citep{deepseek2026}, and no reply signals anything. Pipelines change as prompts gain taxonomies and schemas gain repair steps, and teams quantize weights or switch to distilled or open models. Unlike a pool of human coders, an LLM pipeline is a single coder for every text: a switch replaces it everywhere at once. We ask: \textbf{when the instrument changes between two windows, can we still tell whether the measured quantity changed, and which indicators can we trust?}
+
+We answer with a pre-registered measurement study. The main setting is skill extraction from 16,935 Chinese job postings, where an archived extraction forms the old window and a 4,774-posting pool is held out for confirmatory tests; we replicate on three English posting datasets and on GoEmotions \citep{demszky2020}. We examine seven kinds of switch (Figure~\ref{fig:ladder}): a change of vendor, distillation into a small local model, a same-vendor upgrade, a silent update behind an unchanged model name, a pipeline upgrade with the model fixed, open-weight upgrades, and 4-bit quantization. Every analysis plan was hashed before the new instrument read the data, each confirmatory analysis was run once, and every registered test is reported, including those that failed (Table~\ref{tab:tests}, Appendix~\ref{app:registration}). Our contributions are three:
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=3pt]
+\item \textbf{Switches manufacture change; reruns do not; agreement cannot tell.} On identical texts, two runs of one model never shift a label, even when they disagree on half the texts, while every switch to an independent or upgraded instrument shifts many (Table~\ref{tab:shifts}); a silent same-name update moves more skills than a change of vendor, and quantizing the same weights shifts most emotion categories. Agreement and accuracy count disagreements, whereas a trend depends on their balance (\S\ref{sec:method}), so naive comparisons across a switch report false change once windows reach a few thousand texts (\S\ref{sec:switches}).
+\item \textbf{The change concentrates in judgment-dependent constructs, and prompts are no substitute for a bridge.} The large shifts fall on character traits and seniority among skills and on neighboring negative emotions. The categories human annotators disagree on are those instruments disagree on (Spearman 0.82 across skill categories, 0.64 across emotions), and a verbatim-rate screen computed before a switch partly predicts which labels move. Prompt definitions narrow the shifts they target but remove none (\S\ref{sec:where}).
+\item \textbf{A switch audit and a gold-free bridge.} We combine rerun baselines, placebo splits, fragility screens and a design-based bridge into a task-independent audit (Algorithm~\ref{alg:audit}). The bridge re-annotates a random subsample of the old window with the new instrument, needs neither gold labels nor independent errors, has a closed-form rule for its size, and controls false change in placebo tests on real data in all four datasets where we run them (\S\ref{sec:method}, \S\ref{sec:bridge}).
+\end{enumerate}
+
+\section{Problem and method}
+\label{sec:method}
+
+\paragraph{Setting.} Window $W_1$ was annotated by the old instrument $A$, whose readings are archived; $A$ may no longer be available. Window $W_2$ is annotated by the new instrument $B$. For each label (a skill, a category, an emotion) the quantity of interest is its prevalence, the share of texts to which it applies. An \emph{instrument} is everything between the text and the label: weights and their quantization, served version, prompt and schema, decoding, and the validation-and-retry pipeline.
+
+\paragraph{Why naive comparison must fail.} Let $p_w$ be a label's true prevalence in window $w$, and let instrument $m$ report a present label with probability $s_m$ and an absent one with probability $f_m$, so its expected reading is $q_{m,w} = f_m + (s_m - f_m)\,p_w$. If $A$ reads $W_1$ and $B$ reads $W_2$, the expected difference under no true change is $(f_A - f_B) + (s_A - s_B - f_A + f_B)\,p$, which vanishes only if the instruments coincide: differential misclassification \citep{bross1954,copeland1977}. The bias does not shrink with sample size while the test statistic grows with $\sqrt{n}$, so every label whose readings differ eventually becomes a ``significant change''. Without a gold standard (\S\ref{sec:nogold}), the remedy cannot be to correct both instruments toward the truth; it must put both windows on one instrument's scale.
+
+\paragraph{Why agreement cannot detect a switch.} For a label, let $d$ be the share of texts that the old instrument marks and the new one does not, and $u$ the share marked only by the new one. Per-text agreement is $1-(d+u)$, whereas the prevalence shift is $u-d$. Agreement, $\kappa$ and accuracy measure the sum of the disagreements; a trend depends on their difference; and agreement bounds the shift only from above, $|u-d| \le d+u$. Estimating class shares by classifying and counting has the same blind spot \citep{forman2008}. Table~\ref{tab:flip} shows the dissociation in both directions.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}P{0.36\columnwidth}L>{\raggedleft\arraybackslash}p{0.13\columnwidth}@{}}
+\toprule
+Pair & Per-text agreement & Shifted \\
+\midrule
+GLM-5.3 run twice (Chinese test set) & skill-list Jaccard 0.41 & 0/30 \\
+Qwen3.5-9B run twice (NYC Jobs) & identical lists for 52\% of postings & 0/240 \\
+DeepSeek \ra{} distilled 4B student & Jaccard 0.52 with its teacher (independent models: 0.29; test set) & 28/200 (pool) \\
+Qwen2.5-7B \ra{} Qwen3-8B (GoEmotions) & macro-F1 0.293 vs.\ 0.298 against raters & 26/28 \\
+\bottomrule
+\end{tabularx}
+\caption{Reruns disagree on many texts but not on balance; a distilled successor and an equally accurate upgrade agree with their predecessor, or with the raters, yet shift prevalences. Shifted: labels with a significant prevalence difference / labels tested.}
+\label{tab:flip}
+\end{table}
+
+\paragraph{The bridge.} Draw a simple random sample $S$ of $n$ texts from $W_1$ ($N_1$ texts) and annotate it with $B$. For each label, estimate what $B$ would read on all of $W_1$ by the two-phase regression estimator \citep{neyman1938,cochran1977}
+\[
+\hat\theta = \bar B_S + \hat\beta\,(\bar A_{W_1} - \bar A_S), \qquad \hat\beta = \frac{\mathrm{cov}_S(A,B)}{\mathrm{var}_S(A)},
+\]
+the power-tuned prediction-powered estimator (PPI++; \citealp{angelopoulos2023ppipp}) with the new instrument, rather than human labels, as the target. We compare $\hat\theta$ with $B$'s reading of $W_2$ by a $z$ statistic with variance $\hat\sigma^2[(1-\hat\rho^2)/n + \hat\rho^2/N_1] + \hat\sigma^2/N_2$ and control the false discovery rate across labels \citep{benjamini1995}. Labels seen fewer than ten times in $S$ are compared by Fisher's exact test between $B$'s counts in $S$ and in $W_2$, which keeps emerging labels testable. The bridge assumes only that $S$ is a probability sample, which the analyst controls, and that $B$'s error rates are the same in both windows, as any same-instrument comparison does. It does not assume few false positives, stable errors of $A$, independence between instruments or human labels; for fixed $\beta$ it is design-unbiased for $B$'s reading of $W_1$.
+
+\paragraph{How much to re-annotate.} Relative to re-annotating all of $W_1$, the bridge inflates the variance by at most a factor $1+\varepsilon$ when $n/N_1 \ge (1-\rho^2)/(1+\varepsilon-\rho^2)$, where $\rho$ is the text-level correlation between the two instruments' readings of a label. A bridge of fraction $f$ is worth an effective fraction $e(f) = 1/(\rho^2 + (1-\rho^2)/f)$ of a full re-annotation.
+
+\begin{algorithm}[t]
+\footnotesize
+\hrule\vspace{3pt}
+\noindent\textit{Input:} $A$'s archived readings of $W_1$; the new instrument $B$; optionally a small doubly annotated sample.
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt,parsep=0pt]
+\item \textit{Rerun baseline.} Annotate a calibration set twice with $B$ and test every label for a rate difference (exact McNemar, BH): the noise floor, zero labels in all our data.
+\item \textit{Switch effect.} Compare $B$'s readings of the calibration set with $A$'s archived readings of the same texts, and the number of shifted labels with the rerun baseline (one-sided Fisher). The bridge sample $S$ can serve as the calibration set.
+\item \textit{Placebo split.} Split $W_1$ at random into two pseudo-windows, read one with $A$ and the other with $B$, and count the changes the production test reports; every one is false.
+\item \textit{Fragility screens.} Rank labels by their verbatim rate under $A$ (the share of $A$'s mentions copied verbatim from the text) and, where a doubly annotated sample exists, by human agreement.
+\item \textit{Bridge.} Size $f$ by the rule above for the fragile labels and compare the windows on $B$'s scale.
+\end{enumerate}
+\noindent\textit{Output:} per-label switch effects, a list of fragile labels, and a bridged comparison.\vspace{3pt}
+\hrule
+\caption{Switch audit.}
+\label{alg:audit}
+\end{algorithm}
+
+\paragraph{Pre-registration.} For every confirmatory test, the plan, scripts and launch files were hashed (SHA-256, timestamped) into an append-only log before the new instrument read the data, and amendments before the analyses they govern (Appendix~\ref{app:registration}). Each text gets at most two attempts; each confirmatory analysis was run once, by scripts that refuse incomplete data, and nothing was tuned after a result had been seen. Tests added after related results had been seen are marked post hoc.
+
+\section{Data and instruments}
+\label{sec:data}
+
+\paragraph{Chinese job postings.} We collected 30,045 Chinese job postings, deduplicated them and balanced them across 17 industries, leaving 16,935. In July 2026 they were extracted with prompt and schema 1.2.0, 16,149 by \texttt{deepseek-v4-flash}; we use only these. A blind test set of 300 postings, stratified by industry and unseen by the distilled model, was annotated without any model output on screen following a written protocol; 67 were annotated independently by two annotators. A pool of 4,774 postings in a fixed random order is reserved for the registered tests. For pool analyses we froze the 200 most frequent skills from the archive alone and assigned each to a category following \citet{deming2018}: social, character, cognitive, computer, software and others.
+
+\paragraph{English postings and GoEmotions.} SkillSpan (263 postings with expert span annotations; \citealp{zhang2022skillspan}), NYC Jobs (1,315 New York City government postings, mostly from September and October 2026) and USAJOBS (500 federal postings each from March 2025 and March 2026). From the raw GoEmotions release \citep{demszky2020} we drew 10,000 Reddit comments with at least two valid ratings, in the order of a salted hash; annotation is multi-label over 28 categories (27 emotions and neutral), and the prompt glosses each category in one line. Labels given by at least two raters serve as gold only for a descriptive accuracy check; the per-rater labels give human agreement.
+
+\paragraph{Instruments.} \emph{DeepSeek}: \texttt{deepseek-v4-flash}, July 2026, the archived extraction; it cannot be rerun, since the name now serves another model. \emph{Distilled 4B}: Qwen3.5-4B with a LoRA adapter trained on DeepSeek's extractions of 11,642 corpus postings, run locally in 4-bit with greedy decoding; two runs are byte-identical. \emph{GLM-4.7-Flash, GLM-5.3-Flash}: hosted, run through the exact July extractor code (prompt, schema, validation, retries and normalization), greedy, lowest reasoning effort. GLM-5.3's first reply passes the format check for only 3.1\% of pool postings and the validation-guided second reply passes, so the model \emph{with} its pipeline is the instrument. \emph{Same-name successor}: the July code rerun in November 2026 under the same model name. \emph{Current pipeline}: GLM-5.3-Flash through our September 2026 pipeline (a skill taxonomy and naming rule in the prompt, length limits and a repair step in the schema, JSON output instead of a tool call). \emph{Open weights}: Qwen2.5-7B-Instruct, Qwen3-8B, its official 4-bit AWQ release and Qwen3.5-9B \citep{qwen2024,qwen2025}, served by vLLM 0.32.0 \citep{kwon2023} on one 24\,GB GPU, greedy, thinking off, all but AWQ in bf16. \emph{Prompt variants} (GoEmotions): boundary rules for the nine categories with the lowest rater agreement, or an instruction to quote, for every emotion chosen, the words that express it, checked verbatim.
+
+\section{Switches manufacture change}
+\label{sec:switches}
+
+\subsection{There is no gold standard to correct towards}
+\label{sec:nogold}
+
+On the 67 doubly annotated Chinese postings, two trained annotators share a quarter of their skills (mean per-posting Jaccard 0.25 after normalization), and at every matching level from identical strings to skill categories they agree with each other no more than two independent models do (Appendix~\ref{app:ladder}). Free-form skill lists require choosing names and granularity; span annotation, which only marks text that is there, reaches Fleiss' $\kappa$ 0.70--0.75 in SkillSpan. Accuracy does not rank instruments either: GLM-5.3 has the lowest agreement with the first annotator at the normalized level (0.17 vs.\ 0.22) but matches DeepSeek once containment is allowed (0.33 vs.\ 0.35), and the two Qwen models are equally accurate on GoEmotions (macro-F1 0.293 vs.\ 0.298 against labels given by at least two raters).
+
+\subsection{Shifts on identical texts}
+\label{sec:shifts}
+
+When two instruments read the same texts, the true prevalence is identical by construction, so every significant difference between their readings is an instrument effect, and exactly what a naive cross-window comparison would report as change (Table~\ref{tab:shifts}). Two runs of one model never shift a label, although they disagree on many individual texts: within-instrument error is random and averages out. Every switch to an independent or upgraded instrument shifts labels, and the kinds of switch differ less than one might expect.
+
+\begin{table}[!t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}Lrrr@{}}
+\toprule
+Same texts & Texts & Tested & Shifted \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Same instrument twice}} \\
+GLM-5.3, July pipeline (Chinese test set) & 300 & 30 & 0 \\
+Distilled 4B (test set; byte-identical) & 300 & 31 & 0 \\
+Qwen3-8B / Qwen3.5-9B (NYC Jobs) & 1,315 & 146 / 240 & 0 / 0 \\
+Qwen3-8B / its 4-bit release (GoEmotions) & 10,000 & 28 / 27 & 0 / 0 \\
+\multicolumn{4}{@{}l}{\emph{Switches on the Chinese test set}} \\
+DeepSeek \ra{} distilled 4B & 299 & 36 & 0 \\
+DeepSeek \ra{} GLM-5.3 (vendor switch) & 299 & 38 & 10 \\
+GLM-4.7 \ra{} GLM-5.3 (same-vendor upgrade) & 300 & 36 & 10 \\
+DeepSeek, July \ra{} same name, November & 299 & 39 & 13 \\
+July \ra{} current pipeline (GLM-5.3 fixed) & 299 & 44 & 20 \\
+\multicolumn{4}{@{}l}{\emph{Switches at scale}} \\
+DeepSeek \ra{} GLM-5.3 (Chinese pool) & 4,774 & 200 & 173 \\
+DeepSeek \ra{} distilled 4B (Chinese pool) & 4,774 & 200 & 28 \\
+GLM-4.7 \ra{} GLM-5.3 (SkillSpan) & 263 & 64 & 14 \\
+GLM-4.7 \ra{} GLM-5.3 (NYC Jobs) & 1,315 & 461 & 290 \\
+GLM-4.7 \ra{} GLM-5.3 (USAJOBS) & 1,000 & 247 & 168 \\
+Qwen2.5-7B \ra{} Qwen3-8B (NYC Jobs) & 1,315 & 218 & 125 \\
+Qwen3-8B \ra{} Qwen3.5-9B (NYC; exploratory) & 1,315 & 270 & 152 \\
+Qwen2.5-7B \ra{} Qwen3-8B (GoEmotions) & 10,000 & 28 & 26 \\
+Qwen3-8B \ra{} 4-bit AWQ (GoEmotions) & 10,000 & 28 & 23 \\
+Qwen3-8B \ra{} 4-bit AWQ (NYC Jobs) & 1,315 & 158 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Labels whose prevalence differs significantly when two instruments read the same texts (exact McNemar test, BH at 5\% within each row). Texts: dataset size; texts whose reading failed twice are excluded (e.g., 9,883 of 10,000 GoEmotions comments are read by both Qwen models).}
+\label{tab:shifts}
+\end{table}
+
+\paragraph{Silent same-name update.} In November we reran the July code unchanged under the same model name and endpoint (registered as U2). Every reply now reports a different served model (\texttt{deepseek-flash}), and 290 of 299 carry a reasoning trace, which no July reply did; nothing signaled an error. The rerun shifts 13 of 39 skills (rerun baseline 0 of 30, one-sided Fisher $p = 0.0002$), more than the change of vendor on the same postings (Appendix~\ref{app:details} splits weights from reasoning).
+
+\paragraph{Pipeline upgrade.} With GLM-5.3 and decoding fixed, moving from the July pipeline to the current one shifts 20 of 44 skills (P1; $p = 3\times10^{-6}$ against the rerun), more than any model switch on the same postings. The share of postings with a character trait rises from 34.1\% to 54.5\%, plausibly a side effect of the new naming rule, which illustrates itself with trait examples.
+
+\paragraph{Open-weight upgrades.} Since open weights cannot change behind an API, we compared Qwen2.5-7B \ra{} Qwen3-8B. On NYC Jobs the upgrade shifts 125 of 218 skills against 0 of 146 between two runs of Qwen3-8B (T55; $p < 10^{-36}$). On GoEmotions it shifts 26 of 28 categories against 0 of 28 between two runs (A1; $p = 6\times10^{-14}$), although the two models are equally accurate: validation by accuracy would pass this switch. The newest open generation behaves the same (exploratory, after a logged amendment): Qwen3-8B \ra{} Qwen3.5-9B shifts 152 of 270 skills on NYC Jobs against 0 of 240 between two runs of Qwen3.5-9B, whose outputs are identical for only 52\% of postings.
+
+\paragraph{Quantization.} Replacing Qwen3-8B by its official 4-bit AWQ release, with every other setting fixed, shifts 23 of 28 emotion categories against 0 of 28 between two bf16 runs (registered post hoc as T62; $p = 3\times10^{-11}$); two runs of the quantized model shift none. The two versions give identical label sets for 64\% of comments, and macro-F1 against the raters falls slightly (0.298 \ra{} 0.284). On NYC Jobs no single skill shifts (0 of 158; not supported), but four skill categories do, all downward (social $-4.4$ points, people management $-3.9$, writing $-2.9$, cognitive $-2.7$). Quantization is a smaller switch than an upgrade (mean shift 1.1 against 4.4 points on GoEmotions; Figure~\ref{fig:ladder}), yet large enough for false change (\S\ref{sec:naive}).
+
+\paragraph{Human coders, for comparison.} Swapping one GoEmotions rater for another shifts about as much as the model upgrade (median mean shift 4.3 points over 12 rater pairs, on 135--656 comments each and on different categories; post hoc, Appendix~\ref{app:humans}), but human-coded corpora spread the texts over many raters, whereas an LLM pipeline is a single coder for every text.
+
+\subsection{Naive comparisons report false change, and more with more data}
+\label{sec:naive}
+
+We split the pool at random into two windows that differ in nothing, read window 1 with archived DeepSeek and window 2 with GLM-5.3, and ran the statistical core of a production change detector (two-proportion tests, BH over 200 skills; registered as H1). Every split reports change, and false changes per split grow from 5 to 33, 88 and 138 as the windows grow from 400 to 1,000, 2,000 and 4,774 postings in total; reading both windows with one instrument reports change in at most 2\% of splits. The same holds within each of nine industries and for the full production gate (Appendix~\ref{app:details}). On GoEmotions the naive comparison across the Qwen upgrade reports false change in every split at every size, flagging 6.2 to 22.2 of 28 categories per split as the windows grow from 400 to 9,883 comments (A2). Across quantization it does so in 8.5\% of splits at 400 comments, 42\% at 1,000, 82\% at 2,000 and all splits from 5,000 on (T62); on NYC Jobs and USAJOBS in 96--100\% of splits for both upgrades (critical window sizes: Appendix~\ref{app:windows}). The shifts are large in the units economists use: switching moves the share of postings with a character requirement by 18.4 points, whereas one standard deviation of social-skill demand across occupation--city cells is 12 points \citep{deming2018}.
+
+\subsection{A related successor hides the switch at small scale}
+\label{sec:distilled}
+
+A model distilled from the retiring instrument looks like the ideal successor. On the 300 test postings the 4B student shifts none of 36 skills relative to its teacher, and its per-posting agreement with the teacher (Jaccard 0.52) is nearly twice that of independent instruments (0.29). The agreement does not survive scale: on the pool 28 of 200 skills shift. The bias is the same kind as an independent instrument's but several times smaller, so a naive comparison is controlled at 400 and 1,000 postings (4.0\% and 7.5\% of splits) and fails at 2,000 (39.5\%) and 4,774 (95.5\%); because the registered criterion required failure from 1,000 postings on, H1 is not supported for this pair. The student agrees with its teacher because it copies the teacher's errors: its agreement with humans equals the teacher's (0.219 at the normalized level). Validating a new instrument by its agreement with a related one, by per-text agreement or on a few hundred texts will therefore pass instruments that move the fragile constructs (Appendix~\ref{app:checkpoints}).
+
+\section{Where the change concentrates, and what prompts can fix}
+\label{sec:where}
+
+\paragraph{Small shifts everywhere, large shifts in judgment-dependent constructs.} The vendor switch moves almost every skill a little (median 0.6 points), but the large shifts fall on constructs that call for judgment rather than transcription. ``Sense of responsibility'' falls from 17.6\% to 1.6\% of pool postings although the phrase appears verbatim in 94\% of the postings where DeepSeek lists it: the instruments disagree on whether a generic trait in boilerplate is a requirement. Seniority, which must be inferred from cues, is hollowed out (``intermediate'' 46.8\% \ra{} 30.9\%, $\kappa = 0.57$), whereas the occupational field, usually named by the posting, moves by less than one point in every category ($\kappa = 0.84$), and Python's posting-level correlation across instruments is 0.97, so the natural indicators for checking a new instrument, such as Python or SQL demand, say least about the damage. On GoEmotions the largest shifts swap neighboring negative emotions: ``disappointment'' falls from 31.5\% to 6.2\% of comments while ``annoyance'' rises from 3.1\% to 23.0\% and ``disapproval'' from 7.8\% to 17.1\%. In federal postings the largest skill shifts are conditions of employment, such as a background investigation (29.5\% of postings \ra{} 0), which one model lists as requirements and the other never does. Each is a question of what counts.
+
+\paragraph{What humans cannot agree on, instruments do not agree on.} Across 11 skill categories, the agreement between the two Chinese annotators correlates with the median cross-instrument correlation at Spearman 0.82 (descriptive). Across the 28 GoEmotions categories, the raters' positive specific agreement correlates with the two models' at 0.64 (registered as A3; one-sided permutation $p = 0.0004$): ``disappointment'' and ``annoyance'' have the lowest rater agreement (0.16 and 0.18) and are where the models part. The relation concerns agreement on individual texts; the size of a category's rate shift relates to rater agreement only weakly (Spearman 0.26), and ``gratitude'', the category raters agree on most, still falls by 6.2 points. A small double annotation thus shows where a bridge must be large, not that other labels are safe.
+
+\paragraph{A verbatim screen flags fragile labels before a switch.} From the old instrument alone, before any new instrument read the pool, we computed each skill's verbatim rate. It predicts the cross-instrument correlation (Spearman 0.32 over 128 skills, one-sided permutation $p = 0.0003$; registered as H9), more strongly for the distilled pair (0.41) and the same-name update (0.53). Generic traits are the exception: copied verbatim yet unstable, because the dispute is whether they are skills at all.
+
+\paragraph{Soft versus technical is a coarse description.} Social and character skills correlate less across instruments than computer and software skills (median 0.38 vs.\ 0.64, $p = 1.5\times10^{-6}$), but nearly every skill in both groups shifts on 4,774 postings, and the registered category criterion, that social or character skills shift more than computer and software skills, fails on four of nine comparisons (Table~\ref{tab:secondary}). Named software moves by at most 1.7 points in every registered comparison (Figure~\ref{fig:categories}), but by up to 6.2 for the newest Qwen generation, which lists more skills in every category (exploratory). A stratified homogeneity test finds field-dependent shifts for only 4 of 177 skills, so a per-skill bridge suffices.
+
+\paragraph{Prompts narrow the shifts but do not remove them.} If the disagreement comes from judgment, telling the instruments how to judge should narrow it. A one-sentence definition that character traits count as skills shrinks the character-trait gap of the hosted upgrade from $-14.0$ to $-1.3$ points (T54) and the English soft-skill gap of the open-weight upgrade from 0.146 to 0.047 (T60); boundary rules for the nine emotions raters agree on least narrow their summed gap by a fifth (T63). None removes the switch: 22 of 27 emotions and more English skills than before still shift, because definitions do not touch naming, rules help only an instrument that follows them (T57), and asking for a quoted span of evidence leaves the gap unchanged (T64; all five arms in Appendix~\ref{app:prompts}). Prompts are no substitute for a bridge, and adding a definition partway through a series is itself a switch (Figure~\ref{fig:ladder}).
+
+\section{The bridge contains it}
+\label{sec:bridge}
+
+\paragraph{Placebo splits on real data.} In the registered pool placebo, the regression bridge with 30\% of window 1 re-annotated reports a false change in at most 1.5\% of splits at every window size (registered threshold 8.1\%), against 100\% for the naive comparison (H2); for the distilled pair it stays at or below 2.0\%. On NYC Jobs and USAJOBS the bridge keeps false change at 1.0--4.5\% of splits for the hosted upgrade, at most 7.0\% for the open-weight one and at most 4.5\% for the newest generation (exploratory); on GoEmotions at most 6.0\% across the upgrade (A2) and 5.5\% across quantization (T62), for re-annotation shares of 10--50\% at every size. Ratio equating, which rescales window 2 by $\bar A_S/\bar B_S$, has no such guarantee: it loses control in 2 of 12 pool cells and in 9 of 15 GoEmotions cells (up to 14.5\%).
+
+\paragraph{Real months.} Against a reference that reads both months with the new instrument, a 30\% bridge comes closer than the naive comparison at both the skill and the category level, in NYC Jobs (September vs.\ October 2026) and USAJOBS (March 2025 vs.\ March 2026) and for both the hosted and the open-weight upgrade (E3b). In USAJOBS the naive comparison across the hosted upgrade reports conditions of employment as dropped from federal postings within a year (Appendix~\ref{app:details}).
+
+\paragraph{Planted change.} To check that the bridge still detects real change, we planted known increases of twelve skills (5\% or 10\% of a 500-posting window) by inserting at most two sentences into postings (registered as T36). With DeepSeek \ra{} GLM-5.3, the naive comparison reports 36 false changes per run and a full re-annotation none (H7). The bridge's estimates are within about 1\% of a full re-annotation, but detection needs about half of the old window: at 30\% the bridge finds about a quarter of what a full re-annotation finds (H5 partly supported). Avoiding false change is cheap; detecting real change needs a larger bridge when the instruments differ more.
+
+\paragraph{Size and cost.} On the pool the median $\rho$ is 0.38, so a 30\% bridge is worth an effective 33\% of a full re-annotation: the archived readings add little precision, and the bridge's value lies in removing the bias. For $\varepsilon$ between 0.5 and 1 the rule asks for 46--63\% of the old window for social and character skills and 37--54\% for computer and software skills. At list prices a 30\% bridge of a 1,000-posting window costs about CNY 4.5 with GLM-5.3 (Appendix~\ref{app:cost}; corrections that target the truth: Appendix~\ref{app:truth}).
+
+\begin{table}[!t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}LP{0.40\columnwidth}c@{}}
+\toprule
+Registered test & Result & Holds \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Primary: switches manufacture change, reruns do not}} \\
+Vendor switch placebo, pool (H1) & false change in 100\% of splits & \yes \\
+Distilled successor placebo, pool (H1) & fails from 2,000 postings only & \no \\
+Same-vendor upgrade, test set (U1) & 10/36 skills vs.\ rerun 0/30 & \yes \\
+Same-name update, test set (U2) & 13/39 vs.\ 0/30 & \yes \\
+Pipeline upgrade, test set (P1) & 20/44 vs.\ 0/30 & \yes \\
+Open-weight upgrade, NYC (T55) & 125/218 vs.\ 0/146 & \yes \\
+Open-weight upgrade, GoEmotions (A1) & 26/28 vs.\ 0/28 & \yes \\
+Planted change: naive vs.\ full re-read (H7) & GLM-5.3: 36 vs.\ 0 false; 4B: 1 vs.\ 1 & \yes{} / \no \\
+\multicolumn{3}{@{}l}{\textbf{Primary: the bridge contains it}} \\
+Bridge placebo, pool (H2) & $\le$ 1.5\% (GLM), $\le$ 2.0\% (4B) & \yes \\
+Bridge placebo, NYC, USAJOBS (E3a) & $\le$ 4.5\% (GLM), $\le$ 7.0\% (Qwen) & \yes \\
+Bridge nearer the reference, real months (E3b) & both levels, both upgrades & \yes \\
+Naive fails and worsens; bridge controls, GoEmotions (A2) & naive 100\%; bridge $\le$ 6.0\% & \yes \\
+Bridge detects planted change at 30\% (H5) & GLM-5.3 only at 50\%; 4B at 30\% & \partly{} / \yes \\
+\multicolumn{3}{@{}l}{\textbf{Post hoc: quantization (T62)}} \\
+Labels shift: GoEmotions / NYC (Q1 / Q2) & 23/28 vs.\ 0/28 / 0/158 vs.\ 0/146 & \yes{} / \no \\
+Naive fails; bridge controls, GoEmotions (Q3) & naive 42\% at 1,000; bridge $\le$ 5.5\% & \yes \\
+\midrule
+\multicolumn{3}{@{}p{\columnwidth}@{}}{Secondary predictions and manipulation checks (Table~\ref{tab:secondary}): 17 of 30 verdicts hold, 12 fail, 1 holds in part.} \\
+\bottomrule
+\end{tabularx}
+\caption{The registered tests of the primary claims, each analyzed once (post hoc: registered after related results had been seen, before the new runs). \yes{} holds; \no{} fails; \partly{} partly. Plans, hashes and times: Appendix~\ref{app:registration}.}
+\label{tab:tests}
+\end{table}
+
+\section{Related work}
+\label{sec:related}
+
+\paragraph{LLMs as measurement instruments.} LLM outputs vary with prompt, model and schema; ``deterministic'' settings are not reproducible across runs \citep{atil2025}; hosted models change behavior under the same name \citep{chen2023chatgpt}; underspecified prompts degrade unpredictably across models \citep{yang2025}; and LLM raters compress ordinal scales \citep{zhang2026raters}. Ignoring model and prompt variance makes confidence intervals undercover \citep{messing2026}, analyst choices of model and prompt can flip conclusions \citep{baumann2025}, and LLM--expert agreement matches expert--expert agreement on political-science coding tasks \citep{nakamura2026}. Closest to us, \citet{zhang2026judge} show that replacing an LLM judge with its next version shifts its scores and propose an anchor audit. Statistical tests can tell whether an API serves a different model \citep{gao2025}; we ask whether the difference moves the measured quantity, identify which constructs move and why, and provide an estimator with a cost rule. Work on backward-compatible model updates counts the instances a new model gets wrong that the old one got right \citep{yan2021,xie2021}; we study the aggregate prevalence a replacement shifts, which can change when accuracy does not. Classify-and-count estimates of class shares are biased whenever false positives and negatives do not balance, the problem studied as quantification \citep{forman2008,esuli2023}.
+
+\paragraph{Inference with imperfect AI labels.} Prediction-powered inference \citep{angelopoulos2023ppi,angelopoulos2023ppipp} and design-based supervised learning \citep{egami2023} correct downstream estimates with a small set of gold labels, and \citet{ludwig2025} formalize when LLM outputs can stand in for measurements. \citet{egami2026} remove the gold labels by combining measurements that are conditionally independent given the truth, while \citet{chen2026partial} show that prevalence is not identified when LLM errors are dependent. Our bridge borrows the PPI++ estimator but targets the new instrument's reading rather than the truth; this weaker target lets it dispense with gold labels and with independence.
+
+\paragraph{Measurement invariance and bridging.} An instrument switch is differential misclassification \citep{bross1954,copeland1977,jurek2005}; psychometrics asks whether an instrument functions the same way across groups \citep{meredith1993,mantel1959,holland1988}. Official statistics link series across redesigns by running instruments in parallel, as for the 1994 redesign of the US Current Population Survey \citep{polivka1998}, and test equating links forms \citep{kolen2014}. Our bridge is the double-sampling version of that idea for LLM annotators. Span-level datasets \citep{zhang2022skillspan,li2026} and LLM pipelines \citep{desanto2026} extract skills; \citet{chen2026pulse} sidestep the problem by re-scanning the full history whenever their requirement catalog is revised, the expensive limit of our bridge, possible only while all raw postings remain available.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Implications for practice.} The instrument is the model together with its served version, quantization, prompt, schema, decoding and pipeline; a change in any of them can change the series. Hold it fixed and record all of it, including the model name the API reports in every reply; prefer local weights \citep{palmer2024}. When the instrument must change, audit the switch with a rerun baseline and per-label shifts on shared texts at scale, not with agreement or accuracy alone, and then bridge: about 30\% of the old window stops false change and about half detects real change. Write definitions of what counts into the prompt from the start of a series and check that each instrument follows them; they settle disputes about scope and part of those about boundaries, but not about naming or inference, and requiring quoted evidence did not help (checklist in Appendix~\ref{app:checklist}).
+
+\paragraph{What the evidence does and does not show.} Every primary claim was registered and analyzed once and holds in every registered test of an independent, upgraded or silently updated instrument; the exceptions are the distilled successor, whose failure sets in at larger windows than registered, the power to detect planted change, and quantization on skills. Several secondary predictions about the mechanism and the prompts failed (Table~\ref{tab:secondary}); they bound the judgment account rather than refute it. The large shifts concern what counts as a label and how it is inferred, and their direction depends on the corpus, the prompt and the instrument: a bridge, not a fixed correction, is needed.
+
+\section*{Limitations}
+
+\paragraph{One main corpus.} The main results come from one Chinese corpus, one country and one period. The replications cover one hosted same-vendor upgrade (three English datasets and the Chinese test set), one open-weight upgrade (three English datasets and GoEmotions), one quantization (GoEmotions and NYC Jobs) and one silent same-name update (the 300 Chinese test postings).
+
+\paragraph{Few instruments.} The independent pair is one vendor switch, and the pipeline arm compares one pair of pipeline versions without attributing the shift to its parts. The newest open model, Qwen3.5-9B, ran only after a logged amendment and is exploratory; the pre-set rule had stopped it after a pilot whose run time was dominated by a single runaway generation. Its SkillSpan agreement ladder has not been computed yet.
+
+\paragraph{No gold standard by design.} We establish comparability and its failure, not accuracy. Human agreement in Chinese rests on 67 doubly annotated postings, so the analyses relating human agreement to instrument agreement on skills are descriptive; only the GoEmotions version (A3) is registered. The human-rater comparison of \S\ref{sec:shifts} is post hoc and uses small samples per pair.
+
+\paragraph{Hosted instruments are not reproducible byte for byte.} GLM-5.3 ran at its lowest available reasoning effort and needed a validation-guided second reply for nearly every Chinese posting. We archive all raw replies and treat the pipeline as part of the instrument.
+
+\paragraph{Frozen vocabulary.} The pool analyses cover the 200 most frequent skills; rare skills rely on exact tests, whose power is low.
+
+\paragraph{Post hoc elements.} The judgment explanation was read off the pool results, and the dispute types of Table~\ref{tab:prompts} were named after T54, T57 and T60. The four prompt arms and the quantization arm were registered after the switches they modify had been seen. The GoEmotions replication was added after external reviewers asked for a general task, although it was registered before any model read the comments.
+
+\paragraph{The bridge assumes the new instrument's error rates are the same in both windows,} as any same-instrument comparison does. It cannot repair drift within the new instrument itself.
+
+\section*{Ethics Statement}
+
+Job postings are public advertisements; we analyze stated requirements, not applicants. The GoEmotions comments come from Reddit and may contain offensive language; we use the public release as distributed. The Chinese annotations were made by trained annotators following a written protocol. All models were used through their official APIs or official open weights under their licenses. A possible misreading of this work is that LLM-based indicators cannot be trusted at all. Our claim is narrower: comparisons are sound when the instrument is held constant or bridged, and unsound when it changes silently.
+
+\bibliography{references}
+
+\appendix
+
+\section{Registration log}
+\label{app:registration}
+
+Every plan, script and launch file was hashed into an append-only log (\texttt{data/t33/plan\_sha256.txt}) before the instrument it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. Table~\ref{tab:timeline} lists each plan with the time it was logged, the window in which the instruments read the texts, and the time of its single analysis; in every row the plan precedes the first reading. Analysis code crashed three times before computing anything (E3 on NYC Jobs and twice the data step of Figure~\ref{fig:categories}); each fix was logged and the analysis run once. Mistyped times are corrected in appended lines, never edited. Table~\ref{tab:tests} lists the registered tests of the primary claims and Table~\ref{tab:secondary} every secondary prediction and manipulation check.
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}P{0.12\textwidth}P{0.22\textwidth}P{0.17\textwidth}LP{0.12\textwidth}@{}}
+\toprule
+Plan & Tests & Logged & Runs & One look \\
+\midrule
+T33 & H1, H2, H4 (DeepSeek \ra{} 4B) & 10-29 01:34 & 10-29 03:14 -- 11-01 08:20 (bounds) & 11-01 08:23 \\
+T33 am.\ 1, 4, 6, 8 & H1, H2, H4 (DeepSeek \ra{} GLM-5.3); H8a--c; H9 & 10-29 02:57; H8 09:14; H8c 10:06; H9 16:52 & 10-29 21:21 -- 23:14 (bounds) & 10-29 23:14 \\
+T33 am.\ 11, 12 & Mechanism table, field DIF (descriptive) & 10-30 10:06, 13:23 & pool readings above & 10-30 10:08, 13:25 \\
+T36 & H5--H7 (planted change) & 10-29 03:07; GLM arm 09:54 & GLM-5.3 10-29 21:09 -- 23:16; 4B 10-29 04:31 -- 11-01 08:23 (bounds) & 10-29 23:16; 11-01 08:23 \\
+T43 part A & U1; SkillSpan E1, E2 & 10-29 13:19 & GLM-4.7 on the test set 10-29 23:18 -- 10-30 20:56 (GLM-5.3 rerun 10-29 15:18 -- 18:50); SkillSpan 10-29 21:14 -- 10-30 04:41 & SkillSpan 10-30 08:39; U1 10-30 20:58 \\
+T43 part B & NYC Jobs, USAJOBS E2$'$, E3 & 10-29 13:31 & NYC Jobs 10-29 22:26 -- 10-31 02:47; USAJOBS 10-29 22:33 -- 10-31 17:43 & 10-31 02:51; 10-31 17:47 \\
+T43 am.\ 2 & U2 (same-name update) & 10-29 17:47 & 11-02 23:38 -- 23:41 & 11-02 23:43 \\
+T45 & Distillation checkpoints (descriptive) & 10-29 21:11 & 11-01 08:21 -- 18:20 & 11-01 18:22 \\
+T54 & D1--D3 (character definition) & 10-31 01:10 & 10-31 01:12 -- 22:20 & 10-31 22:23 \\
+T55 & Q1--Q3 (Qwen2.5-7B \ra{} Qwen3-8B) & 10-31 13:20 & 10-31 18:39 -- 23:26 & 10-31 23:32 \\
+T57 & L1--L3 (seniority rules) & 11-03 00:33 & 11-03 00:39 -- 07:35 & 11-03 07:36 \\
+T58 & P1 (pipeline upgrade) & 11-03 05:13 & 11-03 07:12 -- 07:18 & 11-03 07:19 \\
+T59 & A1--A3 (GoEmotions) & 11-03 07:58 & 11-03 09:13 -- 10:58 & 11-03 16:08 \\
+T60 & D1--D3 (English definition) & 11-03 07:58 & 11-03 11:53 -- 15:56 & 11-03 16:08 \\
+T61 & Qwen3.5-9B (exploratory) & 11-03 07:58; am.\ 1 17:26 & pilot 11-03 11:13 -- 11:30 (infeasible); am.\ 1 11-03 23:07 -- 11-04 13:51 & 11-04 15:31 \\
+T62 & Q1--Q3 (quantization) & 11-03 17:26 & 11-03 20:47 -- 22:18 & 11-04 15:30 \\
+T63 & E1--E4 (boundary rules) & 11-03 17:26 & 11-03 20:46 -- 22:21 & 11-04 15:31 \\
+T64 & F1--F4 (quoted evidence) & 11-03 22:09 & 11-03 22:37 -- 11-04 00:19 & 11-04 15:31 \\
+T65 & Switch ladder, Figure~\ref{fig:ladder} (descriptive) & 11-04 14:03 & runs above & 11-04 15:33 \\
+\bottomrule
+\end{tabularx}
+\caption{Registration timeline (2026, UTC+8). Logged: when the plan, or the amendment that adds the test, was hashed into the log. Runs: first and last completed reading in the run files, including reruns and pilots; the archived readings (DeepSeek, July; GLM-5.3 r1 on the test set, 10-29 00:39--03:19) were made before the plans that use them. For the Chinese pool and the planted postings, whose run files stay on our machines, the window is bounded by the log entries stating that no posting had been read and by the analysis. Am.: amendment.}
+\label{tab:timeline}
+\end{table*}
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}P{0.19\textwidth}P{0.29\textwidth}P{0.12\textwidth}Lc@{}}
+\toprule
+Claim & Test (plan) & Data & Result & Holds \\
+\midrule
+\textbf{Secondary: where the change concentrates, and alternatives} & Verbatim rate predicts stability (H9; U2c) & Chinese pool; test set & $\rho = 0.32$, $p = 0.0003$; same-name update 0.53, $p = 0.0064$ & \yes{} / \yes \\
+ & Rater and model agreement align (A3) & GoEmotions & $\rho = 0.64$, $p = 0.0004$ & \yes \\
+ & Soft skills correlate less (H8a) / shift more often (H8b) & Chinese pool & $p = 1.5\times10^{-6}$ / not significant & \yes{} / \no \\
+ & The same on the test set, same-vendor upgrade (U1b H8a / H8b) & Chinese test set & $p = 0.015$ / $p = 0.41$ & \yes{} / \no \\
+ & The same on the test set, same-name update (U2b H8a / H8b) & Chinese test set & $p = 0.005$ / $p = 0.10$ & \yes{} / \no \\
+ & Category selectivity (H8c, English rule) & 9 comparisons & holds: SkillSpan, NYC Jobs (GLM); 3 English sets (Qwen). Fails: pool, U1, U2, USAJOBS (GLM) & \partly \\
+ & Ratio equating loses control (H4: GLM-5.3 / 4B) & Chinese pool & 2 of 12 cells / 1 of 12 & \no{} / \no \\
+ & Student misses unseen planted skills (H6) & Chinese pool & 91.6\% vs.\ 99.1\% extracted & \yes \\
+\textbf{Secondary, post hoc: prompts} & Character definition: gap / fewer shifted skills / check (T54 D1 / D2 / D3) & Chinese test set & gap $-14.0$ \ra{} $-1.3$ points / 3/44 vs.\ 10/36 / both models list more traits & \yes{} / \yes{} / \yes \\
+ & Seniority rules: distribution / agreement / check (T57 L1 / L2 / L3) & Chinese test set & TVD 0.275 \ra{} 0.215 (n.s.) / $\kappa$ 0.42 \ra{} 0.54 / only GLM-5.3 follows the rules & \no{} / \yes{} / \no \\
+ & English definition: soft gap / shifted skills / check (T60 D1 / D2 / D3) & 3 English sets & 0.146 \ra{} 0.047 / 200 \ra{} 231 shifted / both models list more traits & \yes{} / \no{} / \yes \\
+ & Boundary rules: target gap / only targets / fewer shifted / agreement (T63 E1--E4) & GoEmotions & 0.83 \ra{} 0.66 / $-0.26$ / 22/27 vs.\ 26/28 / 0.36 \ra{} 0.45 & \yes{} / \yes{} / \no{} / \yes \\
+ & Quoted evidence: target gap / vs.\ rules / all emotions / accuracy kept (T64 F1--F4) & GoEmotions & 0.98 \ra{} 1.04 / 1.04 vs.\ 0.75 / 0.69 \ra{} 0.73 / F1 unchanged & \no{} / \no{} / \no{} / \yes \\
+\bottomrule
+\end{tabularx}
+\caption{Every registered secondary prediction and manipulation check with a pre-set decision rule, each analyzed once (the primary tests are in Table~\ref{tab:tests}). Secondary predictions test the mechanism; checks test whether an instrument followed a prompt arm (T54's is descriptive by plan). Post hoc: registered after related results had been seen, before the new runs. \yes{} holds; \no{} fails; \partly{} partly. Of the 30 verdicts, 17 hold, 12 fail and 1 holds in part (category selectivity, in 5 of 9 comparisons).}
+\label{tab:secondary}
+\end{table*}
+
+\section{Agreement ladder}
+\label{app:ladder}
+
+\begin{table*}[t]
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}l>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}X>{\raggedleft\arraybackslash}p{0.25\textwidth}@{}}
+\toprule
+Level & Human vs.\ human & Human vs.\ model (mean) & DeepSeek vs.\ GLM (independent) & DeepSeek vs.\ 4B (distilled) & Human--human minus independent pair [95\% CI] \\
+\midrule
+L0 identical & 0.160 & 0.160 & 0.205 & 0.512 & $-0.045$ [$-0.099$, 0.006] \\
+L1 rules (main) & 0.246 & 0.210 & 0.295 & 0.523 & $-0.049$ [$-0.099$, 0.001] \\
+L3 containment & 0.436 & 0.362 & 0.545 & 0.644 & $-0.109$ [$-0.177$, $-0.046$] \\
+L4 semantic $\ge$ 0.70 & 0.526 & 0.423 & 0.636 & 0.710 & $-0.110$ [$-0.169$, $-0.053$] \\
+L5 category & 0.820 & 0.805 & 0.882 & 0.908 & $-0.062$ [$-0.125$, 0.000] \\
+\bottomrule
+\end{tabularx}
+\caption{Mean per-posting Jaccard similarity of skill sets on the 67 doubly annotated postings. The semantic level (bge-m3 embeddings, threshold calibrated on 100 human-judged pairs) merges some distinct skills and is an upper bound.}
+\label{tab:ladder}
+\end{table*}
+
+Humans agree with each other no more than two independent models do, and significantly less once matching is relaxed (Table~\ref{tab:ladder}). The distilled pair agrees more than the independent pair, by 0.28 at L0 shrinking to 0.06 at L5. On categorical fields the models agree with each other more than the annotators do (occupational field $\kappa$ 0.76--0.79 vs.\ 0.65; seniority 0.63--0.70 vs.\ 0.49).
+
+\section{Checklist for LLM-based monitoring}
+\label{app:checklist}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Hold the instrument fixed and record all of it}: model and version string, quantization, the model name the API reports in every reply, whether the model reasons by default, prompt and schema version, decoding settings, the validation-and-retry pipeline with the commit of the extraction code, and dates. Archive raw replies. A pipeline upgrade or a change of quantization is a switch.
+\item \textbf{If the instrument must change, bridge it}: re-annotate a random subsample of the old window; about 30\% stops false change and about half detects real change. Use the regression estimator for common labels and an exact test for sparse and emerging ones. Never compare readings of different instruments directly, however large the samples.
+\item \textbf{Screen for fragile labels in advance}: rank labels by the old instrument's verbatim rate and use a small double annotation to find constructs people cannot agree on. Write definitions of what counts into the prompt from the start, and check that every instrument follows them; do not expect them, or a demand for quoted evidence, to settle disputes about naming or inference.
+\item \textbf{Do not validate a new instrument} by its agreement with a related model, by per-text agreement, by accuracy alone, by the stability of anchored indicators or on a few hundred texts.
+\item \textbf{Report the switch effect}: publish per-label prevalence differences on a shared calibration set (as in Table~\ref{tab:shifts}).
+\end{enumerate}
+
+\section{GoEmotions details}
+\label{app:goemotions}
+
+\paragraph{Sample and runs.} We drew 10,000 comments with at least two valid ratings from the raw training release, ordered by a salted hash. Qwen2.5-7B-Instruct read every comment once under each of three prompts; Qwen3-8B read them twice under the base prompt and once under each variant, and its 4-bit AWQ release twice under the base prompt. Two attempts failed for at most 120 comments in any run; 9,883 comments were read by both models under the base prompt. On average Qwen2.5-7B assigns 1.85 categories per comment and Qwen3-8B 1.77; with quoted evidence 1.53 and 1.48. Both models label far more emotion than the raters do: neutral covers 4--8\% of comments under every prompt, against 31\% of the rater gold.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Category & Qwen2.5-7B & Qwen3-8B & Shift & PSA \\
+\midrule
+disappointment & 0.315 & 0.062 & $-0.253$ & 0.158 \\
+annoyance & 0.031 & 0.230 & $+0.199$ & 0.181 \\
+disapproval & 0.078 & 0.171 & $+0.093$ & 0.197 \\
+approval & 0.087 & 0.174 & $+0.087$ & 0.191 \\
+disgust & 0.097 & 0.013 & $-0.084$ & 0.202 \\
+desire & 0.036 & 0.101 & $+0.065$ & 0.204 \\
+amusement & 0.176 & 0.113 & $-0.063$ & 0.414 \\
+gratitude & 0.104 & 0.042 & $-0.062$ & 0.689 \\
+anger & 0.151 & 0.090 & $-0.061$ & 0.259 \\
+curiosity & 0.080 & 0.120 & $+0.040$ & 0.308 \\
+\bottomrule
+\end{tabular}
+\caption{Share of comments assigned each category by the two models (9,883 comments read by both), the ten largest shifts; all significant. PSA: positive specific agreement between raters.}
+\label{tab:goemotions}
+\end{table}
+
+\paragraph{Largest shifts and placebo.} Table~\ref{tab:goemotions} lists the ten largest shifts. For window sizes of 400, 1,000, 2,000, 5,000 and 9,883 comments in total and 200 random splits each, the naive comparison across the upgrade reports at least one false change in every split. The regression bridge reports false change in at most 6.0\% of splits at re-annotation shares of 10\%, 30\% and 50\%, and a full re-annotation of window 1 in at most 5.0\%. Ratio equating exceeds the 8.1\% threshold in 9 of 15 cells. Across quantization the naive comparison reports false change in 8.5\%, 42.0\%, 81.5\% and 100\% of splits as windows grow, the bridge in at most 5.5\%.
+
+\paragraph{Prompt variants.} Under the boundary rules the largest remaining shifts are ``disappointment'' ($-18.8$ points), ``annoyance'' ($+16.6$) and ``anger'' ($-10.4$). Under quoted evidence the median quote has 23--28 characters, and 93--96\% of replies pass the verbatim check at the first attempt.
+
+\section{Distillation checkpoints}
+\label{app:checkpoints}
+
+A registered descriptive comparison of three checkpoints of the student on the test set shows how much training the preserved scale needs. After 0.8 epochs (step 600), 3 of 34 skills still differ from the teacher, among them a naming pair moving in opposite directions (``data analysis'' 47.2\% \ra{} 38.1\%, ``data analysis ability'' 5.7\% \ra{} 10.7\%). After 2.9 and 3.0 epochs none do. Step 600 has the lowest validation loss of the three (0.066 vs.\ 0.072), so a loss-based choice would have picked the checkpoint that has not yet frozen the teacher's scale. Agreement with the human answers is the same at every checkpoint and the same as the teacher's (skill F1 0.34--0.35 vs.\ 0.34).
+
+\section{Critical windows and anchoring}
+\label{app:windows}
+
+For each skill, the window size at which a two-sided test flags its switch-induced shift $\delta$ with probability one half is $n^* = 2\bar p(1-\bar p)(1.96/\delta)^2$. For the vendor switch the median $n^*$ is 911 postings per window, at 1,000 postings per window 54\% of skills would be flagged, and ``sense of responsibility'' needs only 26 (Figure~\ref{fig:windows}). The share of postings with a social requirement moves by up to 15.7 points (USAJOBS). For the distilled pair the median critical window is 36,670 postings per window; at 1,000 postings per window 2\% of skills would be flagged, at 5,000 12\%. Its most fragile skills are a naming pair (``data analysis ability'' $-4.0$ points, $n^* = 444$; ``data analysis'' $+5.6$, $n^* = 619$). Figure~\ref{fig:anchoring} shows the verbatim screen of \S\ref{sec:where}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{fig5_critical_window.pdf}
+\caption{Share of skills whose switch-induced shift is flagged as a change, by postings per window (log scale), for social and character skills, computer and software skills, and all 200 frozen skills. Dotted line: 1,000 postings per window. Left: DeepSeek \ra{} GLM-5.3 (independent); right: DeepSeek \ra{} 4B (distilled).}
+\label{fig:windows}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{fig6_anchoring.pdf}
+\caption{Verbatim rate under the old instrument ($x$) against the posting-level correlation between old and new instruments' readings ($y$), one point per frozen skill with enough mentions, colored by group. Left: DeepSeek \ra{} GLM-5.3 (128 skills); right: DeepSeek \ra{} 4B (200 skills).}
+\label{fig:anchoring}
+\end{figure*}
+
+\section{English replications}
+\label{app:english}
+
+\paragraph{SkillSpan.} Per posting, experts mark 34 spans, GLM-4.7 lists 25.7 skills and GLM-5.3 18.0. Agreement with the experts follows the Chinese ladder (expert vs.\ GLM-4.7: 0.19 identical \ra{} 0.35 containment \ra{} 0.46 semantic \ra{} 0.74 category). The upgrade shifts 14 of 64 skills, many of them naming changes; social skills move by $+10.6$ points and character skills by $+7.2$, computer skills by $-4.2$ and software by 0.
+
+\paragraph{NYC Jobs.} The hosted upgrade shifts 290 of 461 skills. Social ($+5.2$) and character skills ($+8.1$) move, as do cognitive skills ($+10.8$) and people management ($+9.0$), while computer skills ($-0.2$), software ($+0.2$) and languages (0.0) do not. Many shifts are naming: GLM-4.7 lists ``written communication'' in 35.4\% of postings, while GLM-5.3 prefers ``written and verbal communication''.
+
+\paragraph{USAJOBS.} The hosted upgrade shifts 168 of 247 skills. Social skills move by $+15.7$ points but character skills do not (24.4\% vs.\ 24.5\%), and computer skills shift by $-2.2$, so the registered category criterion fails. The largest skill-level shifts are federal conditions of employment that GLM-4.7 lists and GLM-5.3 never does: background investigation (29.5\% \ra{} 0), selective service registration (21.2\% \ra{} 0), probationary period (16.6\% \ra{} 0).
+
+\paragraph{Open-weight upgrade.} Social skills move by $+14.6$, $+6.3$ and $+12.6$ points and character skills by $+8.1$, $+4.0$ and $+5.6$ (SkillSpan, NYC Jobs, USAJOBS), all significant, while software moves by at most 1.1 points and computer skills by 2.7--3.5. In NYC Jobs, 68\% of postings receive identical skill lists in two runs of Qwen3-8B.
+
+\paragraph{Newest open generation (exploratory).} Qwen3-8B \ra{} Qwen3.5-9B shifts 16 of 42 skills on SkillSpan, 152 of 270 on NYC Jobs and 62 of 129 on USAJOBS. Qwen3.5-9B lists more skills in every category (NYC Jobs: character $+9.4$ points, computer $+8.2$, social $+7.4$, software $+4.8$), so the category criterion fails on all three datasets. On NYC Jobs and USAJOBS the naive comparison reports false change in 99--100\% of placebo splits and the 30\% bridge in at most 4.5\%.
+
+\paragraph{Quantization on NYC Jobs.} The 4-bit release shifts no single skill (0 of 158) but four categories: social $-4.4$ points, people management $-3.9$, writing $-2.9$ and cognitive $-2.7$; software and computer skills move by at most 0.1.
+
+\paragraph{English definition arm (T60).} Both Qwen models re-read the three datasets with the definition sentence of \S\ref{sec:where}. The soft gap shrinks on every dataset (SkillSpan 0.225 \ra{} 0.089, NYC Jobs 0.104 \ra{} 0.013, USAJOBS 0.182 \ra{} 0.089). The share of postings with a character trait rises for both models (Qwen2.5-7B 28.3\% \ra{} 33.5\%, Qwen3-8B 33.3\% \ra{} 34.9\%), while the number of shifted skills rises on NYC Jobs (125/218 \ra{} 162/230) and falls slightly on USAJOBS (69/128 \ra{} 63/114). Figure~\ref{fig:categories} collects the category-level shifts of every comparison.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig7_category_shifts.pdf}
+\caption{Category-level shifts caused by the instrument alone (new minus old share of postings with at least one skill in the category, percentage points) for every skill comparison on shared postings: the Chinese pool and test set, and English SkillSpan, NYC Jobs and USAJOBS, including the arms with definitions stated, 4-bit quantization and the newest Qwen generation (exploratory). Filled: significant (paired McNemar test, BH within the row); hollow: not significant; grey rows: the same model run twice.}
+\label{fig:categories}
+\end{figure*}
+
+\section{Cost}
+\label{app:cost}
+
+Per 1,000 Chinese postings: GLM-5.3 about CNY 12 at list price (CNY 6 at the current promotion), DeepSeek's same-name successor about CNY 21 off-peak (CNY 41 at peak; a lower bound because the archive records only the final reply's usage), the free GLM-4.7 nothing, the local 4B model about 14 GPU-hours on a laptop GPU (electricity about CNY 1), and human annotation about 57 hours (official prices checked 2026-10-29 and 2026-10-30). The open-weight runs used a free cloud GPU (NVIDIA A10, 24\,GB).
+
+\section{Corrections that target the truth}
+\label{app:truth}
+
+Prediction-powered inference with human labels \citep{angelopoulos2023ppi} targets the truth but needs gold labels in both windows, and \S\ref{sec:nogold} shows that the available labels are not gold; with 150 perfect labels per window its power stays at 0.10--0.22 in simulation. Gold-free latent-class corrections \citep{egami2026} require conditionally independent errors; coupling two of three instruments the way distillation does biases the estimated prevalence by $-10\%$ to $-20\%$ in simulation, the failure \citet{said2026} report for consensus among LLMs in emotion annotation.
+
+\section{Swapping one human coder (post hoc)}
+\label{app:humans}
+
+On GoEmotions, for the 12 rater pairs with the most comments both labeled (135--656 comments, all also read by the three base-prompt Qwen runs), we ran the same paired test as in Table~\ref{tab:shifts}. Swapping one rater for the other shifts 0 to 12 categories (median 7; at least two in 10 of 12 pairs), with mean shifts of 0.3 to 11.1 points (median 4.3). On the same comments the Qwen upgrade shifts 7 to 17 categories per pair and a rerun of Qwen3-8B none. Raters differ most on neutral, realization, approval and disapproval; the models on neighboring negative emotions. The comparison was designed after the T59 results had been seen and is descriptive.
+
+\section{Prompt arms}
+\label{app:prompts}
+
+All five arms were registered after the switches they modify had been seen and before any instrument read the texts with the new prompt (Table~\ref{tab:prompts}).
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}P{0.11\textwidth}P{0.2\textwidth}P{0.22\textwidth}L@{}}
+\toprule
+Dispute & Example & Prompt change & Effect on the switch \\
+\midrule
+What counts & character traits as skills & one-sentence definition & Chinese character gap $-14.0$ \ra{} $-1.3$ points (T54); English soft gap 0.146 \ra{} 0.047 (T60) \\
+What it is called & ``communication'' vs.\ ``communication skills'' & the same definition & shifted English skills 200 \ra{} 231 (T60) \\
+What is implied & seniority from cues & the annotation guideline's level rules & distribution gap 0.275 \ra{} 0.215, n.s.; only GLM-5.3 follows the rules (T57) \\
+What is implied & disappointment or annoyance & boundary rules for the 9 lowest-agreement emotions & gap on those 9: 0.83 \ra{} 0.66; 22 of 27 categories still shift (T63) \\
+What is implied & the same & quote the words that express each emotion & relative gap 0.98 \ra{} 1.04 (T64) \\
+\bottomrule
+\end{tabularx}
+\caption{Prompt changes registered to narrow a switch effect. Gaps are summed absolute differences in prevalence between the old and new instrument (T64: divided by their mean prevalence).}
+\label{tab:prompts}
+\end{table*}
+
+A definition of what counts removes most of a dispute about scope. Boundary rules for confusable emotions narrow their summed gap by a fifth (T63: one-sided 95\% bound $-0.15$) and only on the categories they define: the other categories' gap does not narrow, and the two models then agree more on individual comments (positive specific agreement 0.36 \ra{} 0.45); yet the largest shifts remain (``disappointment'' $-18.8$ points, ``annoyance'' $+16.6$). Requiring a verbatim quote for every emotion does not help (T64): both models assign fewer labels (1.8 \ra{} 1.5 per comment) and keep their accuracy, so the absolute gap shrinks with the labels, but the gap relative to prevalence does not; the models find a quote for whatever emotion they choose, so the judgment lies in mapping the words to a category, not in finding them. Definitions do not touch naming, and they work only for an instrument that follows them: on postings decided by an internship or a stated experience requirement, GLM-5.3 follows the level rules far more often (63\% \ra{} 84\% agreement with the rule) while GLM-4.7 does not (67\% \ra{} 65\%). Prompts remove part of a switch effect and a bridge must handle the rest; adding a definition partway through a series is itself a switch (Figure~\ref{fig:ladder}).
+
+\section{Further details of the switch experiments}
+\label{app:details}
+
+\paragraph{Same-name update (\S\ref{sec:shifts}).} A descriptive arm with thinking switched off separates the parts of the silent update: the new weights alone shift 5 of 37 skills, thinking alone 3 of 36.
+
+\paragraph{Production gate (\S\ref{sec:naive}).} The same holds within each of nine industries, and for the full production gate, whose 10-point materiality threshold still lets about three false changes per split through (registered secondary analyses).
+
+\paragraph{Real months (\S\ref{sec:bridge}).} In NYC Jobs, September (560 postings) and October (726), both read by GLM-5.3, differ in no category and in 6 skills. A naive comparison across the hosted upgrade reports 3 changed categories and 79 changed skills, 75 of which the reference does not find; a 30\% bridge matches the reference at the category level in 93\% of draws. Across the newest Qwen generation the naive comparison reports 10 changed categories where the reference finds none, and the bridge matches the reference's categories (mean Jaccard 0.91). Between March 2025 and March 2026 in USAJOBS the naive comparison across the hosted upgrade adds 54 skills, among them the conditions of employment above, which it reports as dropped from federal postings within a year; the bridge is closer to the reference at both levels (mean Jaccard 0.60 vs.\ 0.33 for categories, 0.31 vs.\ 0.035 for skills).
+
+\end{document}
