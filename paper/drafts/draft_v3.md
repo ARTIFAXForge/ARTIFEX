@@ -1,6 +1,6 @@
-# Draft v3: ACL long-paper draft (for internal review; not for circulation)
+# Draft v3: long-paper draft (for internal review; not for circulation)
 
-> **给审稿的你（中文说明）**：2026-11-04 15:36 起在 v2（`draft_v2_acl.md`，原样保留）上改。
+> **给审稿的你（中文说明）**：2026-11-04 15:36 起在 v2（`draft_v2.md`，原样保留）上改。
 > - **加进来的新结果**：魔搭第二批四组都按事先登记的计划跑完，每项只分析一次。
 >   - T62 量化：GoEmotions 23/28 ✓；NYC 0/158 ✗，但有 4 个类别显著；安慰剂 ✓。
 >   - T63 区分规则：E1、E2、E4 ✓，E3 ✗。

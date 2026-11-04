@@ -1,4 +1,4 @@
-# Draft v2: ACL long-paper first draft (for internal review; not for circulation)
+# Draft v2: long-paper first draft (for internal review; not for circulation)
 
 > **给审稿的你（中文说明）**：2026-11-03 按 19 号文档第三节的清单，把 v1（`draft_v1_reframed.md`，原样保留）重写成会议版初稿。
 > - **改了什么**：题目和摘要改成通用问题（大模型标注换了尺子）；方法前置到第 2 节，写成「换尺子审计流程」算法框；结果按论点排（换尺子造假变化 → 动在哪 → 桥接压得住 → 同源的假安心）；正文一张登记结果总表，分主要主张和次级预测；建议压成讨论一段，清单放附录 C；总览图挪到引言当图 1。

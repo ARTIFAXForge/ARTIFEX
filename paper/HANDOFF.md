@@ -58,8 +58,8 @@
   - 15:30：看结果前的说明；
   - 15:33：结果校验值和判定。
 - **初稿**：
-  - `drafts/draft_v3_acl.md`：用户还没审。最新的会议版，加了这批结果，也改了 1b 里定下的那几处。干净版是 `drafts/draft_v3_acl_clean.{pdf,docx,md}`。
-  - `drafts/draft_v2_acl.md`：上一版，原样保留。
+  - `drafts/draft_v3.md`：用户还没审。最新的会议版，加了这批结果，也改了 1b 里定下的那几处。干净版是 `drafts/draft_v3_clean.{pdf,docx,md}`。
+  - `drafts/draft_v2.md`：上一版，原样保留。
   - `drafts/draft_v1_reframed.md`：长版底稿，细节数字都在这里。
   - 思路记录：`drafts/ideas_2026-11-03.md`。
 - **结果数据**：
