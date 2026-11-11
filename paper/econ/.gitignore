@@ -1,0 +1,10 @@
+# 本机路径（按 local_paths.example.json 自建）
+/local_paths.json
+
+# 数据不进库：分析样本、多把尺子的面板（逐条招聘的工资和读数）、扩充盲标的任务文件
+/data/
+
+# 打乱工资的预演结果：没有信息，只用来检查代码
+/outputs/_dry/
+
+__pycache__/

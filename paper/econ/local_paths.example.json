@@ -1,0 +1,4 @@
+{
+  "cs_paper_root": "<CS 论文工作目录的 paper/ 路径：验证池、各把尺子的运行结果、T5 盲标导出都在它的 data/ 下；不填就用本工作目录的 paper/>",
+  "raw_input": "<可选：原始输入 job_training_raw_balanced.json 的路径；不填则从 CS 论文 local_paths.json 的 server_files 推出>"
+}
