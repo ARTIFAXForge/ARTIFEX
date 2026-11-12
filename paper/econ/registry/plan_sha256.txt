@@ -67,3 +67,8 @@
 2026-11-13T00:13:12+08:00  ba0c869d96a954d0e876358bb31f3fc12596a086124fd5ae81eea5c7baffb5df  outputs/e34_ruler_reliability.json
 2026-11-13T00:13:12+08:00  f98573488c024a53dcb7b1781b26265bb67986ae51b174e6141ede8a84ac3932  outputs/e34_ruler_reliability.md
 2026-11-13T00:13:12+08:00  b56cf1e7b723500b86ebb93bab63c67328957a4eba0fc455d5e7b3d654e6f9a9  scripts/e35_skill_count.py
+# 2026-11-13T00:13:16+08:00  E35 正式结果（跑一次）
+2026-11-13T00:13:16+08:00  d4ff54b2567e881fc9bc1571f301dfb9313941ce0e951a0bc72fe0305417f290  outputs/e35_skill_count.json
+2026-11-13T00:13:16+08:00  2a2ebda8f82eaaf7224cbcfe8d156688c9f607db6c38f060eee0ee2fe55b8f36  outputs/e35_skill_count.md
+# 2026-11-13T00:16:22+08:00  E33 加入 11-13 自审后新增数字的核对（E34、E35、蒸馏后继的改判）；核对修订后的 draft_v0.md：142 项里 141 项原样一致，1 项写法不同。
+2026-11-13T00:16:22+08:00  da2bdb2160d42d7bf10d2310ff7a789b240b6097f2528678d3b7813cd6d88e2c  scripts/e33_check_draft_numbers.py

@@ -90,6 +90,30 @@ def main() -> int:
         ("盲标 1–2 年 人工判初级", f"{100 * e28['t5']['by_years']['1-2']['rulers']['human']['junior']:.0f}%"),
         ("盲标 1–2 年 基准判中级", f"{100 * e28['t5']['by_years']['1-2']['rulers']['ds_jul']['intermediate']:.0f}%"),
     ]
+    # 11-13 自审后加进稿子的数字（E34、E35、蒸馏后继的改判）
+    for tag in ("e34_ruler_reliability", "e35_skill_count"):
+        if not os.path.exists(os.path.join(epaths.OUT, tag + ".json")):
+            raise SystemExit(f"缺少 outputs/{tag}.json")
+    e34, e35 = load("e34_ruler_reliability"), load("e35_skill_count")
+    kp = {(p["a"], p["b"]): p for p in e34["key_pairs"]}
+    b4c = e21["cell_means"]["b4_pool"]["by_cell"]
+    c1, c2 = e35["C1_raw"], e35["C2_standardized"]
+    checks += [
+        ("重跑一致率", f"{100 * kp[('glm53_r1', 'glm53_r2')]['agreement']:.1f}%"), ("重跑 κ", f"{kp[('glm53_r1', 'glm53_r2')]['kappa']:.2f}"),
+        ("换厂商一致率", f"{100 * kp[('ds_jul', 'glm53_r1')]['agreement']:.1f}%"), ("蒸馏一致率", f"{100 * kp[('ds_jul', 'b4_r1')]['agreement']:.1f}%"),
+        ("人工两两一致率（一位小数）", f"{100 * e34['human_vs_human']['agreement']:.1f}%"),
+        ("GLM-4.7 补定义前后与人工", f"{100 * e22['multiverse']['diff_vs_human']['glm47_deflevel']['agreement']:.1f}%"),
+        ("排序相关", f"{e24['pool']['corr_with_ref']['glm53_pool']:.2f}"),
+        ("4B 中级→初级 条数", str(b4c["intermediate|junior"]["n"])), ("4B 中级→初级 均值", f"{b4c['intermediate|junior']['mean_y']:.3f}"),
+        ("4B 中级→高级", str(b4c["intermediate|senior_plus"]["n"])), ("4B 高级→中级", str(b4c["senior_plus|intermediate"]["n"])),
+        ("技能数 基准", f"{e35['counts']['ds_jul']['mean']:.2f}"), ("技能数 GLM", f"{e35['counts']['glm53_pool']['mean']:.2f}"),
+        ("技能数标准差 基准", f"{e35['counts']['ds_jul']['sd']:.2f}"), ("技能数标准差 GLM", f"{e35['counts']['glm53_pool']['sd']:.2f}"),
+        ("每项技能 基准", f"{c1['rulers']['ds_jul']['count']['b']:.4f}"), ("每项技能 GLM", f"{c1['rulers']['glm53_pool']['count']['b']:.4f}"),
+        ("每项技能 差", s(c1["diff_glm53_pool"]["d"], 4, True)), ("每项技能 差 区间", ci(c1["diff_glm53_pool"]["lo"], c1["diff_glm53_pool"]["hi"], 4)),
+        ("标准化 基准", f"{c2['rulers']['ds_jul']['count']['b']:.3f}"), ("标准化 GLM", f"{c2['rulers']['glm53_pool']['count']['b']:.3f}"),
+        ("标准化 差 区间", ci(c2["diff_glm53_pool"]["lo"], c2["diff_glm53_pool"]["hi"])),
+        ("年限参照 5+", s(e21["years_gradient"]["5+"]["b"])),
+    ]
     for lv, name in (("intern", "实习"), ("junior", "初级"), ("intermediate", "中级"), ("senior_plus", "高级及以上")):
         for m in ("ds_jul", "glm53_pool", "b4_pool"):
             checks.append((f"表 1 {m} {name}", f"{100 * e21['level_vs_years'][m][lv]['share']:.1f}"))
