@@ -54,6 +54,7 @@
 | `e43_human_check.py` | 人工抽检的工具：`sheet` 生成本地待填的表，`eval` 算 v1、v2、AI 盲评与人工的一致率，`pair` 算两位标注员之间的一致率（说明见 `docs/人工抽检说明.md`） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
 | `ereg.py` | 往登记表追加一条 |
+| `ereproduce.py` | 复现核对：在临时目录里按原方式重跑已登记的分析，比较结果文件与登记的校验值（不动 `outputs/`） |
 
 ## 怎么跑
 
@@ -69,7 +70,7 @@
 |---|---|---|---|
 | 1 | `python e04_build_dataset.py` | `data/analysis_dataset.jsonl` | 要原始输入、语料快照、标注库导出、4B 切分文件（`paper/local_paths.json`） |
 | 2 | `python e20_build_panel.py` | `data/panel.jsonl` | 要 CS 论文的运行结果和 T5 导出（`cs_paper_root`） |
-| 3 | `python e21_pool_rulers.py --dry` 等 | `outputs/_dry/` | 正式结果已经跑过，`--final` 会拒绝重跑；复现时把 `outputs/` 里的结果移开再跑，比对校验值 |
+| 3 | `python e21_pool_rulers.py --dry` 等；复现正式结果用 `python ereproduce.py` | `outputs/_dry/`；`outputs/reproduce_check.md` | 正式结果已经跑过，`--final` 会拒绝重跑；`ereproduce.py` 在临时目录里重跑并比对校验值（11-13 核对：30 个文件全部一致） |
 | 4 | `python e29_summary.py`、`e31_appendix_tables.py`、`e32_skill_rules_table.py`、`e34_ruler_reliability.py`、`e36_threshold_sim.py` | 汇总、附录表、信度、模拟 | 只读已有结果，或不涉及工资 |
 | 5 | `python e30_figures.py --lang zh`、`--lang en` | `figures/` | 要 matplotlib |
 | 6 | `python e33_check_draft_numbers.py <稿子>` | 打印核对结果 | 改稿后都要跑 |
