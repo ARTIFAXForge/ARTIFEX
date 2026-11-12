@@ -49,3 +49,7 @@
 # 2026-11-12T08:33:32+08:00  E27 正式结果（跑一次）
 2026-11-12T08:33:32+08:00  2c7f99c68a2019e074393ac76993a6c8e8b6cd82213b924e18ddae825a342f0b  outputs/e27_bootstrap_check.json
 2026-11-12T08:33:32+08:00  3c1c716386864732c510190af6c8f6ada7e43e0a4b4e0a66bdae310bfeedce0c  outputs/e27_bootstrap_check.md
+# 2026-11-12T08:36:08+08:00  E28：原文写明同样年限的招聘各把尺子的判法（只看读数，不涉及工资；看过结果之后追加的描述）
+2026-11-12T08:36:08+08:00  72ada596d6b0c3f1b8c1e45e739bffda3070593c04fadb019a54b94d838168c0  scripts/e28_boundaries_by_years.py
+2026-11-12T08:36:08+08:00  a1379cbfe77b49cdfcc062bd3530dd92180aa8124e5eebf0c42e5500358eb3a3  outputs/e28_boundaries_by_years.json
+2026-11-12T08:36:08+08:00  f71a9829dba4db47eb7633dba3c7c954ffe232389fc01c9f16a56c377bc264a0  outputs/e28_boundaries_by_years.md
