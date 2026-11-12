@@ -300,3 +300,6 @@
 2026-11-13T05:47:26+08:00  889f14929f5eb35641a5682942ea5c4a23234b43583155cf1629bdda56be8a64  draft/draft_v0.docx
 2026-11-13T05:47:26+08:00  50e01924384dc58b563cbd7e675f22bce700ad510f3ad44dd9d28ef306fe6af0  draft/draft_v0_en.docx
 2026-11-13T05:47:26+08:00  16217d4cc1bf6ef49d45fec7ee4a2fbcc1f6fb9b670e28546d03611fda71a7c6  docs/作者改写清单.md
+# 2026-11-13T05:48:44+08:00  E33 认同一个数的等价写法（「A 到 B」也认「A to B」，负数也认「低 x」「x less」），中英文稿和两份 Word 文字 219 项全部对上；作者改写清单、STATUS 相应更新。
+2026-11-13T05:48:44+08:00  b2972af9a15a4518d399d4c6b15662cc400f1eff2c3a2347b4c71f1d372f1f39  scripts/e33_check_draft_numbers.py
+2026-11-13T05:48:44+08:00  a8dbb5c4622932a82e1238cf07f5835ce88e903b4a47ece4f4b907b31b28439d  docs/作者改写清单.md

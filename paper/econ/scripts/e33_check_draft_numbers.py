@@ -193,11 +193,21 @@ def main() -> int:
             checks.append((f"表 6 {fam} {k}", f"{s(v['b'])} ({v['se']:.3f})"))
     bad = 0
     for label, want in checks:
-        ok = want in text
+        ok = any(c in text for c in [want] + variants(want))
         bad += not ok
         print(("  ok  " if ok else "  ✗✗  ") + f"{label:28s} {want}")
     print(f"\n共 {len(checks)} 项，初稿里找不到的 {bad} 项")
     return 0
+
+
+def variants(want: str) -> list:
+    """同一个数的等价写法：「A 到 B」也认「A to B」；负数 −x 也认「低 x」「x less」（稿子里说「低 0.135」「pay 0.135 less」）。"""
+    out = []
+    if " 到 " in want:
+        out.append(want.replace(" 到 ", " to "))
+    if want.startswith("−") and " " not in want:
+        out += [f"低 {want[1:]}", f"{want[1:]} less"]
+    return out
 
 
 if __name__ == "__main__":
