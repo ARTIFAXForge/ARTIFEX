@@ -147,3 +147,9 @@
 2026-11-13T04:56:15+08:00  9d5825eb61c7979b06f71c1d7cb6608557b7153fef377af517ddbc42816b374c  docs/人工抽检说明.md
 # 2026-11-13T04:56:34+08:00  E43 的填表容错：「最少经验年限」只填「无」时报错，请填 0 或空着（只改这一处）。
 2026-11-13T04:56:34+08:00  a29b780e26fa6721e2bc0a261f8809e4b653c2e375f6754ef75dee355d24b016  scripts/e43_human_check.py
+# 2026-11-13T04:58:33+08:00  E31 在有 E41 结果时，附录 B 加经验年限用 v2 重算的三行（只读已登记的结果，原有各行不变：diff 只有新增三行和注释）；稿子第 5.1 节补 v2 下「中级」的三个差值；E33 加 6 项（共 206 项）；README 复现顺序加第 8、9 步；重新导出 Word。
+2026-11-13T04:58:33+08:00  073adab85607ecc958eed50853d197b169bab54c5dbf7f95442a3d6c6b5493fe  scripts/e31_appendix_tables.py
+2026-11-13T04:58:33+08:00  d281ffaf4bf89d0a44868d1c24606080250d0fb216fc62cc8bca501484144794  scripts/e33_check_draft_numbers.py
+2026-11-13T04:58:33+08:00  ce479af7255189cefb2928789eb889e1bb301bed96932f50fc30af026c6c7e4b  draft/appendix_BCD_tables.md
+2026-11-13T04:58:33+08:00  41791d9ec95be238621ca0ad61caf64ec90b352480b3c48aa57ef964c29c08ea  draft/draft_v0.md
+2026-11-13T04:58:33+08:00  3bb97e2d89268458cf0c87112cd7061bf220b553d6c13164e48e301576c65807  draft/draft_v0_en.md

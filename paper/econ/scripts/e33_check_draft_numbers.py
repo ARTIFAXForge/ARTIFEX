@@ -145,6 +145,9 @@ def main() -> int:
             d = e41["propagation"]["diff"][m][k]
             checks.append((f"E41 传导 {m} {k}", s(d["d"])))
             checks.append((f"E41 传导 {m} {k} 区间", ci(d["lo"], d["hi"])))
+        for key in ("M3", "M1_exp_stated", "M1_exp_not_stated"):
+            for c in ("senior_plus", "intermediate"):
+                checks.append((f"E41 {key} {c}", s(e41[key]["diff_vs_ds_jul"]["glm53_pool"][c]["d"])))
     if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
         e38 = load("e38_boundary_decomposition")["rulers"]
         for m in ("glm53_pool", "b4_pool"):

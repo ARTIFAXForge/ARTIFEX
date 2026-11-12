@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """E31 · 把已登记结果里的全表拼成附录 B、C、D（只读 outputs/ 里的 JSON，不做新的计算）。
 
-附录 B  稳健性全表（E21 的十种设定，加按企业聚类和配对自助法）
+附录 B  稳健性全表（E21 的十种设定，加按企业聚类和配对自助法；有 E41 的结果时，再加经验年限用 v2 重算的三行）
 附录 C  十一个技能类别的溢价（E21 的 M2）
 附录 D  盲标样本上的十把尺子（E22、E25）
 用法：python e31_appendix_tables.py
@@ -45,7 +45,15 @@ def main() -> int:
     L.append(f"| 主设定，标准误按企业聚类 | {e26['pool']['n']:,} | {f(m1['intermediate']['b'])} | {ci(c['intermediate']['clustered'])} | {f(m1['senior_plus']['b'])} | {ci(c['senior_plus']['clustered'])} |")
     L.append(f"| 主设定，配对自助法 | {e26['pool']['n']:,} | {f(m1['intermediate']['b'])} | {f(b_['intermediate']['d'], sign=True)} [{f(b_['intermediate']['ci_boot'][0], sign=True)}, {f(b_['intermediate']['ci_boot'][1], sign=True)}] | "
              f"{f(m1['senior_plus']['b'])} | {f(b_['senior_plus']['d'], sign=True)} [{f(b_['senior_plus']['ci_boot'][0], sign=True)}, {f(b_['senior_plus']['ci_boot'][1], sign=True)}] |")
-    L += ["", "注：前十行是分析计划里列明的稳健性检验；后两行是看过结果之后追加的。", "",
+    v2_note = ""
+    if os.path.exists(os.path.join(epaths.OUT, "e41_years_robustness.json")):
+        e41 = load("e41_years_robustness")
+        for key, lab in (("M3", "加学历、经验年限控制（M3），年限用 v2"), ("M1_exp_stated", "只用原文写明年限的广告（年限用 v2）"),
+                         ("M1_exp_not_stated", "只用原文没写年限的广告（年限用 v2）")):
+            b, d = e41[key]["rulers"]["ds_jul"], e41[key]["diff_vs_ds_jul"]["glm53_pool"]
+            L.append(f"| {lab} | {e41[key]['n']:,} | {f(b['intermediate']['b'])} | {ci(d['intermediate'])} | {f(b['senior_plus']['b'])} | {ci(d['senior_plus'])} |")
+        v2_note = "；最后三行用改进的经验年限提取（v2，E41）重算与年限有关的三个设定"
+    L += ["", f"注：前十行是分析计划里列明的稳健性检验；按企业聚类、配对自助法两行是看过结果之后追加的{v2_note}。", "",
           "## 附录 C　十一个技能类别的溢价（验证池，M2）\n",
           "| 类别 | 基准 | 换厂商 | 蒸馏的后继 | 换厂商 − 基准 | 蒸馏的后继 − 基准 |", "|---|---:|---:|---:|---|---|"]
     for cat in elib.DK:

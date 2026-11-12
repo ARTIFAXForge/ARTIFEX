@@ -73,6 +73,8 @@
 | 5 | `python e30_figures.py --lang zh`、`--lang en` | `figures/` | 要 matplotlib |
 | 6 | `python e33_check_draft_numbers.py <稿子>` | 打印核对结果 | 改稿后都要跑 |
 | 7 | `python e37_export_docx.py ../draft/draft_v0.md --lang zh` | `draft/*.docx` | 要 pypandoc（带 pandoc）和 python-docx |
+| 8 | `python e41_fresh_sample.py eval`、`e42_edu_blind.py eval`、`e41_years_robustness.py --dry` | 提取质量的盲评、用 v2 重算 | 盲评要本地的逐条判断（`data/e41_fresh_judgments.json`、`data/e42_edu_judgments.json`，校验值在登记表里） |
+| 9 | `python e43_human_check.py sheet`，填表后 `eval` | 人工抽检 | 说明见 `docs/人工抽检说明.md` |
 
 第 1、2 步重建的两个数据文件，校验值应当与登记表里 11-12 03:41 的一致（11-12 08:31 核对过）。
 
