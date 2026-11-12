@@ -1,0 +1,11 @@
+{
+ "panel_in_4b_train": 8784,
+ "panel_n": 13444,
+ "pool_analysis_n": 4298,
+ "pool_distinct_texts": 4298,
+ "pool_in_4b_train": 0,
+ "pool_n": 4301,
+ "pool_postings_in_duplicate_groups": 0,
+ "t5_in_4b_train": 0,
+ "t5_with_wage_n": 209
+}
