@@ -56,3 +56,7 @@
 # 2026-11-13T00:00:13+08:00  附录全表的拼表脚本（只读已登记的结果，不做新的计算）及其产出
 2026-11-13T00:00:13+08:00  436d6c41756306a5dbeeccb1f4109776804626d799a3d87dc3060993a597aec2  scripts/e31_appendix_tables.py
 2026-11-13T00:00:13+08:00  6aba25131b0a9e2a85ad92abe0ee187059616d4ccebb4f95d6a49f1c209dcea8  draft/appendix_BCD_tables.md
+# 2026-11-13T00:04:07+08:00  画图脚本加图 4（读 E28，只看读数）；技能归类规则的附录表脚本 E32（读 CS 论文 t40 的规则，并核对与冻结的归类一致）。都不做新的工资回归。
+2026-11-13T00:04:07+08:00  1cad4b97247ec07e90c2c7aa421276cdeb6703563d1cd2f52b519ce70aa879ca  scripts/e30_figures.py
+2026-11-13T00:04:07+08:00  013bc105caa28e611552860deb9047c07ccd782b7990a3a973781fa6e5209010  scripts/e32_skill_rules_table.py
+2026-11-13T00:04:07+08:00  290232b102df98230dae29453f972e88435f29b79afad58ff2d6015f4af7e749  draft/appendix_C2_skill_rules.md

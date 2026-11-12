@@ -4,6 +4,7 @@
 图 1  验证池：三把尺子的等级占比、分档溢价、按排序换算的梯度
 图 2  盲标样本：十把尺子相对人工盲标的比值（中级溢价、高级及以上溢价、按排序换算的梯度）
 图 3  T5 抽样框：三把尺子校正前后的溢价，和只用盲标的估计
+图 4  原文写明同样年限的招聘，三把尺子各判成什么等级（只看读数）
 配色：三把尺子固定用同一组颜色（蓝、橙、青绿；已用色盲模拟检查过两两可分），并配不同的标记形状和行标签，不只靠颜色区分。
 用法（要 matplotlib；本机用 D:/python 3.13.1/python.exe）：python e30_figures.py [--lang zh|en]
 """
@@ -189,6 +190,39 @@ def fig3(L: dict, lang: str):
     save(fig, "fig3_correction", lang)
 
 
+def fig4(L: dict, lang: str):
+    """原文写明同样年限的招聘，三把尺子各判成什么等级（读 e28，只看读数）。"""
+    e28 = load("e28_boundaries_by_years")["pool"]["by_years"]
+    rulers = ("ds_jul", "glm53_pool", "b4_pool")
+    buckets = ("0", "1-2", "3-4", "5+")
+    titles = {"zh": {"0": "原文写 0 年（应届或不限）", "1-2": "原文写 1–2 年", "3-4": "原文写 3–4 年", "5+": "原文写 5 年及以上"},
+              "en": {"0": "Text states 0 years", "1-2": "Text states 1–2 years", "3-4": "Text states 3–4 years", "5+": "Text states 5+ years"}}[lang]
+    fig, axes = plt.subplots(1, 4, figsize=(7.4, 1.9), sharey=True, gridspec_kw={"wspace": 0.08})
+    for k, b in enumerate(buckets):
+        ax = axes[k]
+        t = e28[b]
+        for i, m in enumerate(rulers):
+            left = 0.0
+            for j, lv in enumerate(("intern", "junior", "intermediate", "senior_plus")):
+                v = 100 * t["rulers"][m][lv]
+                ax.barh(i, v, left=left, height=0.56, color=LEVEL_GREYS[j], edgecolor="white", linewidth=1.2)
+                if v >= 12:
+                    ax.text(left + v / 2, i, f"{v:.0f}", ha="center", va="center", fontsize=7, color="white" if j >= 2 else INK)
+                left += v
+        n = f"n = {t['n']:,}"
+        ax.set_title(f"{titles[b]}\n{n}", fontsize=8, color=INK)
+        ax.set_xlim(0, 100)
+        ax.set_xticks([0, 50, 100], ["0", "50", "100" if k == len(buckets) - 1 else ""])   # 相邻两格的 100 和 0 不挤在一起
+        style(ax)
+    axes[0].set_yticks(range(3), [L["rulers"][m] for m in rulers])
+    axes[0].tick_params(axis="y", labelsize=7.5, colors=INK)
+    axes[0].invert_yaxis()
+    fig.supxlabel(L["f1a"] + ("（%）" if lang == "zh" else " (%)"), fontsize=8.5, color=INK, y=-0.12)
+    fig.legend(handles=[Patch(facecolor=LEVEL_GREYS[j], label=L["levels"][j]) for j in range(4)], loc="lower center",
+               bbox_to_anchor=(0.5, -0.3), ncol=4, frameon=False, fontsize=7.5, handlelength=1.0, columnspacing=1.0)
+    save(fig, "fig4_boundaries_by_years", lang)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", default="zh", choices=("zh", "en"))
@@ -200,6 +234,7 @@ def main() -> int:
     fig1(L, a.lang)
     fig2(L, a.lang)
     fig3(L, a.lang)
+    fig4(L, a.lang)
     return 0
 
 
