@@ -10,6 +10,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -191,6 +192,7 @@ def main() -> int:
         for k in ("naive", "dsl"):
             v = e23["rulers"][fam][k]["senior_plus"]
             checks.append((f"表 6 {fam} {k}", f"{s(v['b'])} ({v['se']:.3f})"))
+    checks += extra_checks(e21, e22, e25)
     bad = 0
     for label, want in checks:
         ok = any(c in text for c in [want] + variants(want))
@@ -198,6 +200,56 @@ def main() -> int:
         print(("  ok  " if ok else "  ✗✗  ") + f"{label:28s} {want}")
     print(f"\n共 {len(checks)} 项，初稿里找不到的 {bad} 项")
     return 0
+
+
+def extra_checks(e21: dict, e22: dict, e25: dict) -> list:
+    """11-13 补：稿子里原来没有核对的数（表 4、表 5、第 5.1、5.3、5.6、5.7、6 节，模拟，样本流失）。"""
+    out = []
+    mv = e22["multiverse"]
+    for m, r in mv["rulers"].items():
+        out.append((f"表 4 {m} 中级", f"{s(r['intermediate']['b'])} ({r['intermediate']['se']:.3f})"))
+        d = mv["diff_vs_human"].get(m)
+        if d:
+            out.append((f"表 4 {m} 一致率", f"{d['agreement']:.3f}"))
+            out.append((f"表 4 {m} 高级与人工的差", f"{s(d['senior_plus']['d'], 3, True)} {ci(d['senior_plus']['lo'], d['senior_plus']['hi'])}"))
+    rob = [k for k in e21 if k.startswith("M1_") or k in ("M2", "M3")]
+    for c in ("senior_plus", "intermediate"):
+        ds = [e21[k]["diff_vs_ds_jul"]["glm53_pool"][c]["d"] for k in rob]
+        out.append((f"第 5.1 节稳健性范围 {c}", f"{s(max(ds))} 到 {s(min(ds))}"))
+    for key in ("D_intermediate_minus_ridit", "D_senior_minus_ridit"):
+        D = e25[key]
+        out.append((f"E25 {key}", f"{100 * D['D']:.1f}"))
+        out.append((f"E25 {key} 区间", f"[{s(100 * D['ci95'][0], 1)}, {s(100 * D['ci95'][1], 1)}]"))
+    c1, c2 = mv["rulers"]["glm53_r1"]["counts"], mv["rulers"]["glm53_r2"]["counts"]
+    n1, n2 = sum(c1.values()), sum(c2.values())
+    out += [("重跑 第 1 次 中级", f"{100 * c1['intermediate'] / n1:.1f}%"), ("重跑 第 2 次 中级", f"{100 * c2['intermediate'] / n2:.1f}%"),
+            ("重跑 高级", f"{100 * c1['senior_plus'] / n1:.1f}%")]
+    for c in ("cognitive", "social", "character", "computer", "software"):
+        t = e21["M2"]["diff_vs_ds_jul"]["glm53_pool"][c]
+        out += [(f"表 5 {c} 差", s(t["d"], 3, True)), (f"表 5 {c} p", f"{t['p']:.3f}")]
+    e23 = load("e23_dsl_frame")
+    out += [("第 5.6 节 中级极差 不校正", f"{e23['spread_intermediate']['naive']:.3f}"), ("第 5.6 节 中级极差 校正后", f"{e23['spread_intermediate']['dsl']:.3f}")]
+    lv = e21["level_vs_years"]
+    out += [("第 5.7 节 写明年限条数", f"{e21['years_gradient']['n']:,}"),
+            ("第 5.7 节 高级的平均年限 DeepSeek", f"{lv['ds_jul']['senior_plus']['years_mean']:.2f}"),
+            ("第 5.7 节 高级的平均年限 GLM", f"{lv['glm53_pool']['senior_plus']['years_mean']:.2f}")]
+    e36 = load("e36_threshold_sim")["rulers"]
+    out += [("模拟 GLM 高级", f"{e36['glm53_pool']['senior_plus']:.3f}"), ("模拟 4B 高级", f"{e36['b4_pool']['senior_plus']:.3f}"),
+            ("模拟 梯度的变化", f"{100 * abs(e36['glm53_pool']['ridit_slope'] / e36['ds_jul']['ridit_slope'] - 1):.1f}%"),
+            ("模拟 中级的变化", f"{100 * abs(e36['glm53_pool']['intermediate'] / e36['ds_jul']['intermediate'] - 1):.0f}%")]
+    e35 = load("e35_skill_count")["counts"]
+    e34 = load("e34_ruler_reliability")
+    rerun = next(p for p in e34["key_pairs"] if {p["a"], p["b"]} == {"glm53_r1", "glm53_r2"})
+    out += [("第 6 节 技能数 基准", f"{e35['ds_jul']['mean']:.1f}"), ("第 6 节 技能数 GLM", f"{e35['glm53_pool']['mean']:.1f}"),
+            ("第 6 节 一致率 GLM-5.3", f"{100 * mv['diff_vs_human']['glm53_r1']['agreement']:.0f}%"),
+            ("第 6 节 一致率 补等级定义", f"{100 * mv['diff_vs_human']['glm53_deflevel']['agreement']:.0f}%"),
+            ("第 6 节 同模型重跑一致率", f"{100 * rerun['agreement']:.0f}%"),
+            ("第 6 节 换厂商一致率", f"{100 * e34['matrix_agreement']['ds_jul']['glm53_r1']:.0f}%")]
+    flow = io.open(os.path.join(epaths.OUT, "sample_flow.md"), encoding="utf-8").read()
+    for row in ("原始输入（两个来源）", "来源为数据分析.csv", "工资可解析为月薪（千/月、万/月、万/年）", "能对上语料快照（有大模型抽取结果）"):
+        m = re.search(re.escape(row) + r" \| ([\d,]+) \|", flow)
+        out.append((f"样本流失 {row}", m.group(1)))
+    return out
 
 
 def variants(want: str) -> list:
