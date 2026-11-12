@@ -37,7 +37,7 @@
 | `e26_cluster_by_firm.py`、`e27_bootstrap_check.py` | 稳健性：标准误按企业聚类；配对自助法核对解析的区间 |
 | `e28_boundaries_by_years.py` | 原文写明同样年限的招聘，各把尺子判成什么等级（只看读数，不涉及工资） |
 | `e29_summary.py`、`e30_figures.py` | 汇总（Holm 校正、盲标样本量）；画图（图 1–4，中英文） |
-| `e31_appendix_tables.py`、`e32_skill_rules_table.py` | 从已登记的结果拼附录全表；从 CS 论文的规则代码生成技能归类表 |
+| `e31_appendix_tables.py`、`e32_skill_rules_table.py` | 从已登记的结果拼附录全表（`--lang en` 出英文版）；从 CS 论文的规则代码生成技能归类表 |
 | `e33_check_draft_numbers.py` | 核对稿子里的数字是否和已登记的结果一致（改稿后都要跑一遍） |
 | `e34_ruler_reliability.py` | 尺子本身的信度：盲标样本上各把尺子两两之间的等级一致率（不涉及工资） |
 | `e35_skill_count.py` | 探索性：「要求几项技能」这一计数变量的系数随尺子变多少 |

@@ -76,5 +76,67 @@ def main() -> int:
     return 0
 
 
+LABELS_EN = {"M1": "Main specification (M1)", "M3": "Adding education and experience controls (M3)", "M2": "Adding skill categories (M2)",
+             "M1_y_lo": "Lower bound of the wage range", "M1_y_hi": "Upper bound of the wage range",
+             "M1_no_pay_number": "Excluding postings with pay figures in the text", "M1_exp_stated": "Only postings stating years of experience",
+             "M1_exp_not_stated": "Only postings not stating years", "M1_big3_cities": "Only Guangzhou, Shenzhen and Shanghai",
+             "M1_no_remote_hire": "Excluding \"remote hiring\" postings"}
+DK_EN = {"social": "Social", "character": "Character", "cognitive": "Cognitive", "computer": "Computer (office software)",
+         "software": "Software (programming)", "writing": "Writing", "customer_service": "Customer service",
+         "project_management": "Project management", "people_management": "People management", "financial": "Financial", "language": "Language"}
+RULER_EN = {"human": "Blind human coding", "ds_jul": "Baseline (DeepSeek, July archive)", "glm53_pool": "Vendor switch (GLM-5.3)",
+            "b4_pool": "Distilled successor", "glm53_r1": "GLM-5.3, run 1", "glm53_r2": "GLM-5.3, run 2", "glm47_r1": "GLM-4.7",
+            "ds_nov": "Same name, November", "ds_nov_nothink": "Same name, November, no thinking", "glm53_newpipe": "GLM-5.3, new pipeline",
+            "glm53_deflevel": "GLM-5.3, level definition", "glm47_deflevel": "GLM-4.7, level definition", "b4_r1": "Distilled successor"}
+
+
+def main_en() -> int:
+    """与 main() 同样的表，英文标签，写到 draft/appendix_BCD_tables_en.md（中文版不受影响）。"""
+    e21, e22, e25, e26, e27 = (load(t) for t in ("e21_pool_rulers", "e22_t5_blind", "e25_ruler_dispersion", "e26_cluster_by_firm", "e27_bootstrap_check"))
+    f = elib.fmt
+    L = ["# Appendices B–D: full tables\n",
+         "> Assembled by `scripts/e31_appendix_tables.py --lang en` from the registered results; no new computation. Coefficients are in log points; 95% confidence intervals in brackets.\n",
+         "## Appendix B. Robustness: vendor switch − baseline (validation pool)\n",
+         "| Specification | Postings | Baseline: intermediate | Difference | Baseline: senior or above | Difference |", "|---|---:|---:|---|---:|---|"]
+    for key, lab in LABELS_EN.items():
+        b, d = e21[key]["rulers"]["ds_jul"], e21[key]["diff_vs_ds_jul"]["glm53_pool"]
+        L.append(f"| {lab} | {e21[key]['n']:,} | {f(b['intermediate']['b'])} | {ci(d['intermediate'])} | {f(b['senior_plus']['b'])} | {ci(d['senior_plus'])} |")
+    c, b_ = e26["pool"]["glm53_vs_ds_jul"], e27["pool_glm53_vs_ds_jul"]
+    m1 = e21["M1"]["rulers"]["ds_jul"]
+    L.append(f"| Main specification, standard errors clustered by firm | {e26['pool']['n']:,} | {f(m1['intermediate']['b'])} | {ci(c['intermediate']['clustered'])} | {f(m1['senior_plus']['b'])} | {ci(c['senior_plus']['clustered'])} |")
+    L.append(f"| Main specification, paired bootstrap | {e26['pool']['n']:,} | {f(m1['intermediate']['b'])} | {f(b_['intermediate']['d'], sign=True)} [{f(b_['intermediate']['ci_boot'][0], sign=True)}, {f(b_['intermediate']['ci_boot'][1], sign=True)}] | "
+             f"{f(m1['senior_plus']['b'])} | {f(b_['senior_plus']['d'], sign=True)} [{f(b_['senior_plus']['ci_boot'][0], sign=True)}, {f(b_['senior_plus']['ci_boot'][1], sign=True)}] |")
+    v2_note = ""
+    if os.path.exists(os.path.join(epaths.OUT, "e41_years_robustness.json")):
+        e41 = load("e41_years_robustness")
+        for key, lab in (("M3", "M3, experience from the improved extraction (v2)"), ("M1_exp_stated", "Only postings stating years (v2)"),
+                         ("M1_exp_not_stated", "Only postings not stating years (v2)")):
+            b, d = e41[key]["rulers"]["ds_jul"], e41[key]["diff_vs_ds_jul"]["glm53_pool"]
+            L.append(f"| {lab} | {e41[key]['n']:,} | {f(b['intermediate']['b'])} | {ci(d['intermediate'])} | {f(b['senior_plus']['b'])} | {ci(d['senior_plus'])} |")
+        v2_note = "; the last three rows rerun the three specifications that involve experience with the improved extraction (v2, E41)"
+    L += ["", f"Notes: The first ten rows are the robustness checks listed in the analysis plan; the rows with firm-clustered standard errors and the paired bootstrap were added after the results had been seen{v2_note}.", "",
+          "## Appendix C. Premia of all eleven skill categories (validation pool, M2)\n",
+          "| Category | Baseline | Vendor switch | Distilled successor | Vendor switch − baseline | Distilled successor − baseline |", "|---|---:|---:|---:|---|---|"]
+    for cat in elib.DK:
+        r = e21["M2"]["rulers"]
+        L.append(f"| {DK_EN[cat]} | " + " | ".join(f"{f(r[m][cat]['b'], sign=True)} ({f(r[m][cat]['se'])})" for m in ("ds_jul", "glm53_pool", "b4_pool"))
+                 + f" | {ci(e21['M2']['diff_vs_ds_jul']['glm53_pool'][cat])} | {ci(e21['M2']['diff_vs_ds_jul']['b4_pool'][cat])} |")
+    L += ["", "Notes: Robust standard errors in parentheses. Intervals are not adjusted for multiple testing.", "",
+          "## Appendix D. The ten rulers on the blind-coded sample\n", f"The {e22['multiverse']['n']} postings that every ruler reads, weighted by the sampling design.\n",
+          "| Ruler | Agreement with humans | κ | Intermediate | Intermediate: difference from humans | Senior or above | Senior or above: difference from humans | Rank-based gradient | R² |",
+          "|---|---:|---:|---:|---|---:|---|---:|---:|"]
+    mv = e22["multiverse"]
+    for m in ["human"] + [k for k in mv["rulers"] if k != "human"]:
+        r, d = mv["rulers"][m], mv["diff_vs_human"].get(m)
+        L.append(f"| {RULER_EN[m]} | {f(d['agreement']) if d else '—'} | {f(d['kappa']) if d else '—'} | {f(r['intermediate']['b'])} ({f(r['intermediate']['se'])}) | {ci(d['intermediate']) if d else '—'} | "
+                 f"{f(r['senior_plus']['b'])} ({f(r['senior_plus']['se'])}) | {ci(d['senior_plus']) if d else '—'} | {f(e25['rulers'][m]['ridit_slope'])} | {f(r['r2'])} |")
+    rb = e22["rerun_baseline"]
+    L += ["", f"Notes: Difference between two runs of the same model (GLM-5.3 run 2 − run 1): intermediate {ci(rb['intermediate'])}, senior or above {ci(rb['senior_plus'])}."]
+    out = os.path.join(epaths.ECON, "draft", "appendix_BCD_tables_en.md")
+    elib.write_text(out, "\n".join(L))
+    print("写出", os.path.relpath(out, epaths.ECON))
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_en() if "--lang" in sys.argv and sys.argv[sys.argv.index("--lang") + 1] == "en" else main())

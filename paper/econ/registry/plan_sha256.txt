@@ -163,3 +163,11 @@
 2026-11-13T05:02:39+08:00  1eb9a0f2679a92d1aa048a51c0d399b3715941a0a9242e0eb6c44ddaf1297158  draft/draft_v0_en.md
 2026-11-13T05:02:39+08:00  4901d9b86e4c9a4b2112ca80fff7691b3c119ccca0411616c338015307fb2834  draft/draft_v0.docx
 2026-11-13T05:02:39+08:00  a342521067ead5d400d5bc83dccfd0d8a7e0e482ccd02c466310807bc3a99b84  draft/draft_v0_en.docx
+# 2026-11-13T05:07:19+08:00  英文版附录：e31 加 --lang en（中文版输出逐字节不变），生成 appendix_BCD_tables_en.md；附录 E 译成英文（appendix_E_methods_en.md，含 E.9）；英文稿的附录列表指向英文版；重新导出英文 Word。
+2026-11-13T05:07:19+08:00  efe812f144d32609267cb889b9f8b06064f5ce674f9b922f1f6de0f0d8875f0e  scripts/e31_appendix_tables.py
+2026-11-13T05:07:19+08:00  e41c37681667eece0ca63dfd6b1f30696e676d0cb80d94fe956c8e55fa762952  draft/appendix_BCD_tables_en.md
+2026-11-13T05:07:19+08:00  171f5f3aa471b27856cdd81e2b12530d5eac1389a7f5c105ac5e8a8dc7c356dd  draft/appendix_E_methods_en.md
+2026-11-13T05:07:19+08:00  495fb11e2263e2c7bd0bbdb0a03fc12c2b2da6163a7fc1a2d0f70719b6c972aa  draft/draft_v0_en.md
+2026-11-13T05:07:19+08:00  e23617be975e9f510cafca376f5b46528f5d2044ff5900d79304c0a6b6cb037d  draft/draft_v0_en.docx
+# 2026-11-13T05:07:33+08:00  作者改写清单：附录的中英文现状。
+2026-11-13T05:07:33+08:00  0cea0ba899d3f34fdda12c63c93cf6e68c5567c0c7c729022255b698cba3a690  docs/作者改写清单.md
