@@ -8,6 +8,8 @@ A growing body of research uses large language models (LLMs) to turn job posting
 
 **Keywords**: large language models; text-based measurement; measurement error; job postings; wage premia
 
+**JEL codes**: J31; J24; C81; C55; C18
+
 ## 1 Introduction
 
 > [AI first draft for the authors to rewrite. The economic argument and the assessment of the literature are the authors' responsibility.]
