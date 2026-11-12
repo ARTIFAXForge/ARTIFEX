@@ -52,7 +52,7 @@ An LLM reads each posting with a fixed prompt and output schema and returns a se
 
 - **Baseline ruler**: an extraction made in July 2026 with DeepSeek's model, whose output is archived. The provider has since updated the model behind the name, so the archived readings cannot be reproduced.
 - **Vendor switch**: GLM-5.3, run through exactly the same July extraction pipeline.
-- **Distilled successor**: a small local model (4 billion parameters) trained on the baseline ruler's output.
+- **Distilled successor**: a small local model (4 billion parameters) trained on the baseline ruler's output. None of the postings in the validation pool or the blind-coded sample were in its training set, so its comparison with the baseline is out of sample.
 - **Seven further readings on the blind-coded sample**: the same model name in November (with and without thinking), GLM-4.7, a second run of GLM-5.3, an upgraded extraction pipeline, and two runs with a definition of the levels added to the prompt.
 
 We merge the levels into four: intern, junior, intermediate and senior-or-above. Expert accounts for only 0.3% of postings and is merged into senior.
