@@ -78,7 +78,7 @@ For a statistic $T$ (the intermediate premium, the senior-or-above premium or th
 - Latent seniority $s_i \sim N(0,1)$; $y_i = 9 + \beta s_i + u_i$, $u_i \sim N(0, 0.35^2)$; $\beta = 0.34$, chosen so that the senior premium under the baseline cut is about the actual 0.76 (the only calibrated number).
 - The reading of ruler $m$ is $r_i^m = s_i + e_i^m$ with $e_i^m \sim N(0, 0.5^2)$, so two independent rulers' readings correlate at about 0.8; the distilled successor reads $r_i^{4B} = r_i^{DS} + N(0, 0.1^2)$.
 - Each reading is cut into four levels at the quantiles given by that ruler's level shares in the real data, and the same regression is run.
-- Results: under the baseline cut, intermediate 0.396 and senior-or-above 0.766; under the vendor switch's cut, 0.328 and 0.625 (actual values 0.311, 0.759 and 0.250, 0.630); the rank-based gradient is 1.040 against 1.024. Moving the senior-or-above share from 5% to 35% lowers the senior premium from 0.913 to 0.618, while the gradient stays between 1.008 and 1.084.
+- Results: under the baseline cut, intermediate 0.396 and senior-or-above 0.766; under the vendor switch's cut, 0.328 and 0.625 (actual values 0.311, 0.759 and 0.250, 0.630); the rank-based gradient is 1.040 against 1.024. Moving the senior-or-above share from 5% to 35% lowers the senior premium from 0.913 to 0.618, while the gradient stays between 1.008 and 1.051; moving only the junior boundary (junior share from 20% to 55%) keeps the gradient between 1.026 and 1.084.
 - Even in the simulation the gradient is not exactly constant: with few levels and many ties, ridit scores represent positions in the ranking only roughly.
 
 ## E.9 Extracting the stated years of experience (E40, E41)
