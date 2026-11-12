@@ -1,0 +1,307 @@
+{
+ "diff": {
+  "b4_pool": {
+   "edu_bachelor": {
+    "affected": false,
+    "d": -0.0051,
+    "hi": 0.0055,
+    "lo": -0.0157,
+    "p": 0.344,
+    "relative": 0.032,
+    "se": 0.0054
+   },
+   "edu_le_highschool": {
+    "affected": false,
+    "d": -0.0029,
+    "hi": 0.0132,
+    "lo": -0.019,
+    "p": 0.726,
+    "relative": 0.066,
+    "se": 0.0082
+   },
+   "edu_master_plus": {
+    "affected": false,
+    "d": -0.0327,
+    "hi": 0.0005,
+    "lo": -0.0659,
+    "p": 0.0534,
+    "relative": 0.111,
+    "se": 0.0169
+   },
+   "edu_missing": {
+    "affected": false,
+    "d": 0.006,
+    "hi": 0.0149,
+    "lo": -0.0029,
+    "p": 0.188,
+    "relative": 0.134,
+    "se": 0.0045
+   },
+   "exp_0": {
+    "affected": true,
+    "d": -0.0204,
+    "hi": -0.0047,
+    "lo": -0.0362,
+    "p": 0.0111,
+    "relative": 16.85,
+    "se": 0.008
+   },
+   "exp_3_4": {
+    "affected": true,
+    "d": -0.0316,
+    "hi": -0.0162,
+    "lo": -0.0469,
+    "p": 5.45e-05,
+    "relative": 0.424,
+    "se": 0.0078
+   },
+   "exp_5_plus": {
+    "affected": true,
+    "d": -0.0523,
+    "hi": -0.0227,
+    "lo": -0.0818,
+    "p": 0.000534,
+    "relative": 0.577,
+    "se": 0.0151
+   },
+   "exp_missing": {
+    "affected": false,
+    "d": -0.0053,
+    "hi": 0.0044,
+    "lo": -0.0149,
+    "p": 0.285,
+    "relative": 0.144,
+    "se": 0.0049
+   }
+  },
+  "glm53_pool": {
+   "edu_bachelor": {
+    "affected": false,
+    "d": 0.0091,
+    "hi": 0.0221,
+    "lo": -0.0039,
+    "p": 0.168,
+    "relative": 0.057,
+    "se": 0.0066
+   },
+   "edu_le_highschool": {
+    "affected": true,
+    "d": 0.0242,
+    "hi": 0.0476,
+    "lo": 0.0008,
+    "p": 0.0428,
+    "relative": 0.55,
+    "se": 0.0119
+   },
+   "edu_master_plus": {
+    "affected": false,
+    "d": 0.0024,
+    "hi": 0.0501,
+    "lo": -0.0452,
+    "p": 0.92,
+    "relative": 0.008,
+    "se": 0.0243
+   },
+   "edu_missing": {
+    "affected": false,
+    "d": 0.0087,
+    "hi": 0.0198,
+    "lo": -0.0025,
+    "p": 0.127,
+    "relative": 0.194,
+    "se": 0.0057
+   },
+   "exp_0": {
+    "affected": false,
+    "d": -0.0137,
+    "hi": 0.0072,
+    "lo": -0.0346,
+    "p": 0.2,
+    "relative": 11.28,
+    "se": 0.0107
+   },
+   "exp_3_4": {
+    "affected": true,
+    "d": -0.0563,
+    "hi": -0.0346,
+    "lo": -0.0779,
+    "p": 3.41e-07,
+    "relative": 0.756,
+    "se": 0.011
+   },
+   "exp_5_plus": {
+    "affected": false,
+    "d": -0.0081,
+    "hi": 0.0283,
+    "lo": -0.0444,
+    "p": 0.664,
+    "relative": 0.089,
+    "se": 0.0186
+   },
+   "exp_missing": {
+    "affected": false,
+    "d": 0.0059,
+    "hi": 0.0189,
+    "lo": -0.0071,
+    "p": 0.374,
+    "relative": 0.161,
+    "se": 0.0066
+   }
+  }
+ },
+ "dry": false,
+ "n": 4298,
+ "no_level_control": {
+  "edu_bachelor": {
+   "b": 0.2352,
+   "se": 0.0167
+  },
+  "edu_le_highschool": {
+   "b": -0.1032,
+   "se": 0.0312
+  },
+  "edu_master_plus": {
+   "b": 0.4646,
+   "se": 0.0584
+  },
+  "edu_missing": {
+   "b": 0.0894,
+   "se": 0.0151
+  },
+  "exp_0": {
+   "b": -0.137,
+   "se": 0.0273
+  },
+  "exp_3_4": {
+   "b": 0.2186,
+   "se": 0.022
+  },
+  "exp_5_plus": {
+   "b": 0.4812,
+   "se": 0.0289
+  },
+  "exp_missing": {
+   "b": 0.0688,
+   "se": 0.0156
+  },
+  "r2": 0.2647
+ },
+ "rulers": {
+  "b4_pool": {
+   "edu_bachelor": {
+    "b": 0.1539,
+    "se": 0.0149
+   },
+   "edu_le_highschool": {
+    "b": -0.0468,
+    "se": 0.0296
+   },
+   "edu_master_plus": {
+    "b": 0.2631,
+    "se": 0.0576
+   },
+   "edu_missing": {
+    "b": 0.0507,
+    "se": 0.0132
+   },
+   "exp_0": {
+    "b": -0.0192,
+    "se": 0.0263
+   },
+   "exp_3_4": {
+    "b": 0.0428,
+    "se": 0.0218
+   },
+   "exp_5_plus": {
+    "b": 0.0384,
+    "se": 0.0327
+   },
+   "exp_missing": {
+    "b": 0.0313,
+    "se": 0.0139
+   },
+   "r2": 0.4314
+  },
+  "ds_jul": {
+   "edu_bachelor": {
+    "b": 0.159,
+    "se": 0.0153
+   },
+   "edu_le_highschool": {
+    "b": -0.0439,
+    "se": 0.0297
+   },
+   "edu_master_plus": {
+    "b": 0.2958,
+    "se": 0.0576
+   },
+   "edu_missing": {
+    "b": 0.0447,
+    "se": 0.0134
+   },
+   "exp_0": {
+    "b": 0.0012,
+    "se": 0.0256
+   },
+   "exp_3_4": {
+    "b": 0.0744,
+    "se": 0.0217
+   },
+   "exp_5_plus": {
+    "b": 0.0906,
+    "se": 0.0323
+   },
+   "exp_missing": {
+    "b": 0.0365,
+    "se": 0.014
+   },
+   "r2": 0.4193
+  },
+  "glm53_pool": {
+   "edu_bachelor": {
+    "b": 0.1681,
+    "se": 0.0153
+   },
+   "edu_le_highschool": {
+    "b": -0.0198,
+    "se": 0.0289
+   },
+   "edu_master_plus": {
+    "b": 0.2982,
+    "se": 0.0548
+   },
+   "edu_missing": {
+    "b": 0.0533,
+    "se": 0.0133
+   },
+   "exp_0": {
+    "b": -0.0125,
+    "se": 0.0255
+   },
+   "exp_3_4": {
+    "b": 0.0182,
+    "se": 0.022
+   },
+   "exp_5_plus": {
+    "b": 0.0826,
+    "se": 0.0333
+   },
+   "exp_missing": {
+    "b": 0.0424,
+    "se": 0.0142
+   },
+   "r2": 0.4178
+  }
+ },
+ "shares": {
+  "edu_bachelor": 0.2501,
+  "edu_le_highschool": 0.0316,
+  "edu_master_plus": 0.0181,
+  "edu_missing": 0.3371,
+  "exp_0": 0.0491,
+  "exp_3_4": 0.1201,
+  "exp_5_plus": 0.0721,
+  "exp_missing": 0.5789
+ },
+ "tag": "e39_control_propagation"
+}

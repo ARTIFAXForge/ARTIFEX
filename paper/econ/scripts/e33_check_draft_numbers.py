@@ -116,6 +116,16 @@ def main() -> int:
         ("标准化 差 区间", ci(c2["diff_glm53_pool"]["lo"], c2["diff_glm53_pool"]["hi"])),
         ("年限参照 5+", s(e21["years_gradient"]["5+"]["b"])),
     ]
+    if os.path.exists(os.path.join(epaths.OUT, "e39_control_propagation.json")):
+        e39 = load("e39_control_propagation")
+        for k in ("edu_bachelor", "edu_master_plus", "exp_3_4", "exp_5_plus"):
+            checks.append((f"表 6 {k} 不控制", s(e39["no_level_control"][k]["b"])))
+            for m in ("ds_jul", "glm53_pool", "b4_pool"):
+                checks.append((f"表 6 {k} {m}", s(e39["rulers"][m][k]["b"])))
+        for m, k in (("glm53_pool", "exp_3_4"), ("b4_pool", "exp_5_plus")):
+            d = e39["diff"][m][k]
+            checks.append((f"控制变量传导 {m} {k}", f"{s(d['d'], 3, True)}"))
+            checks.append((f"控制变量传导 {m} {k} 区间", ci(d["lo"], d["hi"])))
     if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
         e38 = load("e38_boundary_decomposition")["rulers"]
         for m in ("glm53_pool", "b4_pool"):

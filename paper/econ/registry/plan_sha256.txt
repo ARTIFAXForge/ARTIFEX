@@ -101,3 +101,10 @@
 2026-11-13T00:34:35+08:00  ec5038a3841308049b23af629310d1e547a7cec9ade8c204d02150b6628833a2  scripts/elib.py
 # 2026-11-13T00:36:12+08:00  计划改动 7（探索性，看过 E21–E38 之后追加）：E39 资历作控制变量时，换尺子会不会传导到学历要求、经验年限这些不经过模型的变量的系数；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-13T00:36:12+08:00  69f979a7dd1d99d1945086d145a33d3f2c15ec3fe93e06fcee37dc6fd636b857  scripts/e39_control_propagation.py
+# 2026-11-13T00:36:16+08:00  E39 正式结果（跑一次）
+2026-11-13T00:36:16+08:00  dccb59f20e095862318ced6915ce4ab0968ddbc4bcf56e53387aa4aae9a946cf  outputs/e39_control_propagation.json
+2026-11-13T00:36:16+08:00  e6843b4dd6ba520f5f7aba23a7ef8d3ff38b476bb3554530a044e426e7fdb831  outputs/e39_control_propagation.md
+# 2026-11-13T00:38:05+08:00  E39 结果写进稿子（第 5.5 节，后面小节和表号顺延）；E33 加入 E39 的数字（178 项）；重新导出 Word。
+2026-11-13T00:38:05+08:00  758d60de7915b9a5ff49901db88836b003fd42c6177282848ef6eddc2309db3b  scripts/e33_check_draft_numbers.py
+2026-11-13T00:38:05+08:00  3c5c0d15d9940ded7c1c1bf5a59ae5f9dc769d371669ea34803c25dcc072e624  draft/draft_v0.md
+2026-11-13T00:38:05+08:00  93a4d9fcac699e3833146dd94f7f29a1865336eaa7582a4dd695919119776239  draft/draft_v0_en.md
