@@ -97,3 +97,5 @@
 2026-11-13T00:33:18+08:00  57c8af7e68a1ed915734052c080dc345ada27f145271858fab6cef9ac9e357c9  draft/draft_v0.md
 2026-11-13T00:33:18+08:00  f8d038788e91e22ecea3cea72a66410d5e9c804fb44caf632a5bf7323d1dcef3  draft/draft_v0_en.md
 2026-11-13T00:33:18+08:00  9a548247dfd3c13a16fcfc864e579d28fc8b4c49e34e659da31035ffc028f9a1  draft/references.md
+# 2026-11-13T00:34:35+08:00  elib.py 只在文件末尾加了自检 _selftest（git diff 只有新增行，已有函数一字未改，已登记的结果不受影响）：配对差标准误与堆叠回归按招聘聚类的标准误逐位一致（1e-10），加权回归、卡方尾概率、Holm 校正都正确。README 加复现顺序。
+2026-11-13T00:34:35+08:00  ec5038a3841308049b23af629310d1e547a7cec9ade8c204d02150b6628833a2  scripts/elib.py

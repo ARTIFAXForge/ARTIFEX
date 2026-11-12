@@ -55,6 +55,20 @@
    - `--dry`：工资在样本内随机打乱，只用来检查代码；
    - `--final`：真实工资。结果文件已存在就拒绝重跑。
 
+## 从原始数据复现（按顺序）
+
+| 步骤 | 命令（在 `paper/econ/scripts` 下） | 产出 | 说明 |
+|---|---|---|---|
+| 1 | `python e04_build_dataset.py` | `data/analysis_dataset.jsonl` | 要原始输入、语料快照、标注库导出、4B 切分文件（`paper/local_paths.json`） |
+| 2 | `python e20_build_panel.py` | `data/panel.jsonl` | 要 CS 论文的运行结果和 T5 导出（`cs_paper_root`） |
+| 3 | `python e21_pool_rulers.py --dry` 等 | `outputs/_dry/` | 正式结果已经跑过，`--final` 会拒绝重跑；复现时把 `outputs/` 里的结果移开再跑，比对校验值 |
+| 4 | `python e29_summary.py`、`e31_appendix_tables.py`、`e32_skill_rules_table.py`、`e34_ruler_reliability.py`、`e36_threshold_sim.py` | 汇总、附录表、信度、模拟 | 只读已有结果，或不涉及工资 |
+| 5 | `python e30_figures.py --lang zh`、`--lang en` | `figures/` | 要 matplotlib |
+| 6 | `python e33_check_draft_numbers.py <稿子>` | 打印核对结果 | 改稿后都要跑 |
+| 7 | `python e37_export_docx.py ../draft/draft_v0.md --lang zh` | `draft/*.docx` | 要 pypandoc（带 pandoc）和 python-docx |
+
+第 1、2 步重建的两个数据文件，校验值应当与登记表里 11-12 03:41 的一致（11-12 08:31 核对过）。
+
 ## 规矩
 
 - **先登记，再看结果**：新增或修改分析，先用 `ereg.py` 登记脚本并推送，再跑 `--final`；每项只跑一次。

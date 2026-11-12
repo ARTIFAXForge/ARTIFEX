@@ -227,3 +227,55 @@ def fmt_p(p) -> str:
     if p is None:
         return "—"
     return "< 0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def _selftest(seed: int = 11) -> None:
+    """合成数据自检（`python elib.py`）：
+    1. 配对差的标准误（不含小样本修正）等于把两个回归堆叠成一个、按招聘聚类的三明治标准误；
+    2. 加权的 fit 与直接解加权正规方程一致；
+    3. 卡方右尾概率与常用临界值一致；
+    4. Holm 校正与手算一致。"""
+    rng = np.random.default_rng(seed)
+    n = 3000
+    lv_a = rng.integers(0, 4, n)
+    lv_b = np.where(rng.random(n) < 0.7, lv_a, rng.integers(0, 4, n))
+    fe = [np.eye(5)[rng.integers(0, 5, n)][:, 1:]]
+    y = 9 + 0.3 * (lv_a == 2) + 0.7 * (lv_a == 3) + rng.normal(0, 0.4, n)
+    Za, Zb = design(lv_a, fe), design(lv_b, fe)
+    k = Za.shape[1]
+    ba, _, Ga, _ = fit(y, Za)
+    bb, _, Gb, _ = fit(y, Zb)
+    # 1. 堆叠：[y; y] 对块对角的 [Za 0; 0 Zb]，按招聘聚类（同一条招聘的两行是一类）
+    Y = np.concatenate([y, y])
+    X = np.block([[Za, np.zeros_like(Zb)], [np.zeros_like(Za), Zb]])
+    B = np.linalg.solve(X.T @ X, X.T @ Y)
+    E = Y - X @ B
+    S = X * E[:, None]
+    Sc = S[:n] + S[n:]
+    Xinv = np.linalg.inv(X.T @ X)
+    V = Xinv @ (Sc.T @ Sc) @ Xinv
+    for j in (2, 3):
+        c = np.zeros(2 * k)
+        c[j], c[k + j] = -1.0, 1.0
+        stacked = float(np.sqrt(c @ V @ c))
+        mine = diff_se(Ga, j, Gb, j, k) / np.sqrt(n / (n - k))     # 去掉 diff_se 里的小样本修正再比
+        assert abs(stacked - mine) < 1e-10, (j, stacked, mine)
+        assert abs((B[k + j] - B[j]) - (bb[j] - ba[j])) < 1e-10
+    # 2. 加权
+    w = rng.uniform(0.5, 2.0, n)
+    bw = fit(y, Za, w)[0]
+    direct = np.linalg.solve((Za * w[:, None]).T @ Za, (Za * w[:, None]).T @ y)
+    assert np.allclose(bw, direct, atol=1e-10)
+    # 3. 卡方右尾概率（5% 临界值）
+    for x, df in ((3.841459, 1), (5.991465, 2), (7.814728, 3), (9.487729, 4)):
+        assert abs(chi2_sf(x, df) - 0.05) < 1e-5, (x, df, chi2_sf(x, df))
+    # 4. Holm
+    h = holm({"a": 0.01, "b": 0.04, "c": 0.03})
+    assert abs(h["a"] - 0.03) < 1e-12 and abs(h["c"] - 0.06) < 1e-12 and abs(h["b"] - 0.06) < 1e-12, h
+    print("elib 自检通过：配对差标准误 = 堆叠回归按招聘聚类的标准误；加权回归、卡方尾概率、Holm 校正都正确")
+
+
+if __name__ == "__main__":
+    import sys
+    sys.stdout.reconfigure(encoding="utf-8")
+    _selftest()
