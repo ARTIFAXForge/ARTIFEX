@@ -42,7 +42,7 @@
 
 - 陈澍、韩清、张伯超（2025）：《企业人工智能技术水平与劳动力需求结构变化：基于大语言模型的新方法和新发现》，《技术经济》第 44 卷第 1 期，第 1–13 页。[期刊页](http://jsjj.ijournals.cn/technology_economics/article/abstract/j24093009)
 - 李建奇、黄维晨（2024）：《「数实融合」下的平台经济与包容性就业——基于网络招聘大数据的经验研究》，《财经研究》第 50 卷第 10 期，第 34–48 页。[期刊页](https://qks.sufe.edu.cn/J/CJYJ/Article/Details/A0bxxIwBAP-KyXx-fspq-xYoq-J8k2u2lrDDLZ/CN)
-- 廖婉晴、郭允航、赵楠（2026）：《大语言模型对劳动力需求的影响——基于上市公司招聘数据的研究》，《财经研究》第 52 卷第 5 期，第 109–123 页。[期刊页](https://qks.sufe.edu.cn/mv_html/j00001/202605/fcMSuxh5-Gypg-g6kN-7E9r-AlqZdDWwTo7l_WEB.htm)
+- 廖婉晴、郭允航、赵楠（2026）：《大语言模型对劳动力需求的影响——基于上市公司招聘数据的研究》，《财经研究》第 52 卷第 5 期，第 109–123 页。DOI 10.16538/j.cnki.jfe.20260331.401。[期刊页](https://qks.sufe.edu.cn/J/ArticleQuery/A0fcMSuxh5-Gypg-g6kN-7E9r-AlqZdDWwTo7l/CN)（11-13 换成新地址：旧的全文地址已停用）
 
 ## 英文稿里的中文作者写法
 
