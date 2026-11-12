@@ -99,4 +99,6 @@ $$A = \sum_i \Big[\hat z_i \hat z_i^{\prime} + \frac{R_i}{\pi_i}\big(z_i z_i^{\p
 | v1 | 70% | 69% | 83% |
 | v2 | 90% | 89% | 97% |
 
+学历门槛（只有 v1）在同一批 100 条上盲评（E42，1 条原文缺了要求的前几条、不计入）：99 条里 98 条正确。
+
 评判者是 AI，也知道 v2 的规则；人工抽检还要做。用 v2 重算的结果见 `outputs/e41_years_robustness.md`。

@@ -49,6 +49,7 @@
 | `eexp2.py` | 经验年限提取 v2（只改经验年限）；`python eexp2.py dev` 看开发集，`diff` 看全样本 v1 → v2 的变化 |
 | `e41_fresh_sample.py` | 新样本 100 条上盲评 v1、v2（`texts` 写出待判的分句，`eval` 出结果） |
 | `e41_years_robustness.py` | 稳健性：用 v2 重算用到经验年限的分析（读法 R1–R5 写在脚本开头） |
+| `e42_edu_blind.py` | 学历门槛提取在同一批新样本上的盲评（`texts`、`eval`） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
 | `ereg.py` | 往登记表追加一条 |
 

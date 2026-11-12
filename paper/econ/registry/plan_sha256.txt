@@ -131,3 +131,10 @@
 2026-11-13T01:08:38+08:00  100f9f10b7dea36c54290cc1f707fcbc8b2c996e7993a4bd595020250378b808  draft/draft_v0_en.md
 # 2026-11-13T01:09:51+08:00  E42（描述性，不涉及工资）：学历门槛提取（v1）在 E41 同一批新样本上的盲评；口径写在脚本开头。登记时还没读这批样本的学历分句。
 2026-11-13T01:09:51+08:00  7aa7287de9da199de16f9c98677d612581ccda842f3b83bbcfc6d8f11e133d7a  scripts/e42_edu_blind.py
+# 2026-11-13T01:11:08+08:00  E42 盲评结果（不涉及工资）：99 条里 98 条正确（1 条无法判断）。逐条判断只在本地（data/e42_edu_judgments.json，登记校验值，之后不再改）。结果写进稿子第 3.1 节、附录 A、E.9、自审第 15 条。
+2026-11-13T01:11:08+08:00  08b7ed9524458ff8a2edaad0f7534b2e3f4458c337d627e3b1c621139aac2c08  outputs/e42_edu_blind.md
+2026-11-13T01:11:08+08:00  22b056c8642da8f52ba62e90add0155c69f7353e9f1a27f9a868121bd7add015  outputs/e42_edu_blind.json
+2026-11-13T01:11:08+08:00  ec896deb8203d8ca696d16ed30ff19b7c29abd4aa290641c9786028a44e56e66  data/e42_edu_judgments.json
+# 2026-11-13T01:11:43+08:00  E42 写进稿子第 3.1 节后的稿子校验值；重新导出 Word。
+2026-11-13T01:11:43+08:00  e5f12606a1e04e13b05620a2b6d2b47b2aa499bc9f1ffca9a63c7e41ec0c1638  draft/draft_v0.md
+2026-11-13T01:11:43+08:00  17fb14626850b2d6bca99193391eab5dab529c8e2f57cf1936a427ed9a6e71f6  draft/draft_v0_en.md

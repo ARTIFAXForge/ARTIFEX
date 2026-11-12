@@ -1,0 +1,17 @@
+{
+ "accuracy": 0.99,
+ "errors": [
+  "大专 → 未写明"
+ ],
+ "n": 99,
+ "n_correct": 98,
+ "n_drawn": 100,
+ "n_found": 69,
+ "n_found_correct": 69,
+ "n_stated": 70,
+ "n_stated_found": 69,
+ "n_unverifiable": 1,
+ "precision": 1.0,
+ "recall": 0.986,
+ "seed": 20261113
+}
