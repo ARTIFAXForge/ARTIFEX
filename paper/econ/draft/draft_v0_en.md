@@ -291,7 +291,7 @@ The paper has the following limitations. Wages are posted ranges, not realised w
 
 ## Appendices
 
-- A Registration timeline: `draft/appendix_A_registration.md` (Chinese)
+- A Registration timeline: `draft/appendix_A_registration_en.md` (Chinese version: `appendix_A_registration.md`)
 - B Robustness, C all 11 skill categories, D the ten rulers: `draft/appendix_BCD_tables_en.md` (Chinese version: `appendix_BCD_tables.md`)
 - C2 Rules for grouping skills: `draft/appendix_C2_skill_rules.md` (Chinese)
 - E Estimators and variances, including the simulation (E.8) and the extraction of stated experience (E.9): `draft/appendix_E_methods_en.md` (Chinese version: `appendix_E_methods.md`)
