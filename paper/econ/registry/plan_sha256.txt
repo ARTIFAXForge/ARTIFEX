@@ -129,3 +129,5 @@
 2026-11-13T01:08:38+08:00  fe3a2aea28f0a6f42bad1c608df08e8eb8488d05eda2e2b5acb817a55d9299aa  outputs/e40_ai_precheck.md
 2026-11-13T01:08:38+08:00  ab7bde8c70606a1e18337e3beaf9b8ba7b1c106357237fbd4c2b8d4d44aed217  draft/draft_v0.md
 2026-11-13T01:08:38+08:00  100f9f10b7dea36c54290cc1f707fcbc8b2c996e7993a4bd595020250378b808  draft/draft_v0_en.md
+# 2026-11-13T01:09:51+08:00  E42（描述性，不涉及工资）：学历门槛提取（v1）在 E41 同一批新样本上的盲评；口径写在脚本开头。登记时还没读这批样本的学历分句。
+2026-11-13T01:09:51+08:00  7aa7287de9da199de16f9c98677d612581ccda842f3b83bbcfc6d8f11e133d7a  scripts/e42_edu_blind.py
