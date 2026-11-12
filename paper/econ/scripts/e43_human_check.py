@@ -11,7 +11,8 @@
 填写的约定：经验年限填数字（应届、在校、经验不限填 0，「半年」填 0.5），没写就空着，判断不了填「?」；
           学历填 不限 / 初中 / 高中 / 中专 / 大专 / 本科 / 硕士 / 博士 之一，没写就空着，判断不了填「?」。
 用法：python e43_human_check.py sheet
-      python e43_human_check.py eval [填好的表的路径，默认 data/human_check_sheet.csv]
+      python e43_human_check.py xlsx                → 同一张表的 Excel 版 data/human_check_sheet.xlsx（原文换行、列宽合适）
+      python e43_human_check.py eval [填好的表的路径，.csv 或 .xlsx，默认 data/human_check_sheet.csv]
       python e43_human_check.py pair 表1 表2      → 两位标注员之间的一致率（只打印）
 """
 from __future__ import annotations

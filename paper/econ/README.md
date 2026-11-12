@@ -54,7 +54,7 @@
 | `e46_leave_one_industry.py` | 稳健性：逐个去掉一个行业重算 A1、A2 的配对差 |
 | `e45_descriptives.py` | 三个样本（全样本、验证池、盲标样本）的描述统计，生成附录 F（中英文） |
 | `e44_data_checks.py` | 两项数据核对：验证池、盲标样本与蒸馏 4B 的训练集是否重叠，验证池有没有重复的广告（不涉及工资） |
-| `e43_human_check.py` | 人工抽检的工具：`sheet` 生成本地待填的表，`eval` 算 v1、v2、AI 盲评与人工的一致率，`pair` 算两位标注员之间的一致率（说明见 `docs/人工抽检说明.md`） |
+| `e43_human_check.py` | 人工抽检的工具：`sheet` / `xlsx` 生成本地待填的表（CSV / Excel），`eval` 算 v1、v2、AI 盲评与人工的一致率，`pair` 算两位标注员之间的一致率（说明见 `docs/人工抽检说明.md`） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
 | `ereg.py` | 往登记表追加一条 |
 | `ereproduce.py` | 复现核对：在临时目录里按原方式重跑已登记的分析，比较结果文件与登记的校验值（不动 `outputs/`） |
