@@ -36,3 +36,11 @@
 # 2026-11-12T08:29:13+08:00  计划改动 3（稳健性，看过 E21–E25 之后追加）：E26 把登记的三项检验的标准误改成按企业聚类；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-12T08:29:13+08:00  2b74eb72dfb87b55beb331fc013fd65dceeecb1655bccf8738f1cf50ea98ad7b  scripts/e26_cluster_by_firm.py
 2026-11-12T08:29:13+08:00  2ba7e00d0373df4534221866c0b4ce6c2a46b20e5df1df47d9293794f948aebf  data/firm_ids.jsonl
+# 2026-11-12T08:29:17+08:00  E26 正式结果（跑一次）
+2026-11-12T08:29:17+08:00  93e6ef6fbb8cec8bd726445ad49d0c65ceeacfeff0c11ab7bbfe0b90f01f7ff9  outputs/e26_cluster_by_firm.json
+2026-11-12T08:29:17+08:00  3ae47a45743488cd974545abd1ba88312940a5c92d5f49828eb00cf7e91c1c91  outputs/e26_cluster_by_firm.md
+# 2026-11-12T08:31:36+08:00  分析样本的构建脚本并入分支（e04、ewage，由 10 月的 e4 改成读 epaths，逻辑不动）。用它重建的 analysis_dataset.jsonl 和用 e20 重建的 panel.jsonl，校验值都与 03:41 登记的逐字节一致。
+2026-11-12T08:31:36+08:00  d317c129a9b1567ca42c9f21ea8dd84477796da14835645e276407e0c565345d  scripts/e04_build_dataset.py
+2026-11-12T08:31:36+08:00  9ae2facc9e68bf91bd4ce897a46954e17d322f72a15fa24174bee375bbb5cd5a  scripts/ewage.py
+2026-11-12T08:31:36+08:00  bbe28f48fe7834135b183b45896ee72dce8ad265e3aa362880c79f44a1ef909f  data/analysis_dataset.jsonl
+2026-11-12T08:31:36+08:00  cb1760c0f0858aab42e174f71a29a71f13ed6856978c06282165dc1b7e799f0f  data/panel.jsonl
