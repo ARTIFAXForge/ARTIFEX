@@ -58,6 +58,15 @@
 | `ereg.py` | 往登记表追加一条 |
 | `ereproduce.py` | 复现核对：在临时目录里按原方式重跑已登记的分析，比较结果文件与登记的校验值（不动 `outputs/`） |
 
+## 环境（11-13 复现核对时）
+
+| 用途 | 版本 |
+|---|---|
+| 分析（e04–e46、elib、mecorr） | Python 3.12.13，numpy 2.5.1（不需要 scipy、pandas 以外的统计包；卡方尾概率、Fisher 检验都在代码里） |
+| 画图、导出 Word（e30、e37） | Python 3.13.1，matplotlib 3.10.8，pypandoc 1.17（带 pandoc 3.9），python-docx 1.2.0 |
+
+运行时间（同一台笔记本，`ereproduce.py` 记录）：e38 约 37 秒、e21 约 29 秒、e27 约 17 秒，其余都在 10 秒以内；全部复现核对约 2 分钟。
+
 ## 怎么跑
 
 1. 复制 `local_paths.example.json` 为 `local_paths.json`，把 `cs_paper_root` 指到存有 CS 论文数据的 `paper/` 目录。
