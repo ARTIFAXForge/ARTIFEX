@@ -224,3 +224,5 @@
 2026-11-13T05:30:43+08:00  1d9f5db40b5c38974d702efcad09d39a67fe074122d5b4cfba80c273212ed54c  draft/references.md
 2026-11-13T05:30:43+08:00  56a242f8f7130d7ee4f128eebd3e600f914ba13340519227bcf9db53401fa02c  draft/draft_v0.docx
 2026-11-13T05:30:43+08:00  fd2a864fb04b1188500901b2d5add9b01c657bd2827da2ae9a6bd8ca031c62fa  draft/draft_v0_en.docx
+# 2026-11-13T05:31:30+08:00  计划改动 9（稳健性，看过 E21–E45 之后追加）：E46 逐个去掉一个行业重算 A1、A2 的配对差；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
+2026-11-13T05:31:30+08:00  b3e52b7c23d3c81a71fbb2807b95cd851a8b4e371653442f561712aeaed81212  scripts/e46_leave_one_industry.py
