@@ -113,3 +113,7 @@
 2026-11-13T00:45:17+08:00  8b32c8d7861d116831f5af9a873deb0d44ba2a45091bfa81974d15a56ec171d0  outputs/e40_ai_precheck.md
 2026-11-13T00:45:17+08:00  ec5c4af48adcf3575749175c54b53fe45b72245a9eec1077f5df41914d59528f  draft/draft_v0.md
 2026-11-13T00:45:17+08:00  d0c53d3ee2d74e396464e78b929083acc00a42b5ab904c161e9857b6d98807a4  draft/draft_v0_en.md
+# 2026-11-13T00:58:32+08:00  计划改动 8（稳健性，看过 E21–E40 之后追加）：E41。eexp2.py = 经验年限提取 v2（只改经验年限，只看原文、不看工资；在 E40 的开发集上改出来，此刻冻结）。e41_fresh_sample.py = 在去掉开发集后随机 100 条（种子 20261113）上盲评 v1 和 v2（AI 不看提取值；口径写在脚本开头）；登记时还没抽、没读这批样本。e41_years_robustness.py = 用 v2 重算用到年限的分析，读法 R1–R5 写在脚本开头；只在打乱工资的预演下跑过一次（R3、R5 不涉及工资，预演时已能看到：都不变）。
+2026-11-13T00:58:32+08:00  caabb333662d4457ddb664527446d8c714711b1ec46f6efad713b2cd38016d56  scripts/eexp2.py
+2026-11-13T00:58:32+08:00  d3e45c3f3945ba8dbd0c45173be14d9628daf3fb3dccc02b8aac8a847483979a  scripts/e41_fresh_sample.py
+2026-11-13T00:58:32+08:00  da46572f4614c98ee77824aded6a431cb34a91ddeb40f8db217b5fb3b9a7fdc9  scripts/e41_years_robustness.py
