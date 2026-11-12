@@ -245,6 +245,9 @@ def extra_checks(e21: dict, e22: dict, e25: dict) -> list:
             ("第 6 节 一致率 补等级定义", f"{100 * mv['diff_vs_human']['glm53_deflevel']['agreement']:.0f}%"),
             ("第 6 节 同模型重跑一致率", f"{100 * rerun['agreement']:.0f}%"),
             ("第 6 节 换厂商一致率", f"{100 * e34['matrix_agreement']['ds_jul']['glm53_r1']:.0f}%")]
+    rid = load("e24_rank_gradient")["pool"]["ridit"]
+    rel = sorted(abs(rid[m]["diff_vs_ref"]["d"]) / rid["ds_jul"]["b"] * 100 for m in ("glm53_pool", "b4_pool"))
+    out.append(("第 6 节 梯度与基准的差", f"{rel[0]:.0f}% 到 {rel[1]:.0f}%"))
     flow = io.open(os.path.join(epaths.OUT, "sample_flow.md"), encoding="utf-8").read()
     for row in ("原始输入（两个来源）", "来源为数据分析.csv", "工资可解析为月薪（千/月、万/月、万/年）", "能对上语料快照（有大模型抽取结果）"):
         m = re.search(re.escape(row) + r" \| ([\d,]+) \|", flow)
