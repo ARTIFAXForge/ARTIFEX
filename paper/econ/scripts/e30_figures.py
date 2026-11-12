@@ -5,6 +5,7 @@
 图 2  盲标样本：十把尺子相对人工盲标的比值（中级溢价、高级及以上溢价、按排序换算的梯度）
 图 3  T5 抽样框：三把尺子校正前后的溢价，和只用盲标的估计
 图 4  原文写明同样年限的招聘，三把尺子各判成什么等级（只看读数）
+图 5  模拟（合成数据）：只挪一条分界线时，分档溢价和按排序换算的梯度怎么变
 配色：三把尺子固定用同一组颜色（蓝、橙、青绿；已用色盲模拟检查过两两可分），并配不同的标记形状和行标签，不只靠颜色区分。
 用法（要 matplotlib；本机用 D:/python 3.13.1/python.exe）：python e30_figures.py [--lang zh|en]
 """
@@ -223,6 +224,33 @@ def fig4(L: dict, lang: str):
     save(fig, "fig4_boundaries_by_years", lang)
 
 
+def fig5(L: dict, lang: str):
+    """模拟（读 e36，合成数据）：只挪一条分界线时，分档溢价和按排序换算的梯度怎么变。"""
+    e36 = load("e36_threshold_sim")
+    txt = {"zh": {"a": "只挪「高级及以上」的线", "b": "只挪「初级 / 中级」之间的线", "xa": "判为高级及以上的占比（%）", "xb": "判为初级的占比（%）",
+                  "y": "相对初级的工资溢价（对数点）", "prem_s": "「高级及以上」溢价", "prem_i": "「中级」溢价", "ridit": "按排序换算的梯度"},
+           "en": {"a": "Moving the senior-or-above boundary", "b": "Moving the junior/intermediate boundary", "xa": "Share read as senior or above (%)",
+                  "xb": "Share read as junior (%)", "y": "Log points", "prem_s": "Senior-or-above premium", "prem_i": "Intermediate premium",
+                  "ridit": "Rank-based gradient"}}[lang]
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 2.6), sharey=True, gridspec_kw={"wspace": 0.12})
+    for ax, key, xkey, prem, plab, title, xlab, mark in ((axes[0], "sweep_senior", "senior_share", "senior_plus", txt["prem_s"], txt["a"], txt["xa"], (14.5, 21.6)),
+                                                         (axes[1], "sweep_junior", "junior_share", "intermediate", txt["prem_i"], txt["b"], txt["xb"], (35.5, 42.7))):
+        pts = e36[key]
+        x = [100 * p[xkey] for p in pts]
+        ax.plot(x, [p[prem] for p in pts], "-o", color=BLUE, markersize=4, linewidth=2)
+        ax.plot(x, [p["ridit_slope"] for p in pts], "-s", color=ORANGE, markersize=4, linewidth=2)
+        ax.text(x[-1], pts[-1][prem] - 0.07, plab, ha="right", va="top", fontsize=7.5, color=INK)
+        ax.text(x[-1], pts[-1]["ridit_slope"] + 0.05, txt["ridit"], ha="right", va="bottom", fontsize=7.5, color=INK)
+        for v in mark:
+            ax.axvline(v, color=GRID, linewidth=1.2, zorder=0)
+        ax.set_title(title, fontsize=8.5, color=INK)
+        ax.set_xlabel(xlab, fontsize=8.5, color=INK)
+        style(ax, grid_axis="y")
+    axes[0].set_ylabel(txt["y"], fontsize=8.5, color=INK)
+    axes[0].set_ylim(0.2, 1.25)
+    save(fig, "fig5_threshold_sim", lang)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", default="zh", choices=("zh", "en"))
@@ -235,6 +263,7 @@ def main() -> int:
     fig2(L, a.lang)
     fig3(L, a.lang)
     fig4(L, a.lang)
+    fig5(L, a.lang)
     return 0
 
 

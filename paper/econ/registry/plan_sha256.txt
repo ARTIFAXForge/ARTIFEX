@@ -72,3 +72,8 @@
 2026-11-13T00:13:16+08:00  2a2ebda8f82eaaf7224cbcfe8d156688c9f607db6c38f060eee0ee2fe55b8f36  outputs/e35_skill_count.md
 # 2026-11-13T00:16:22+08:00  E33 加入 11-13 自审后新增数字的核对（E34、E35、蒸馏后继的改判）；核对修订后的 draft_v0.md：142 项里 141 项原样一致，1 项写法不同。
 2026-11-13T00:16:22+08:00  da2bdb2160d42d7bf10d2310ff7a789b240b6097f2528678d3b7813cd6d88e2c  scripts/e33_check_draft_numbers.py
+# 2026-11-13T00:18:18+08:00  E36：机制的模拟（合成数据，不涉及真实工资；只校准 beta 使基准切法下高级溢价约等于 0.76）；画图脚本加图 5。
+2026-11-13T00:18:18+08:00  199eaba03e68d2f16e96c970d40a48a7b0fbfb363178a1ba858acffeedfac4cf  scripts/e36_threshold_sim.py
+2026-11-13T00:18:18+08:00  4b669e4ab248d01aef1c3cb8e875ea92ac722bb0d2bd539e4eed4ad58df21261  scripts/e30_figures.py
+2026-11-13T00:18:18+08:00  724ef1794b2568688553f9c432dc96b294fc945e66197b09831061b908241f9b  outputs/e36_threshold_sim.json
+2026-11-13T00:18:18+08:00  0a5c0f4fcd428fd0c990c93c3a10745e6e2be74117bdb6944df1e7623b4a7674  outputs/e36_threshold_sim.md
