@@ -50,6 +50,7 @@
 | `e41_fresh_sample.py` | 新样本 100 条上盲评 v1、v2（`texts` 写出待判的分句，`eval` 出结果） |
 | `e41_years_robustness.py` | 稳健性：用 v2 重算用到经验年限的分析（读法 R1–R5 写在脚本开头） |
 | `e42_edu_blind.py` | 学历门槛提取在同一批新样本上的盲评（`texts`、`eval`） |
+| `e45_descriptives.py` | 三个样本（全样本、验证池、盲标样本）的描述统计，生成附录 F（中英文） |
 | `e44_data_checks.py` | 两项数据核对：验证池、盲标样本与蒸馏 4B 的训练集是否重叠，验证池有没有重复的广告（不涉及工资） |
 | `e43_human_check.py` | 人工抽检的工具：`sheet` 生成本地待填的表，`eval` 算 v1、v2、AI 盲评与人工的一致率，`pair` 算两位标注员之间的一致率（说明见 `docs/人工抽检说明.md`） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |

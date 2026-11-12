@@ -48,7 +48,7 @@ The minimum education and experience requirements stated in the text are extract
 
 ### 3.2 From postings to variables: rulers
 
-An LLM reads each posting with a fixed prompt and output schema and returns a seniority level (intern, junior, intermediate, senior, expert) and a list of skills. We call the combination of model, version, prompt, output schema and validation-and-retry pipeline a **ruler**.
+An LLM reads each posting with a fixed prompt and output schema and returns a seniority level (intern, junior, intermediate, senior, expert) and a list of skills. We call the combination of model, version, prompt, output schema and validation-and-retry pipeline a **ruler**. Details of the extraction pipeline are in [companion paper, forthcoming].
 
 - **Baseline ruler**: an extraction made in July 2026 with DeepSeek's model, whose output is archived. The provider has since updated the model behind the name, so the archived readings cannot be reproduced.
 - **Vendor switch**: GLM-5.3, run through exactly the same July extraction pipeline.
@@ -73,7 +73,7 @@ The 4 postings coded as "insufficient evidence" are treated as non-response, and
 | Blind-coded sample | 205 | Read by human coders and by ten rulers. Comparison with humans |
 | Sampling frame | 715 | Population from which the blind-coded sample was drawn. Demonstration of correction with blind codes |
 
-Neither the validation pool nor the sampling frame is a probability sample of all postings. The comparison across rulers is a paired comparison on the same postings and holds within the pool. The baseline ruler's premia on all 13,444 postings (intermediate +0.320, senior-or-above +0.748) are close to those in the pool (+0.311, +0.759).
+Neither the validation pool nor the sampling frame is a probability sample of all postings. The comparison across rulers is a paired comparison on the same postings and holds within the pool. The baseline ruler's premia on all 13,444 postings (intermediate +0.320, senior-or-above +0.748) are close to those in the pool (+0.311, +0.759). Appendix F compares the three samples: the validation pool has a somewhat lower median monthly wage (7,071 yuan against 7,746) and a smaller share in the three large cities (40.8% against 45.0%), while the composition of education requirements is similar.
 
 The three rulers read different level distributions in the pool (Table 1).
 
@@ -295,6 +295,7 @@ The paper has the following limitations. Wages are posted ranges, not realised w
 - B Robustness, C all 11 skill categories, D the ten rulers: `draft/appendix_BCD_tables_en.md` (Chinese version: `appendix_BCD_tables.md`)
 - C2 Rules for grouping skills: `draft/appendix_C2_skill_rules.md` (Chinese)
 - E Estimators and variances, including the simulation (E.8) and the extraction of stated experience (E.9): `draft/appendix_E_methods_en.md` (Chinese version: `appendix_E_methods.md`)
+- F Descriptive statistics of the three samples: `draft/appendix_F_descriptives_en.md` (Chinese version: `appendix_F_descriptives.md`)
 - Figures 1–5 in English: `figures/*_en.png` / `.pdf`
 
 ## References (to be completed)

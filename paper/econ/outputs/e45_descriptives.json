@@ -1,0 +1,74 @@
+{
+ "blind": {
+  "big3": 0.3756,
+  "edu_bachelor": 0.2927,
+  "edu_college": 0.3073,
+  "edu_master_plus": 0.0293,
+  "edu_missing": 0.3122,
+  "exp_mean_v1": 2.68,
+  "exp_stated_v1": 0.4293,
+  "exp_stated_v2": 0.5415,
+  "levels": {
+   "intermediate": 0.5512,
+   "intern": 0.039,
+   "junior": 0.2927,
+   "senior_plus": 0.1171
+  },
+  "logw_mean": 9.012,
+  "logw_sd": 0.539,
+  "n": 205,
+  "n_cities": 39,
+  "n_industries": 9,
+  "wage_median": 7348,
+  "wage_p10": 4899,
+  "wage_p90": 17959
+ },
+ "full": {
+  "big3": 0.45,
+  "edu_bachelor": 0.266,
+  "edu_college": 0.3625,
+  "edu_master_plus": 0.02,
+  "edu_missing": 0.3248,
+  "exp_mean_v1": 2.46,
+  "exp_stated_v1": 0.4648,
+  "exp_stated_v2": 0.618,
+  "levels": {
+   "intermediate": 0.4876,
+   "intern": 0.0129,
+   "junior": 0.3388,
+   "senior_plus": 0.1607
+  },
+  "logw_mean": 9.018,
+  "logw_sd": 0.478,
+  "n": 13444,
+  "n_cities": 213,
+  "n_industries": 15,
+  "wage_median": 7746,
+  "wage_p10": 4899,
+  "wage_p90": 16125
+ },
+ "pool": {
+  "big3": 0.4083,
+  "edu_bachelor": 0.2501,
+  "edu_college": 0.363,
+  "edu_master_plus": 0.0181,
+  "edu_missing": 0.3371,
+  "exp_mean_v1": 2.48,
+  "exp_stated_v1": 0.4211,
+  "exp_stated_v2": 0.5482,
+  "levels": {
+   "intermediate": 0.4835,
+   "intern": 0.0161,
+   "junior": 0.3555,
+   "senior_plus": 0.145
+  },
+  "logw_mean": 8.99,
+  "logw_sd": 0.479,
+  "n": 4298,
+  "n_cities": 164,
+  "n_industries": 15,
+  "wage_median": 7071,
+  "wage_p10": 4899,
+  "wage_p90": 15492
+ }
+}

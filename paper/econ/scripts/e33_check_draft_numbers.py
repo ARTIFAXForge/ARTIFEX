@@ -150,6 +150,11 @@ def main() -> int:
                 checks.append((f"E41 {key} {c}", s(e41[key]["diff_vs_ds_jul"]["glm53_pool"][c]["d"])))
         if "v1_precision_dev_vs_fresh" in ev:
             checks.append(("E41 开发集对新样本 Fisher p", f"p = {ev['v1_precision_dev_vs_fresh']['fisher_p']:.2f}"))
+    if os.path.exists(os.path.join(epaths.OUT, "e45_descriptives.json")):
+        e45 = load("e45_descriptives")
+        for smp in ("full", "pool"):
+            checks.append((f"E45 {smp} 月薪中位数", f"{e45[smp]['wage_median']:,}"))
+            checks.append((f"E45 {smp} 三大城市占比", f"{100 * e45[smp]['big3']:.1f}%"))
     if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
         e38 = load("e38_boundary_decomposition")["rulers"]
         for m in ("glm53_pool", "b4_pool"):
