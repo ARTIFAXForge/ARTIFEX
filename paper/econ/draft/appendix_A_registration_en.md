@@ -55,6 +55,8 @@ Not seen: any wage regression using the vendor switch, the distilled successor, 
 | 11-13 05:32:06 | E46 final result, run once; reproduction check of E45 and E46: 4 files match (34 in total) | 31abbfb0 |
 | 11-13 05:44:35 | Plan change 10: registered E47 (intern merged into the junior base group, robustness) | 233661aa (pushed before E47's final result) |
 | 11-13 05:45:11 | E47 final result, run once; reproduction check: 2 files match (36 in total) | c7033bff |
+| 11-13 06:03:33 | Registered E48 (premia converted into yuan per month, descriptive) | 50bf53d8 (pushed before E48's results) |
+| 11-13 06:04:24 | E48 results; reproduction check: 2 files match (38 in total) | cdf29b86 |
 
 ## A.3 Which analyses are registered tests and which are not
 
@@ -72,7 +74,7 @@ Not seen: any wage regression using the vendor switch, the distilled successor, 
 | E40 | Descriptive: AI pre-check of the extraction of stated requirements (not blind), no wages |
 | E41 | Robustness analysis added after the results had been seen: improved experience extraction (v2), blind evaluation on a fresh sample, reruns with v2 of the analyses that use experience; registered before being run, reading rules written in advance |
 | E42 | Descriptive: blind evaluation of the education extraction, no wages |
-| E44, E45 | Descriptive: data checks (training-set overlap, duplicate postings); descriptive statistics of the three samples |
+| E44, E45, E48 | Descriptive: data checks (training-set overlap, duplicate postings); descriptive statistics of the three samples; premia converted into yuan per month |
 | E46, E47 | Robustness analyses added after the results had been seen (dropping one industry at a time; merging intern into junior); registered before being run, reading rules written in advance |
 
 ## A.4 Expectations that did not hold, and statements that were corrected

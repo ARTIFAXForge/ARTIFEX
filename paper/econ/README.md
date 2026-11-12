@@ -53,6 +53,7 @@
 | `e41_fresh_sample.py` | 新样本 100 条上盲评 v1、v2（`texts` 写出待判的分句，`eval` 出结果） |
 | `e41_years_robustness.py` | 稳健性：用 v2 重算用到经验年限的分析（读法 R1–R5 写在脚本开头） |
 | `e42_edu_blind.py` | 学历门槛提取在同一批新样本上的盲评（`texts`、`eval`） |
+| `e48_magnitude.py` | 描述：把「高级及以上」溢价折成每月多少元 |
 | `e47_merge_intern.py` | 稳健性：把实习并入基准组初级，重算 A1、A2 的配对差 |
 | `e46_leave_one_industry.py` | 稳健性：逐个去掉一个行业重算 A1、A2 的配对差 |
 | `e45_descriptives.py` | 三个样本（全样本、验证池、盲标样本）的描述统计，生成附录 F（中英文） |
