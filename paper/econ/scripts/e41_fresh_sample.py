@@ -116,6 +116,11 @@ def evaluate() -> int:
         q1.append((r["exp_years_min"], j))
         q2.append((eexp2.exp_requirement_v2(txd[r["record_id"]]), j))
     res["dev"] = {"v1": metrics(q1), "v2": metrics(q2)}
+    # v1「提取到的准确率」：开发集（E40，看着提取值判）对新样本（盲评）。两批样本不同，差别不能全归于是否看得到提取值
+    a, b = res["dev"]["v1"], res["fresh"]["v1"]
+    res["v1_precision_dev_vs_fresh"] = {"dev": [a["n_found_correct"], a["n_found"]], "fresh": [b["n_found_correct"], b["n_found"]],
+                                        "fisher_p": round(_fisher(a["n_found_correct"], a["n_found"] - a["n_found_correct"],
+                                                                  b["n_found_correct"], b["n_found"] - b["n_found_correct"]), 4)}
     # 全部分析样本上写明年限的占比
     txa = eexp2.raw_texts([r["record_id"] for r in rows])
     v2all = [eexp2.exp_requirement_v2(txa[r["record_id"]]) for r in rows]
@@ -130,6 +135,14 @@ def evaluate() -> int:
 def _binom(n: int, k: int) -> int:
     from math import comb
     return comb(n, k)
+
+
+def _fisher(a: int, b: int, c: int, d: int) -> float:
+    """2×2 表 [[a, b], [c, d]] 的双侧 Fisher 精确检验（概率不超过观测表的都计入）。"""
+    n1, n2, k = a + b, c + d, a + c
+    p = lambda x: _binom(n1, x) * _binom(n2, k - x) / _binom(n1 + n2, k)  # noqa: E731
+    p0 = p(a)
+    return min(1.0, sum(p(x) for x in range(max(0, k - n2), min(n1, k) + 1) if p(x) <= p0 * (1 + 1e-9)))
 
 
 def _pct(x) -> str:
@@ -148,8 +161,12 @@ def to_md(o: dict) -> str:
             L.append(f"| {name} | {v} | {m['n']} | {_pct(m['bucket_accuracy'])}（{m['n_correct']}） | "
                      f"{_pct(m['recall'])}（{m['n_stated_found']}/{m['n_stated']}） | {_pct(m['precision'])}（{m['n_found_correct']}/{m['n_found']}） |")
     L += ["", f"新样本上只有一个版本对的：只有 v1 对 {f['discordant']['v1_only']} 条，只有 v2 对 {f['discordant']['v2_only']} 条"
-          f"（精确符号检验 p = {f['discordant']['p_exact']}）。", "",
-          f"全部分析样本 {o['coverage']['n']:,} 条里写明年限（含 0）的占比：v1 {_pct(o['coverage']['v1_stated'])}，v2 {_pct(o['coverage']['v2_stated'])}。", "",
+          f"（精确符号检验 p = {f['discordant']['p_exact']}）。", ""]
+    if "v1_precision_dev_vs_fresh" in o:
+        q = o["v1_precision_dev_vs_fresh"]
+        L += [f"v1「提取到的准确率」：开发集（E40，看着提取值判）{q['dev'][0]}/{q['dev'][1]}，新样本（盲评）{q['fresh'][0]}/{q['fresh'][1]}，"
+              f"Fisher 精确检验 p = {q['fisher_p']}。两批样本不同，这个差别不能全归于是否看得到提取值。", ""]
+    L += [f"全部分析样本 {o['coverage']['n']:,} 条里写明年限（含 0）的占比：v1 {_pct(o['coverage']['v1_stated'])}，v2 {_pct(o['coverage']['v2_stated'])}。", "",
           "## 新样本的分档对照（行 = 盲评判断，列 = 提取）\n"]
     for v in ("v1", "v2"):
         L += [f"**{v}**\n", "| 判断 \\ 提取 | " + " | ".join(BUCKETS) + " |", "|---" * (len(BUCKETS) + 1) + "|"]

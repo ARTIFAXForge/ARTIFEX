@@ -207,5 +207,16 @@
    "recall": 0.892
   }
  },
- "seed": 20261113
+ "seed": 20261113,
+ "v1_precision_dev_vs_fresh": {
+  "dev": [
+   40,
+   41
+  ],
+  "fisher_p": 0.0323,
+  "fresh": [
+   38,
+   46
+  ]
+ }
 }

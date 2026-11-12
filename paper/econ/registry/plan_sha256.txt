@@ -171,3 +171,8 @@
 2026-11-13T05:07:19+08:00  e23617be975e9f510cafca376f5b46528f5d2044ff5900d79304c0a6b6cb037d  draft/draft_v0_en.docx
 # 2026-11-13T05:07:33+08:00  作者改写清单：附录的中英文现状。
 2026-11-13T05:07:33+08:00  0cea0ba899d3f34fdda12c63c93cf6e68c5567c0c7c729022255b698cba3a690  docs/作者改写清单.md
+# 2026-11-13T05:08:51+08:00  E41a 的评分加一项（不涉及工资，只读原文和本地判断，重跑 eval）：v1「提取到的准确率」开发集 40/41 对新样本 38/46 的 Fisher 精确检验 p = 0.0323（稿子第 6 节和自审用到的数，原来是临时算的）；报告的其余内容逐字不变。E33 加这一项（共 207 项）。
+2026-11-13T05:08:51+08:00  334a63740ff24aff4e3f207cb559cfc94559d74dfd9b361a34904ece7d78bc4c  scripts/e41_fresh_sample.py
+2026-11-13T05:08:51+08:00  ebf6670a4e4043a939838da246a0cda4e4a739db0649bf5e12c691b7a42694d9  outputs/e41_extraction_eval.md
+2026-11-13T05:08:51+08:00  bcb940b058417940eea9b6c9133ce03bdf9b9f8b01b9a310aebfb65908345734  outputs/e41_extraction_eval.json
+2026-11-13T05:08:51+08:00  457ca24d998269b94b765a7d4b7f27b1fc1f55a0885a484b2f338e56c870810d  scripts/e33_check_draft_numbers.py

@@ -148,6 +148,8 @@ def main() -> int:
         for key in ("M3", "M1_exp_stated", "M1_exp_not_stated"):
             for c in ("senior_plus", "intermediate"):
                 checks.append((f"E41 {key} {c}", s(e41[key]["diff_vs_ds_jul"]["glm53_pool"][c]["d"])))
+        if "v1_precision_dev_vs_fresh" in ev:
+            checks.append(("E41 开发集对新样本 Fisher p", f"p = {ev['v1_precision_dev_vs_fresh']['fisher_p']:.2f}"))
     if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
         e38 = load("e38_boundary_decomposition")["rulers"]
         for m in ("glm53_pool", "b4_pool"):
