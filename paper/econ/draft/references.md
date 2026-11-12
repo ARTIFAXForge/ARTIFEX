@@ -15,6 +15,7 @@
 - Baumann, J., Röttger, P., Urman, A., Wendsjö, A., Plaza-del-Arco, F. M., Gruber, J. B., & Hovy, D. (2025). *Large language model hacking: Quantifying the hidden risks of using LLMs for text annotation*. arXiv:2509.08825. [arXiv](https://arxiv.org/abs/2509.08825)
 - Black, D. A., Berger, M. C., & Scott, F. A. (2000). Bounding parameter estimates with nonclassical measurement error. *Journal of the American Statistical Association*, 95(451), 739–748. [DOI](https://doi.org/10.1080/01621459.2000.10474262)
 - Bross, I. D. J. (1958). How to use ridit analysis. *Biometrics*, 14(1), 18–38（末页待核）. [DOI](https://doi.org/10.2307/2527727)
+- Camuffo, A., Gambardella, A., Kazemi, S., Malachowski, J., & Pandey, A. (2026). *Variance-aware LLM annotation for strategy research: Sources, diagnostics, and a protocol for reliable measurement*. arXiv:2601.02370. [arXiv](https://arxiv.org/abs/2601.02370)
 - Chen, Q., Fang, Y., Wang, X., & Yang, L. Y. (2026). *The pulse beneath the job title: Monthly readings of requirements and tasks from 750 million Chinese job ads*. arXiv:2608.26924. [arXiv](https://arxiv.org/abs/2608.26924)
 - Chen, Q., Ge, J., Xie, H., Xu, X., & Yang, Y. (2025). Large language models at work in China's labor market. *China Economic Review*, 92, 102413. [arXiv](https://arxiv.org/abs/2308.08776)
 - Christensen, T., & Hansen, S. (2026). Performing valid inference with AI/ML-generated covariates: A guide for empirical practice. *AEA Papers and Proceedings*, 116, 92–97. [RePEc](https://ideas.repec.org/a/aea/apandp/v116y2026p92-97.html)
@@ -33,6 +34,7 @@
 - Kennedy, J. (2026, September 17). *AI exposure isn't squeezing advertised pay in the US — it's boosting it*. Indeed Hiring Lab. [Hiring Lab](https://hiringlab.indeed.com/2026/09/17/ai-exposure-isnt-squeezing-advertised-pay-in-the-us-its-boosting-it/)（11-13 补；机构研究报告，不是论文）
 - Kuhn, P., & Shen, K. (2013). Gender discrimination in job ads: Evidence from China. *Quarterly Journal of Economics*, 128(1), 287–336. [RePEc](https://ideas.repec.org/a/oup/qjecon/v128y2013i1p287-336.html)
 - Ludwig, J., Mullainathan, S., & Rambachan, A. (2026). Large language models: An applied econometric framework. *Annual Review of Economics*, 18(1), 283–316. NBER Working Paper 33344 (2025). [NBER](https://www.nber.org/papers/w33344)
+- Messing, S. (2026). *Hidden measurement error in LLM pipelines distorts annotation, evaluation, and benchmarking*. arXiv:2604.11581 (NeurIPS 2026). [arXiv](https://arxiv.org/abs/2604.11581)
 - TeBlunthuis, N., Hase, V., & Chan, C.-H. (2024). Misclassification in automated content analysis causes bias in regression. Can we fix it? Yes we can! *Communication Methods and Measures*, 18(3), 278–299. [DOI](https://doi.org/10.1080/19312458.2023.2293713)（11-13 补）
 - Yang, E., & Wang, D. (2026). *Benchmark illusion: Disagreement among LLMs and its scientific consequences*. arXiv:2602.11898. [arXiv](https://arxiv.org/abs/2602.11898)
 - Yin, M., Vu, H., & Persico, C. (2026). *How (un)stable are LLM occupational exposure scores? Evidence from multi-model replication*. NBER Working Paper 35110. [NBER](https://www.nber.org/papers/w35110)
