@@ -25,3 +25,11 @@
 2026-11-12T03:44:42+08:00  c1a453cc42654ffe2bc146972ed493e2fb5f1e72cea32f469689748d276640d7  outputs/e24_rank_gradient.md
 # 2026-11-12T03:45:43+08:00  计划改动 2（探索性，看过 E21–E24 之后追加）：E25 十把尺子之间分档溢价与 ridit 斜率的相对离散度比较；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-12T03:45:43+08:00  ee674bc8b3e9a91f6bf727f90c908a4e07a2478b476250d1bbd7c3a162d53bc2  scripts/e25_ruler_dispersion.py
+# 2026-11-12T03:45:50+08:00  E25 正式结果（跑一次）
+2026-11-12T03:45:50+08:00  f6b576d5c3a1276381e98e864c4c35bb764e21df3fabf870c468ed02ac33bd0b  outputs/e25_ruler_dispersion.json
+2026-11-12T03:45:50+08:00  f6cfb8cafe1931316fbdfcdfe2e7a078c5c358552e96b786f4ed72b520d79211  outputs/e25_ruler_dispersion.md
+# 2026-11-12T08:23:11+08:00  汇总与画图脚本（只读已登记的结果，不做新的回归）；汇总表
+2026-11-12T08:23:11+08:00  1c8c6af2304ab7b77f5e1b85a4ef8c6ee007b33f785c9a2b4b31e53bfcdd0c1a  scripts/e29_summary.py
+2026-11-12T08:23:11+08:00  3f6a07c455513b8d58b8b98d70c06e967fb4bbedbc7d2dc176432d611215de92  scripts/e30_figures.py
+2026-11-12T08:23:11+08:00  1bdab90f2e55fdbb30864638e2d169f4f6b11fc87351fbe25547ddd0d41305bb  outputs/e29_summary.json
+2026-11-12T08:23:11+08:00  1249512fa7428ea356f7f4377c56021cfe5526ca3a061877bad312135321a09f  outputs/e29_summary.md
