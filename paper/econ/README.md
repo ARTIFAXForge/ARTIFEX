@@ -45,6 +45,10 @@
 | `e37_export_docx.py` | 把稿子导出成 Word（pandoc：公式、表格、图、参考文献） |
 | `e38_boundary_decomposition.py` | 探索性：把换尺子带来的溢价差拆到两条分界线上 |
 | `e39_control_propagation.py` | 探索性：资历作控制变量时，换尺子会不会传导到学历、经验年限的系数 |
+| `e40_spotcheck_texts.py` | 原文要求提取的 AI 预检的材料：抽检清单 100 条的原文和提取值（只写到本地 `data/`） |
+| `eexp2.py` | 经验年限提取 v2（只改经验年限）；`python eexp2.py dev` 看开发集，`diff` 看全样本 v1 → v2 的变化 |
+| `e41_fresh_sample.py` | 新样本 100 条上盲评 v1、v2（`texts` 写出待判的分句，`eval` 出结果） |
+| `e41_years_robustness.py` | 稳健性：用 v2 重算用到经验年限的分析（读法 R1–R5 写在脚本开头） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
 | `ereg.py` | 往登记表追加一条 |
 
@@ -73,5 +77,5 @@
 ## 规矩
 
 - **先登记，再看结果**：新增或修改分析，先用 `ereg.py` 登记脚本并推送，再跑 `--final`；每项只跑一次。
-- 已经跑过的 `--final`（e21–e27、e35、e38、e39）不要重跑。
+- 已经跑过的 `--final`（e21–e27、e35、e38、e39、e41_years_robustness）不要重跑。
 - 数据、逐条招聘的内容、按账号的标注信息不进库。

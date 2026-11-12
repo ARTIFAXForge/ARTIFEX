@@ -126,6 +126,25 @@ def main() -> int:
             d = e39["diff"][m][k]
             checks.append((f"控制变量传导 {m} {k}", f"{s(d['d'], 3, True)}"))
             checks.append((f"控制变量传导 {m} {k} 区间", ci(d["lo"], d["hi"])))
+    if os.path.exists(os.path.join(epaths.OUT, "e41_years_robustness.json")):
+        e41, ev = load("e41_years_robustness"), load("e41_extraction_eval")
+        for v in ("v1", "v2"):
+            for key, name in (("bucket_accuracy", "分档准确率"), ("recall", "召回率"), ("precision", "提取到的准确率")):
+                checks.append((f"E41 盲评 {v} {name}", f"{100 * ev['fresh'][v][key]:.0f}%"))
+        g = e41["years_gradient"]
+        checks += [("E41 写明年限条数", f"{g['n']:,}"), ("E41 梯度 3–4", s(g["3-4"]["b"], 3, True)),
+                   ("E41 梯度 5+", s(g["5+"]["b"], 3, True)), ("E41 梯度 0", s(g["0"]["b"]))]
+        for m in ("ds_jul", "glm53_pool"):
+            checks.append((f"E41 高级的平均年限 {m}", f"{e41['level_vs_years'][m]['senior_plus']['years_mean']:.2f}"))
+        by = e41["boundaries"]["by_years"]
+        checks += [("E41 写明 3–4 年条数", f"{by['3-4']['n']:,}"), ("E41 写明 1–2 年条数", f"{by['1-2']['n']:,}")]
+        for m in ("ds_jul", "glm53_pool"):
+            checks.append((f"E41 3–4 年判高级 {m}", f"{100 * by['3-4']['rulers'][m]['senior_plus']:.0f}%"))
+            checks.append((f"E41 1–2 年判中级 {m}", f"{100 * by['1-2']['rulers'][m]['intermediate']:.0f}%"))
+        for m, k in (("glm53_pool", "exp_3_4"), ("b4_pool", "exp_5_plus")):
+            d = e41["propagation"]["diff"][m][k]
+            checks.append((f"E41 传导 {m} {k}", s(d["d"])))
+            checks.append((f"E41 传导 {m} {k} 区间", ci(d["lo"], d["hi"])))
     if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
         e38 = load("e38_boundary_decomposition")["rulers"]
         for m in ("glm53_pool", "b4_pool"):

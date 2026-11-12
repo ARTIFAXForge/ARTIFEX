@@ -117,3 +117,15 @@
 2026-11-13T00:58:32+08:00  caabb333662d4457ddb664527446d8c714711b1ec46f6efad713b2cd38016d56  scripts/eexp2.py
 2026-11-13T00:58:32+08:00  d3e45c3f3945ba8dbd0c45173be14d9628daf3fb3dccc02b8aac8a847483979a  scripts/e41_fresh_sample.py
 2026-11-13T00:58:32+08:00  da46572f4614c98ee77824aded6a431cb34a91ddeb40f8db217b5fb3b9a7fdc9  scripts/e41_years_robustness.py
+# 2026-11-13T01:02:49+08:00  E41a 盲评结果（不涉及工资）：新样本 100 条里 5 条无法判断；v1 分档准确率 70%、召回 69%、提取到的准确率 83%；v2 分别为 90%、89%、97%。逐条判断只在本地（data/e41_fresh_judgments.json，这里登记它的校验值，之后不再改）。
+2026-11-13T01:02:49+08:00  f5f22e7ef674d39ec05be359e28b0f9e35e8e82edeefa05761020c533c5980aa  outputs/e41_extraction_eval.md
+2026-11-13T01:02:49+08:00  fb21cffeee41bc64362c7f84cb04a9701f75da4962c9caf1fcaac78fe3e22cf2  outputs/e41_extraction_eval.json
+2026-11-13T01:02:49+08:00  f8bd9f02b605c39c7be22e57af9b3954195692b150fb3408d2b40c5f51b82499  data/e41_fresh_judgments.json
+# 2026-11-13T01:03:30+08:00  E41b 正式结果（跑一次）：R1、R3、R4、R5 不变；R2 有 3 个「受影响」判断翻转（都在门槛附近：GLM-5.3 的高中及以下、年限未写明，4B 的硕士及以上），按事先的读法记为「变了」。
+2026-11-13T01:03:30+08:00  22376275f2f3e30041db0d9f3a3995ac17b327e9b036e737338fc4442cc834ac  outputs/e41_years_robustness.json
+2026-11-13T01:03:30+08:00  4db5a9d353640b4f51f84e09055762761136ae57ac40da55cf714b445a53bb41  outputs/e41_years_robustness.md
+# 2026-11-13T01:08:38+08:00  E41 写进稿子（第 3.1、4.5、5.2、5.5、5.7、7 节；附录 A、E.9；自审第 14–16 条）；E33 加入 E41 的 22 项（共 200 项）；E40 报告末尾加补记（只加在末尾，指向盲评结果）；重新导出 Word。
+2026-11-13T01:08:38+08:00  337c280caee38432ca78f1a92cfcb394a153f6ab8b9653760e231703c5ce3081  scripts/e33_check_draft_numbers.py
+2026-11-13T01:08:38+08:00  fe3a2aea28f0a6f42bad1c608df08e8eb8488d05eda2e2b5acb817a55d9299aa  outputs/e40_ai_precheck.md
+2026-11-13T01:08:38+08:00  ab7bde8c70606a1e18337e3beaf9b8ba7b1c106357237fbd4c2b8d4d44aed217  draft/draft_v0.md
+2026-11-13T01:08:38+08:00  100f9f10b7dea36c54290cc1f707fcbc8b2c996e7993a4bd595020250378b808  draft/draft_v0_en.md
