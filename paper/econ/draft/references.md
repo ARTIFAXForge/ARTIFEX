@@ -29,8 +29,10 @@
 - Henseke, G., Davies, R., Felstead, A., Gallie, D., Green, F., & Zhou, Y. (2025). *Nine raters, one index: Carrying LLM disagreement into labour-market estimates*. arXiv:2507.22748 (revised 2026). [arXiv](https://arxiv.org/abs/2507.22748)
 - Hershbein, B., & Kahn, L. B. (2018). Do recessions accelerate routine-biased technological change? Evidence from vacancy postings. *American Economic Review*, 108(7), 1737–1772. [AEA](https://www.aeaweb.org/articles?id=10.1257/aer.20161570)
 - Kane, T. J., Rouse, C. E., & Staiger, D. (1999). *Estimating returns to schooling when schooling is misreported*. NBER Working Paper 7235. [NBER](https://www.nber.org/papers/w7235)
+- Kennedy, J. (2026, September 17). *AI exposure isn't squeezing advertised pay in the US — it's boosting it*. Indeed Hiring Lab. [Hiring Lab](https://hiringlab.indeed.com/2026/09/17/ai-exposure-isnt-squeezing-advertised-pay-in-the-us-its-boosting-it/)（11-13 补；机构研究报告，不是论文）
 - Kuhn, P., & Shen, K. (2013). Gender discrimination in job ads: Evidence from China. *Quarterly Journal of Economics*, 128(1), 287–336. [RePEc](https://ideas.repec.org/a/oup/qjecon/v128y2013i1p287-336.html)
 - Ludwig, J., Mullainathan, S., & Rambachan, A. (2026). Large language models: An applied econometric framework. *Annual Review of Economics*, 18(1), 283–316. NBER Working Paper 33344 (2025). [NBER](https://www.nber.org/papers/w33344)
+- TeBlunthuis, N., Hase, V., & Chan, C.-H. (2024). Misclassification in automated content analysis causes bias in regression. Can we fix it? Yes we can! *Communication Methods and Measures*, 18(3), 278–299. [DOI](https://doi.org/10.1080/19312458.2023.2293713)（11-13 补）
 - Zhu, R., & Hardt, D. (2026). *LLMs as economic measurement tools: A framework for multi-label job posting classification*. ROCKWOOL Foundation Research Unit, Study Paper 281. [PDF](https://rockwoolfonden.s3.eu-central-1.amazonaws.com/wp-content/uploads/2026/03/RF_Study-paper_281_LLMs-as-Economic-Measurement-Tools-A-Framework-for-Multi-Label-Job-Posting-Classification_March2026.pdf)
 
 ## 中文文献
