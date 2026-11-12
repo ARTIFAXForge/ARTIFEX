@@ -62,3 +62,8 @@
 2026-11-13T00:04:07+08:00  290232b102df98230dae29453f972e88435f29b79afad58ff2d6015f4af7e749  draft/appendix_C2_skill_rules.md
 # 2026-11-13T00:06:42+08:00  E33：核对初稿数字的脚本（只读已登记的结果和稿子）。11-13 00:08 核对 draft_v0.md：119 项里 118 项原样一致，1 项是写法不同（「低 0.135」对 −0.135）。
 2026-11-13T00:06:42+08:00  dda5a035f7462374bc083ca296c9029399821cd2ba59c59c1e00a54af6af78ab  scripts/e33_check_draft_numbers.py
+# 2026-11-13T00:13:12+08:00  E34：尺子本身的信度（盲标样本上等级的两两一致率，不涉及工资；描述）。计划改动 5（探索性，看过 E21–E34 之后追加）：E35 技能个数的溢价随尺子变多少，读法写在脚本开头；脚本只在打乱工资的预演下跑过一次。
+2026-11-13T00:13:12+08:00  569bef7d5c7264831020c1acfc1e899e13251f8c9435db8160b7cebb2f0d98d3  scripts/e34_ruler_reliability.py
+2026-11-13T00:13:12+08:00  ba0c869d96a954d0e876358bb31f3fc12596a086124fd5ae81eea5c7baffb5df  outputs/e34_ruler_reliability.json
+2026-11-13T00:13:12+08:00  f98573488c024a53dcb7b1781b26265bb67986ae51b174e6141ede8a84ac3932  outputs/e34_ruler_reliability.md
+2026-11-13T00:13:12+08:00  b56cf1e7b723500b86ebb93bab63c67328957a4eba0fc455d5e7b3d654e6f9a9  scripts/e35_skill_count.py
