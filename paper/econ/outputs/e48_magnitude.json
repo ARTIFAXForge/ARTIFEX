@@ -1,0 +1,16 @@
+{
+ "beta_senior_plus": {
+  "b4_pool": 0.7563,
+  "ds_jul": 0.7592,
+  "glm53_pool": 0.6302
+ },
+ "diff_b4_vs_ds": 37,
+ "diff_glm53_vs_ds": 1551,
+ "implied_senior_wage": {
+  "b4_pool": 12782,
+  "ds_jul": 12819,
+  "glm53_pool": 11268
+ },
+ "n_junior_baseline": 1528,
+ "w0_median_junior": 6000
+}

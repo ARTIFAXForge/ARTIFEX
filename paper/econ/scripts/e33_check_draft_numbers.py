@@ -245,6 +245,12 @@ def extra_checks(e21: dict, e22: dict, e25: dict) -> list:
             ("第 6 节 一致率 补等级定义", f"{100 * mv['diff_vs_human']['glm53_deflevel']['agreement']:.0f}%"),
             ("第 6 节 同模型重跑一致率", f"{100 * rerun['agreement']:.0f}%"),
             ("第 6 节 换厂商一致率", f"{100 * e34['matrix_agreement']['ds_jul']['glm53_r1']:.0f}%")]
+    if os.path.exists(os.path.join(epaths.OUT, "e48_magnitude.json")):
+        e48 = load("e48_magnitude")                          # 稿子里写约数：月薪取到百元，差额取到 50 元
+        out += [("E48 初级月薪中位数", f"{e48['w0_median_junior']:,}"),
+                ("E48 隐含高级月薪 基准", f"{round(e48['implied_senior_wage']['ds_jul'], -2):,}"),
+                ("E48 隐含高级月薪 换厂商", f"{round(e48['implied_senior_wage']['glm53_pool'], -2):,}"),
+                ("E48 每月差额", f"{int(round(e48['diff_glm53_vs_ds'] / 50.0) * 50):,}")]
     rid = load("e24_rank_gradient")["pool"]["ridit"]
     rel = sorted(abs(rid[m]["diff_vs_ref"]["d"]) / rid["ds_jul"]["b"] * 100 for m in ("glm53_pool", "b4_pool"))
     out.append(("第 6 节 梯度与基准的差", f"{rel[0]:.0f}% 到 {rel[1]:.0f}%"))
