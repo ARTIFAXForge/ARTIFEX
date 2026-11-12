@@ -50,6 +50,7 @@
 | `e41_fresh_sample.py` | 新样本 100 条上盲评 v1、v2（`texts` 写出待判的分句，`eval` 出结果） |
 | `e41_years_robustness.py` | 稳健性：用 v2 重算用到经验年限的分析（读法 R1–R5 写在脚本开头） |
 | `e42_edu_blind.py` | 学历门槛提取在同一批新样本上的盲评（`texts`、`eval`） |
+| `e43_human_check.py` | 人工抽检的工具：`sheet` 生成本地待填的表，`eval` 算 v1、v2、AI 盲评与人工的一致率，`pair` 算两位标注员之间的一致率（说明见 `docs/人工抽检说明.md`） |
 | `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
 | `ereg.py` | 往登记表追加一条 |
 

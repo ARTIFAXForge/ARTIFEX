@@ -142,3 +142,8 @@
 2026-11-13T04:54:03+08:00  87d65b9f8fb4620a8ff6bb0f12c17285c820b31ec677d683fea96484d0a84ced  draft/draft_v0.md
 2026-11-13T04:54:03+08:00  9bf7b1ea0b493d58080b4a81131ac455e568e0ee7874fecaedc1b76ef296d7ee  draft/draft_v0_en.md
 2026-11-13T04:54:03+08:00  2621fdc3eea5fa94db296034b10fd065fb58a782c1b9379bd223d536f387484e  outputs/e40_ai_precheck.md
+# 2026-11-13T04:56:15+08:00  E43（描述性，不涉及工资）：人工抽检的工具。sheet 生成本地待填的表（E41、E42 同一批 100 条的原文全文，不显示提取值和 AI 判断），eval 算 v1、v2、AI 盲评各自与人工的一致率，pair 算两位标注员之间的一致率。只用 AI 判断冒充人工测过代码（输出写在草稿目录），没有任何人工结果。说明见 docs/人工抽检说明.md。
+2026-11-13T04:56:15+08:00  7494592c80ea914b1fd79ec43be2d28ddcabff4fe0ad7b0a9e649ef8ddbd6dfd  scripts/e43_human_check.py
+2026-11-13T04:56:15+08:00  9d5825eb61c7979b06f71c1d7cb6608557b7153fef377af517ddbc42816b374c  docs/人工抽检说明.md
+# 2026-11-13T04:56:34+08:00  E43 的填表容错：「最少经验年限」只填「无」时报错，请填 0 或空着（只改这一处）。
+2026-11-13T04:56:34+08:00  a29b780e26fa6721e2bc0a261f8809e4b653c2e375f6754ef75dee355d24b016  scripts/e43_human_check.py
