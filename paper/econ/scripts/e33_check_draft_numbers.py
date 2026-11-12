@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""E33 · 核对初稿里的数字：每个数字都从已登记的结果文件里重新取出、按初稿的写法取整，看初稿里有没有这个写法。
+
+只读 outputs/ 的 JSON 和 draft/draft_v0.md，不做新的计算。打印每一项，最后报告对不上的条数。
+用法：python e33_check_draft_numbers.py [稿子路径]
+"""
+from __future__ import annotations
+
+import io
+import json
+import math
+import os
+import sys
+
+sys.stdout.reconfigure(encoding="utf-8")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import epaths  # noqa: E402
+
+
+def load(tag: str) -> dict:
+    return json.load(io.open(os.path.join(epaths.OUT, tag + ".json"), encoding="utf-8"))
+
+
+def s(x: float, nd: int = 3, sign: bool = False) -> str:
+    """按初稿的写法：负号用 U+2212，正号可选。"""
+    t = f"{abs(x):.{nd}f}"
+    if x < 0 and float(t) != 0:
+        return "−" + t
+    return ("+" + t) if sign else t
+
+
+def ci(lo: float, hi: float, nd: int = 3) -> str:
+    return f"[{s(lo, nd, True)}, {s(hi, nd, True)}]"
+
+
+def main() -> int:
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(epaths.ECON, "draft", "draft_v0.md")
+    text = io.open(path, encoding="utf-8").read().replace("-", "−") if False else io.open(path, encoding="utf-8").read()
+    e21, e22, e23, e24, e25, e26, e27, e28, e29 = (load(t) for t in ("e21_pool_rulers", "e22_t5_blind", "e23_dsl_frame", "e24_rank_gradient",
+                                                                    "e25_ruler_dispersion", "e26_cluster_by_firm", "e27_bootstrap_check",
+                                                                    "e28_boundaries_by_years", "e29_summary"))
+    cov = load("panel_coverage")
+    r1, d1 = e21["M1"]["rulers"], e21["M1"]["diff_vs_ds_jul"]
+    checks = [
+        ("M1 基准 中级", s(r1["ds_jul"]["intermediate"]["b"])), ("M1 基准 高级", s(r1["ds_jul"]["senior_plus"]["b"])),
+        ("M1 GLM 中级", s(r1["glm53_pool"]["intermediate"]["b"])), ("M1 GLM 高级", s(r1["glm53_pool"]["senior_plus"]["b"])),
+        ("M1 4B 中级", s(r1["b4_pool"]["intermediate"]["b"])), ("M1 4B 高级", s(r1["b4_pool"]["senior_plus"]["b"])),
+        ("R² 基准", s(r1["ds_jul"]["r2"])), ("R² GLM", s(r1["glm53_pool"]["r2"])), ("R² 4B", s(r1["b4_pool"]["r2"])),
+        ("A1 区间", ci(d1["glm53_pool"]["senior_plus"]["lo"], d1["glm53_pool"]["senior_plus"]["hi"])),
+        ("A2 区间", ci(d1["glm53_pool"]["intermediate"]["lo"], d1["glm53_pool"]["intermediate"]["hi"])),
+        ("A1 差", s(d1["glm53_pool"]["senior_plus"]["d"])), ("A2 差", s(d1["glm53_pool"]["intermediate"]["d"])),
+        ("4B 中级 区间", ci(d1["b4_pool"]["intermediate"]["lo"], d1["b4_pool"]["intermediate"]["hi"])),
+        ("4B 高级 区间", ci(d1["b4_pool"]["senior_plus"]["lo"], d1["b4_pool"]["senior_plus"]["hi"])),
+        ("百分比 基准 高级", f"{e29['premium_percent']['ds_jul']['senior_plus']:.0f}%"),
+        ("百分比 GLM 高级", f"{e29['premium_percent']['glm53_pool']['senior_plus']:.0f}%"),
+        ("企业聚类 A1", ci(e26["pool"]["glm53_vs_ds_jul"]["senior_plus"]["clustered"]["lo"], e26["pool"]["glm53_vs_ds_jul"]["senior_plus"]["clustered"]["hi"])),
+        ("企业聚类 A2", ci(e26["pool"]["glm53_vs_ds_jul"]["intermediate"]["clustered"]["lo"], e26["pool"]["glm53_vs_ds_jul"]["intermediate"]["clustered"]["hi"])),
+        ("企业数", f"{e26['pool']['firms']:,}"),
+        ("自助法 A1", ci(*e27["pool_glm53_vs_ds_jul"]["senior_plus"]["ci_boot"])),
+        ("自助法 A2", ci(*e27["pool_glm53_vs_ds_jul"]["intermediate"]["ci_boot"])),
+        ("全样本 中级", s(e21["full_sample"]["M1"]["rulers"]["ds_jul"]["intermediate"]["b"])),
+        ("全样本 高级", s(e21["full_sample"]["M1"]["rulers"]["ds_jul"]["senior_plus"]["b"])),
+        ("ridit 基准", s(e24["pool"]["ridit"]["ds_jul"]["b"])), ("ridit GLM", s(e24["pool"]["ridit"]["glm53_pool"]["b"])),
+        ("ridit 差 区间", ci(e24["pool"]["ridit"]["glm53_pool"]["diff_vs_ref"]["lo"], e24["pool"]["ridit"]["glm53_pool"]["diff_vs_ref"]["hi"])),
+        ("每档斜率差占比", f"{100 * e24['pool']['step']['glm53_pool']['relative']:.0f}%"),
+        ("B1 区间", ci(e22["primary"]["B1"]["lo"], e22["primary"]["B1"]["hi"])), ("B1 p", f"{e22['primary']['B1']['p']:.3f}"),
+        ("B1 所需盲标", "680"),
+        ("人工两两一致率", f"{100 * e22['human_human']['agreement']:.0f}%"), ("人工两两 κ", f"{e22['human_human']['kappa']:.2f}"),
+        ("人工两两条数", str(e22["human_human"]["both_valid"])),
+        ("补定义 一致率", f"{100 * e22['multiverse']['diff_vs_human']['glm53_deflevel']['agreement']:.0f}%"),
+        ("补定义 高级 差", ci(e22["multiverse"]["diff_vs_human"]["glm53_deflevel"]["senior_plus"]["lo"], e22["multiverse"]["diff_vs_human"]["glm53_deflevel"]["senior_plus"]["hi"])),
+        ("重跑 高级 差", ci(e22["rerun_baseline"]["senior_plus"]["lo"], e22["rerun_baseline"]["senior_plus"]["hi"])),
+        ("离散度 中级", f"{100 * e25['relative_sd']['intermediate']:.1f}%"), ("离散度 高级", f"{100 * e25['relative_sd']['senior_plus']:.1f}%"),
+        ("离散度 ridit", f"{100 * e25['relative_sd']['ridit_slope']:.1f}%"),
+        ("高级溢价范围", f"{s(e25['range']['senior_plus'][0])} 到 {s(e25['range']['senior_plus'][1])}"),
+        ("ridit 范围", f"{s(e25['range']['ridit_slope'][0])} 到 {s(e25['range']['ridit_slope'][1])}"),
+        ("品格出现率 基准", f"{100 * cov['category_share_pool']['ds_jul']['character']:.1f}%"),
+        ("品格出现率 GLM", f"{100 * cov['category_share_pool']['glm53_pool']['character']:.1f}%"),
+        ("S 区间", ci(*e21["soft_vs_tech"]["glm53_pool"]["ci95"])),
+        ("校正后 高级 极差", s(e23["spread_senior_plus"]["dsl"])), ("不校正 高级 极差", s(e23["spread_senior_plus"]["naive"])),
+        ("只用盲标 高级", s(e23["gold_only"]["senior_plus"]["b"])),
+        ("年限梯度 3–4", s(e21["years_gradient"]["3-4"]["b"])), ("年限梯度 5+", s(e21["years_gradient"]["5+"]["b"])),
+        ("年限梯度 0", s(e21["years_gradient"]["0"]["b"])),
+        ("3–4 年 判高级 基准", f"{100 * e28['pool']['by_years']['3-4']['rulers']['ds_jul']['senior_plus']:.0f}%"),
+        ("3–4 年 判高级 GLM", f"{100 * e28['pool']['by_years']['3-4']['rulers']['glm53_pool']['senior_plus']:.0f}%"),
+        ("5+ 年 判高级 基准", f"{100 * e28['pool']['by_years']['5+']['rulers']['ds_jul']['senior_plus']:.0f}%"),
+        ("5+ 年 判高级 GLM", f"{100 * e28['pool']['by_years']['5+']['rulers']['glm53_pool']['senior_plus']:.0f}%"),
+        ("1–2 年 判中级 基准", f"{100 * e28['pool']['by_years']['1-2']['rulers']['ds_jul']['intermediate']:.0f}%"),
+        ("1–2 年 判中级 GLM", f"{100 * e28['pool']['by_years']['1-2']['rulers']['glm53_pool']['intermediate']:.0f}%"),
+        ("盲标 1–2 年 人工判初级", f"{100 * e28['t5']['by_years']['1-2']['rulers']['human']['junior']:.0f}%"),
+        ("盲标 1–2 年 基准判中级", f"{100 * e28['t5']['by_years']['1-2']['rulers']['ds_jul']['intermediate']:.0f}%"),
+    ]
+    for lv, name in (("intern", "实习"), ("junior", "初级"), ("intermediate", "中级"), ("senior_plus", "高级及以上")):
+        for m in ("ds_jul", "glm53_pool", "b4_pool"):
+            checks.append((f"表 1 {m} {name}", f"{100 * e21['level_vs_years'][m][lv]['share']:.1f}"))
+    for cell, (n, y) in {"intermediate|junior": (509, None), "intermediate|intermediate": (1188, None), "intermediate|senior_plus": (375, None),
+                         "junior|junior": (1306, None), "senior_plus|senior_plus": (553, None)}.items():
+        v = e21["cell_means"]["glm53_pool"]["by_cell"][cell]
+        checks.append((f"表 3 {cell} 条数", f"{v['n']:,}"))
+        checks.append((f"表 3 {cell} 均值", f"{v['mean_y']:.3f}"))
+    for c in ("cognitive", "social", "character", "computer", "software"):
+        for m in ("ds_jul", "glm53_pool"):
+            checks.append((f"表 5 {c} {m}", f"{s(e21['M2']['rulers'][m][c]['b'])} ({e21['M2']['rulers'][m][c]['se']:.3f})"))
+    for m in ("human", "ds_jul", "ds_nov", "ds_nov_nothink", "glm47_r1", "glm53_r1", "glm53_r2", "glm53_newpipe", "glm53_deflevel", "glm47_deflevel", "b4_r1"):
+        r = e22["multiverse"]["rulers"][m]
+        checks.append((f"表 4 {m} 高级", f"{s(r['senior_plus']['b'])} ({r['senior_plus']['se']:.3f})"))
+        checks.append((f"表 4 {m} ridit", f"{e25['rulers'][m]['ridit_slope']:.3f}"))
+    for fam in ("ds_jul", "glm53", "b4"):
+        for k in ("naive", "dsl"):
+            v = e23["rulers"][fam][k]["senior_plus"]
+            checks.append((f"表 6 {fam} {k}", f"{s(v['b'])} ({v['se']:.3f})"))
+    bad = 0
+    for label, want in checks:
+        ok = want in text
+        bad += not ok
+        print(("  ok  " if ok else "  ✗✗  ") + f"{label:28s} {want}")
+    print(f"\n共 {len(checks)} 项，初稿里找不到的 {bad} 项")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
