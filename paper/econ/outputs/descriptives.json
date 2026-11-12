@@ -1,0 +1,59 @@
+{
+  "n": 13444,
+  "monthly_wage_median": 7746,
+  "monthly_wage_p10_p90": [
+    4899,
+    16125
+  ],
+  "level_share": {
+    "intern": 0.0129,
+    "junior": 0.3388,
+    "intermediate": 0.4876,
+    "senior": 0.1575,
+    "expert": 0.0032
+  },
+  "skills_per_posting_mean": 10.09,
+  "required_share_of_skills": 0.9198,
+  "has_ai_share": 0.021,
+  "has_programming_share": 0.0503,
+  "edu_req_found_share": 0.6752,
+  "edu_req_dist": {
+    "0": 0.0033,
+    "1": 0.0002,
+    "2": 0.0231,
+    "3": 0.3625,
+    "4": 0.266,
+    "5": 0.0185,
+    "6": 0.0015,
+    "None": 0.3248
+  },
+  "exp_found_share": 0.4648,
+  "exp_years_median_when_found": 2,
+  "age_limit_share": 0.0548,
+  "gender_limit_share": 0.0001,
+  "appearance_share": 0.0199,
+  "hukou_share": 0.0002,
+  "human_level_ui_n": 1267,
+  "in_t5_n": 209,
+  "in_t5_frame_n": 716,
+  "in_4b_train_n": 8784,
+  "cities": 213,
+  "fields": 31,
+  "t5_design": {
+    "strata": 12,
+    "alloc": {
+      "专业与商务服务": 147,
+      "信息技术与互联网": 75,
+      "交通运输与物流": 34,
+      "医疗健康与生物医药": 5,
+      "其他/综合": 16,
+      "建筑与房地产": 7,
+      "制造业与工业": 11,
+      "教育与科研": 1,
+      "电子/半导体与通信": 1,
+      "商贸与跨境": 1,
+      "消费品与零售": 1,
+      "金融": 1
+    }
+  }
+}

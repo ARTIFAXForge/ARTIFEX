@@ -1,0 +1,260 @@
+{
+ "human_vs_human": {
+  "agreement": 0.732,
+  "kappa": 0.536,
+  "n": 41
+ },
+ "human_vs_models": {
+  "b4_r1": {
+   "agreement": 0.744,
+   "kappa": 0.607
+  },
+  "ds_jul": {
+   "agreement": 0.685,
+   "kappa": 0.522
+  },
+  "ds_nov": {
+   "agreement": 0.739,
+   "kappa": 0.599
+  },
+  "ds_nov_nothink": {
+   "agreement": 0.759,
+   "kappa": 0.617
+  },
+  "glm47_deflevel": {
+   "agreement": 0.675,
+   "kappa": 0.512
+  },
+  "glm47_r1": {
+   "agreement": 0.675,
+   "kappa": 0.452
+  },
+  "glm53_deflevel": {
+   "agreement": 0.872,
+   "kappa": 0.793
+  },
+  "glm53_newpipe": {
+   "agreement": 0.704,
+   "kappa": 0.545
+  },
+  "glm53_r1": {
+   "agreement": 0.67,
+   "kappa": 0.503
+  },
+  "glm53_r2": {
+   "agreement": 0.66,
+   "kappa": 0.493
+  }
+ },
+ "key_pairs": [
+  {
+   "a": "glm53_r1",
+   "agreement": 0.788,
+   "b": "glm53_r2",
+   "kappa": 0.691,
+   "label": "同一模型跑两次（GLM-5.3）"
+  },
+  {
+   "a": "ds_jul",
+   "agreement": 0.847,
+   "b": "ds_nov",
+   "kappa": 0.757,
+   "label": "同名更新（DeepSeek 7 月 → 11 月）"
+  },
+  {
+   "a": "ds_nov",
+   "agreement": 0.857,
+   "b": "ds_nov_nothink",
+   "kappa": 0.782,
+   "label": "同一模型名，开不开思考（DeepSeek 11 月）"
+  },
+  {
+   "a": "glm47_r1",
+   "agreement": 0.606,
+   "b": "glm53_r1",
+   "kappa": 0.406,
+   "label": "同厂商升级（GLM-4.7 → GLM-5.3）"
+  },
+  {
+   "a": "ds_jul",
+   "agreement": 0.709,
+   "b": "glm53_r1",
+   "kappa": 0.565,
+   "label": "换厂商（DeepSeek 7 月 → GLM-5.3）"
+  },
+  {
+   "a": "ds_jul",
+   "agreement": 0.828,
+   "b": "b4_r1",
+   "kappa": 0.728,
+   "label": "蒸馏的后继（DeepSeek 7 月 → 4B）"
+  },
+  {
+   "a": "glm53_r1",
+   "agreement": 0.768,
+   "b": "glm53_newpipe",
+   "kappa": 0.659,
+   "label": "流程升级（GLM-5.3）"
+  },
+  {
+   "a": "glm53_deflevel",
+   "agreement": 0.67,
+   "b": "glm47_deflevel",
+   "kappa": 0.509,
+   "label": "两个模型都补等级定义（GLM-5.3 对 GLM-4.7）"
+  },
+  {
+   "a": "glm53_r1",
+   "agreement": 0.606,
+   "b": "glm47_r1",
+   "kappa": 0.406,
+   "label": "两个模型都不补定义（GLM-5.3 对 GLM-4.7）"
+  }
+ ],
+ "matrix_agreement": {
+  "b4_r1": {
+   "b4_r1": 1.0,
+   "ds_jul": 0.828,
+   "ds_nov": 0.882,
+   "ds_nov_nothink": 0.837,
+   "glm47_deflevel": 0.709,
+   "glm47_r1": 0.626,
+   "glm53_deflevel": 0.719,
+   "glm53_newpipe": 0.764,
+   "glm53_r1": 0.773,
+   "glm53_r2": 0.828,
+   "human": 0.744
+  },
+  "ds_jul": {
+   "b4_r1": 0.828,
+   "ds_jul": 1.0,
+   "ds_nov": 0.847,
+   "ds_nov_nothink": 0.764,
+   "glm47_deflevel": 0.616,
+   "glm47_r1": 0.567,
+   "glm53_deflevel": 0.7,
+   "glm53_newpipe": 0.695,
+   "glm53_r1": 0.709,
+   "glm53_r2": 0.788,
+   "human": 0.685
+  },
+  "ds_nov": {
+   "b4_r1": 0.882,
+   "ds_jul": 0.847,
+   "ds_nov": 1.0,
+   "ds_nov_nothink": 0.857,
+   "glm47_deflevel": 0.685,
+   "glm47_r1": 0.621,
+   "glm53_deflevel": 0.714,
+   "glm53_newpipe": 0.764,
+   "glm53_r1": 0.773,
+   "glm53_r2": 0.808,
+   "human": 0.739
+  },
+  "ds_nov_nothink": {
+   "b4_r1": 0.837,
+   "ds_jul": 0.764,
+   "ds_nov": 0.857,
+   "ds_nov_nothink": 1.0,
+   "glm47_deflevel": 0.709,
+   "glm47_r1": 0.704,
+   "glm53_deflevel": 0.778,
+   "glm53_newpipe": 0.764,
+   "glm53_r1": 0.768,
+   "glm53_r2": 0.793,
+   "human": 0.759
+  },
+  "glm47_deflevel": {
+   "b4_r1": 0.709,
+   "ds_jul": 0.616,
+   "ds_nov": 0.685,
+   "ds_nov_nothink": 0.709,
+   "glm47_deflevel": 1.0,
+   "glm47_r1": 0.695,
+   "glm53_deflevel": 0.67,
+   "glm53_newpipe": 0.729,
+   "glm53_r1": 0.7,
+   "glm53_r2": 0.714,
+   "human": 0.675
+  },
+  "glm47_r1": {
+   "b4_r1": 0.626,
+   "ds_jul": 0.567,
+   "ds_nov": 0.621,
+   "ds_nov_nothink": 0.704,
+   "glm47_deflevel": 0.695,
+   "glm47_r1": 1.0,
+   "glm53_deflevel": 0.68,
+   "glm53_newpipe": 0.645,
+   "glm53_r1": 0.606,
+   "glm53_r2": 0.626,
+   "human": 0.675
+  },
+  "glm53_deflevel": {
+   "b4_r1": 0.719,
+   "ds_jul": 0.7,
+   "ds_nov": 0.714,
+   "ds_nov_nothink": 0.778,
+   "glm47_deflevel": 0.67,
+   "glm47_r1": 0.68,
+   "glm53_deflevel": 1.0,
+   "glm53_newpipe": 0.675,
+   "glm53_r1": 0.66,
+   "glm53_r2": 0.645,
+   "human": 0.872
+  },
+  "glm53_newpipe": {
+   "b4_r1": 0.764,
+   "ds_jul": 0.695,
+   "ds_nov": 0.764,
+   "ds_nov_nothink": 0.764,
+   "glm47_deflevel": 0.729,
+   "glm47_r1": 0.645,
+   "glm53_deflevel": 0.675,
+   "glm53_newpipe": 1.0,
+   "glm53_r1": 0.768,
+   "glm53_r2": 0.754,
+   "human": 0.704
+  },
+  "glm53_r1": {
+   "b4_r1": 0.773,
+   "ds_jul": 0.709,
+   "ds_nov": 0.773,
+   "ds_nov_nothink": 0.768,
+   "glm47_deflevel": 0.7,
+   "glm47_r1": 0.606,
+   "glm53_deflevel": 0.66,
+   "glm53_newpipe": 0.768,
+   "glm53_r1": 1.0,
+   "glm53_r2": 0.788,
+   "human": 0.67
+  },
+  "glm53_r2": {
+   "b4_r1": 0.828,
+   "ds_jul": 0.788,
+   "ds_nov": 0.808,
+   "ds_nov_nothink": 0.793,
+   "glm47_deflevel": 0.714,
+   "glm47_r1": 0.626,
+   "glm53_deflevel": 0.645,
+   "glm53_newpipe": 0.754,
+   "glm53_r1": 0.788,
+   "glm53_r2": 1.0,
+   "human": 0.66
+  },
+  "human": {
+   "b4_r1": 0.744,
+   "ds_jul": 0.685,
+   "ds_nov": 0.739,
+   "ds_nov_nothink": 0.759,
+   "glm47_deflevel": 0.675,
+   "glm47_r1": 0.675,
+   "glm53_deflevel": 0.872,
+   "glm53_newpipe": 0.704,
+   "glm53_r1": 0.67,
+   "glm53_r2": 0.66,
+   "human": 1.0
+  }
+ },
+ "n": 203
+}

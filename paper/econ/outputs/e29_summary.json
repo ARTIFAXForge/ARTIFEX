@@ -1,0 +1,66 @@
+{
+ "b1_required_gold": {
+  "for_difference": {
+   "0.077": 1788,
+   "0.1": 1060,
+   "0.1249": 680
+  },
+  "n0": 205,
+  "se0": 0.0812
+ },
+ "premium_percent": {
+  "b4_pool": {
+   "intermediate": 36.2,
+   "senior_plus": 113.0
+  },
+  "ds_jul": {
+   "intermediate": 36.4,
+   "senior_plus": 113.7
+  },
+  "glm53_pool": {
+   "intermediate": 28.4,
+   "senior_plus": 87.8
+  }
+ },
+ "tests": {
+  "A1": {
+   "coef": "senior_plus",
+   "d": -0.129,
+   "ds_jul_b": 0.7592,
+   "hi": -0.1008,
+   "lo": -0.1572,
+   "material": true,
+   "p": 2.88e-19,
+   "p_holm": 8.64e-19,
+   "relative": 0.17,
+   "se": 0.0144,
+   "significant_holm": true
+  },
+  "A2": {
+   "coef": "intermediate",
+   "d": -0.0605,
+   "ds_jul_b": 0.3107,
+   "hi": -0.0373,
+   "lo": -0.0837,
+   "material": true,
+   "p": 3.3e-07,
+   "p_holm": 6.6e-07,
+   "relative": 0.195,
+   "se": 0.0118,
+   "significant_holm": true
+  },
+  "B1": {
+   "coef": "senior_plus",
+   "d": 0.1249,
+   "hi": 0.2841,
+   "human_b": 0.6125,
+   "lo": -0.0342,
+   "material": false,
+   "p": 0.124,
+   "p_holm": 0.124,
+   "relative": 0.204,
+   "se": 0.0812,
+   "significant_holm": false
+  }
+ }
+}

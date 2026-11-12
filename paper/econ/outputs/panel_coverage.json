@@ -1,0 +1,66 @@
+{
+ "category_share_pool": {
+  "b4_pool": {
+   "character": 0.5705,
+   "cognitive": 0.8688,
+   "computer": 0.2992,
+   "customer_service": 0.2092,
+   "financial": 0.1,
+   "language": 0.1156,
+   "people_management": 0.2294,
+   "project_management": 0.033,
+   "social": 0.7399,
+   "software": 0.1456,
+   "writing": 0.1463
+  },
+  "ds_jul": {
+   "character": 0.5421,
+   "cognitive": 0.8578,
+   "computer": 0.3004,
+   "customer_service": 0.1908,
+   "financial": 0.0819,
+   "language": 0.1133,
+   "people_management": 0.2241,
+   "project_management": 0.0375,
+   "social": 0.7259,
+   "software": 0.1433,
+   "writing": 0.1438
+  },
+  "glm53_pool": {
+   "character": 0.3592,
+   "cognitive": 0.8413,
+   "computer": 0.2897,
+   "customer_service": 0.2043,
+   "financial": 0.1073,
+   "language": 0.1126,
+   "people_management": 0.2308,
+   "project_management": 0.0295,
+   "social": 0.735,
+   "software": 0.1568,
+   "writing": 0.1426
+  }
+ },
+ "exp_stated_share_pool": 0.4211,
+ "panel_rows": 13444,
+ "pay_number_share_all": 0.0774,
+ "pay_number_share_pool": 0.1017,
+ "pool_three_rulers": 4298,
+ "pool_with_wage": 4301,
+ "t17_check": "与 t17.parse_export 逐条比对等级：300 条任务，不一致 0 条",
+ "t5_frame_with_wage": 716,
+ "t5_rulers_valid_n": {
+  "b4_r1": 205,
+  "ds_jul": 205,
+  "ds_nov": 205,
+  "ds_nov_nothink": 205,
+  "glm47_deflevel": 203,
+  "glm47_r1": 205,
+  "glm53_deflevel": 205,
+  "glm53_newpipe": 205,
+  "glm53_r1": 205,
+  "glm53_r2": 205
+ },
+ "t5_with_wage": 209,
+ "t5_with_wage_double_labelled": 49,
+ "t5_with_wage_valid_human_level": 205
+}

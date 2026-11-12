@@ -1,0 +1,98 @@
+{
+ "D_intermediate_minus_ridit": {
+  "D": 0.064,
+  "ci95": [
+   0.0095,
+   0.3043
+  ],
+  "share_boot_positive": 0.984
+ },
+ "D_senior_minus_ridit": {
+  "D": 0.036,
+  "ci95": [
+   -0.0081,
+   0.1155
+  ],
+  "share_boot_positive": 0.952
+ },
+ "boot": 2000,
+ "dry": false,
+ "n": 203,
+ "range": {
+  "intermediate": [
+   0.2568,
+   0.3837
+  ],
+  "ridit_slope": [
+   1.0129,
+   1.1659
+  ],
+  "senior_plus": [
+   0.5677,
+   0.7346
+  ]
+ },
+ "relative_sd": {
+  "intermediate": 0.1107,
+  "ridit_slope": 0.0467,
+  "senior_plus": 0.0827
+ },
+ "rulers": {
+  "b4_r1": {
+   "intermediate": 0.3686,
+   "ridit_slope": 1.0864,
+   "senior_plus": 0.6477
+  },
+  "ds_jul": {
+   "intermediate": 0.3837,
+   "ridit_slope": 1.09,
+   "senior_plus": 0.7346
+  },
+  "ds_nov": {
+   "intermediate": 0.368,
+   "ridit_slope": 1.0129,
+   "senior_plus": 0.5991
+  },
+  "ds_nov_nothink": {
+   "intermediate": 0.3602,
+   "ridit_slope": 1.1294,
+   "senior_plus": 0.6724
+  },
+  "glm47_deflevel": {
+   "intermediate": 0.3563,
+   "ridit_slope": 1.1163,
+   "senior_plus": 0.5677
+  },
+  "glm47_r1": {
+   "intermediate": 0.3587,
+   "ridit_slope": 1.1659,
+   "senior_plus": 0.6592
+  },
+  "glm53_deflevel": {
+   "intermediate": 0.2883,
+   "ridit_slope": 1.0256,
+   "senior_plus": 0.6201
+  },
+  "glm53_newpipe": {
+   "intermediate": 0.2568,
+   "ridit_slope": 1.0158,
+   "senior_plus": 0.5837
+  },
+  "glm53_r1": {
+   "intermediate": 0.3256,
+   "ridit_slope": 1.1027,
+   "senior_plus": 0.6851
+  },
+  "glm53_r2": {
+   "intermediate": 0.3405,
+   "ridit_slope": 1.0786,
+   "senior_plus": 0.6366
+  },
+  "human": {
+   "intermediate": 0.3605,
+   "ridit_slope": 1.0899,
+   "senior_plus": 0.6105
+  }
+ },
+ "tag": "e25_ruler_dispersion"
+}

@@ -1,0 +1,58 @@
+# paper/econ：经济学论文的工作目录
+
+用 ARTIFEX 的招聘数据写一篇经济学论文：**同一批招聘、同一个工资，换一个读招聘的大模型，工资溢价的估计变多少**。
+分支 `paper/econ` 从 CS 论文的分支 `paper/workspace` 分出，复用它的抽取结果、验证池和 T5 盲标。**不合并到 main。**
+
+## 先看什么
+
+| 文件 | 内容 |
+|---|---|
+| `docs/写作方案.md` | 这篇论文是什么、故事线、章节和图表、投稿、还差什么 |
+| `outputs/results_summary.md` | 结果综述：登记的检验、次要分析、探索性分析、还不能说的 |
+| `draft/draft_v0.md` | 论文初稿：数据、方法、结果三节已成文；引言、文献、讨论、结论是 AI 初稿，要作者改写；附录 A、B–D、C2、E 在同一目录 |
+| `plans/analysis_plan_v2.md` | 分析计划（2026-11-12 03:41 登记，之后才跑正式结果） |
+| `registry/plan_sha256.txt` | 登记表：计划、脚本、数据、结果文件的 SHA-256 和时间，只追加 |
+
+## 目录
+
+| 目录 | 内容 | 进不进库 |
+|---|---|---|
+| `scripts/` | 分析脚本（见下） | 进 |
+| `registry/` | 登记表 | 进 |
+| `plans/`、`outputs/`、`draft/`、`docs/`、`figures/` | 计划、结果、稿子、方案、图 | 负责人审过再进 |
+| `data/` | 分析样本、多把尺子的面板（逐条招聘的工资和读数） | 不进 |
+
+## 脚本
+
+| 脚本 | 做什么 |
+|---|---|
+| `epaths.py`、`elib.py` | 路径；共用工具（设计矩阵、OLS 与影响函数、配对差、自助法、检验） |
+| `e04_build_dataset.py`、`ewage.py` | 从原始输入建带工资的分析样本（工资换算、原文的学历和年限、T5 抽样设计的重建） |
+| `e20_build_panel.py` | 建面板：每条带工资的招聘，带上各把尺子读出的等级和技能类别。不做工资分析 |
+| `e21_pool_rulers.py` | 验证池：三把尺子的等级溢价、技能溢价、稳健性（登记的检验 A1、A2） |
+| `e22_t5_blind.py` | 盲标样本：人工与十把尺子（登记的检验 B1） |
+| `e23_dsl_frame.py` | T5 抽样框内用盲标校正 |
+| `e24_rank_gradient.py`、`e25_ruler_dispersion.py` | 探索性：按排序换算的工资梯度；十把尺子之间的离散度 |
+| `e26_cluster_by_firm.py`、`e27_bootstrap_check.py` | 稳健性：标准误按企业聚类；配对自助法核对解析的区间 |
+| `e28_boundaries_by_years.py` | 原文写明同样年限的招聘，各把尺子判成什么等级（只看读数，不涉及工资） |
+| `e29_summary.py`、`e30_figures.py` | 汇总（Holm 校正、盲标样本量）；画图（图 1–4，中英文） |
+| `e31_appendix_tables.py`、`e32_skill_rules_table.py` | 从已登记的结果拼附录全表；从 CS 论文的规则代码生成技能归类表 |
+| `e33_check_draft_numbers.py` | 核对稿子里的数字是否和已登记的结果一致（改稿后都要跑一遍） |
+| `e34_ruler_reliability.py` | 尺子本身的信度：盲标样本上各把尺子两两之间的等级一致率（不涉及工资） |
+| `e35_skill_count.py` | 探索性：「要求几项技能」这一计数变量的系数随尺子变多少 |
+| `mecorr.py` | 校正方法：DSL 式、PPI 式；`python mecorr.py` 做合成数据自检 |
+| `ereg.py` | 往登记表追加一条 |
+
+## 怎么跑
+
+1. 复制 `local_paths.example.json` 为 `local_paths.json`，把 `cs_paper_root` 指到存有 CS 论文数据的 `paper/` 目录。
+2. 用后端的 Python，在 `paper/econ/scripts` 下运行。画图要 matplotlib。
+3. 每支分析脚本有两种模式：
+   - `--dry`：工资在样本内随机打乱，只用来检查代码；
+   - `--final`：真实工资。结果文件已存在就拒绝重跑。
+
+## 规矩
+
+- **先登记，再看结果**：新增或修改分析，先用 `ereg.py` 登记脚本并推送，再跑 `--final`；每项只跑一次。
+- 已经跑过的 `--final`（e21–e27、e35）不要重跑。
+- 数据、逐条招聘的内容、按账号的标注信息不进库。
