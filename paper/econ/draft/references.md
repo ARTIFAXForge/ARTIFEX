@@ -24,6 +24,7 @@
 - Fong, C., & Tyler, M. (2021). Machine learning predictions as regression covariates. *Political Analysis*, 29(4), 467–484. [Cambridge](https://www.cambridge.org/core/journals/political-analysis/article/abs/machine-learning-predictions-as-regression-covariates/462A74A46A97C20A17CF640BDA72B826)
 - Gillen, B., Snowberg, E., & Yariv, L. (2019). Experimenting with measurement error: Techniques with applications to the Caltech Cohort Study. *Journal of Political Economy*, 127(5), 1826–1863. [NBER](https://www.nber.org/papers/w21517)
 - Haider, S. J., & Stephens, M., Jr. (2025). Correcting for misclassified binary regressors using instrumental variables. *Journal of Business & Economic Statistics*, 43(3), 592–602. [DOI](https://doi.org/10.1080/07350015.2024.2415102)
+- Hansen, A. L. (2026). *Validating large language model annotations*. Finance and Economics Discussion Series 2026-020, Board of Governors of the Federal Reserve System. https://doi.org/10.17016/FEDS.2026.020 [Federal Reserve](https://www.federalreserve.gov/econres/feds/files/2026020pap.pdf)
 - Hansen, S., Lambert, P. J., Bloom, N., Davis, S. J., Sadun, R., & Taska, B. (2023). *Remote work across jobs, companies, and space*. NBER Working Paper 31007 (revised 2026). [NBER](https://www.nber.org/papers/w31007)
 - Helleseter, M. D., Kuhn, P., & Shen, K. (2020). The age twist in employers' gender requests: Evidence from four job boards. *Journal of Human Resources*, 55(2), 428–469. [NBER](https://www.nber.org/papers/w22187)
 - Henseke, G., Davies, R., Felstead, A., Gallie, D., Green, F., & Zhou, Y. (2025). *Nine raters, one index: Carrying LLM disagreement into labour-market estimates*. arXiv:2507.22748 (revised 2026). [arXiv](https://arxiv.org/abs/2507.22748)
@@ -33,6 +34,8 @@
 - Kuhn, P., & Shen, K. (2013). Gender discrimination in job ads: Evidence from China. *Quarterly Journal of Economics*, 128(1), 287–336. [RePEc](https://ideas.repec.org/a/oup/qjecon/v128y2013i1p287-336.html)
 - Ludwig, J., Mullainathan, S., & Rambachan, A. (2026). Large language models: An applied econometric framework. *Annual Review of Economics*, 18(1), 283–316. NBER Working Paper 33344 (2025). [NBER](https://www.nber.org/papers/w33344)
 - TeBlunthuis, N., Hase, V., & Chan, C.-H. (2024). Misclassification in automated content analysis causes bias in regression. Can we fix it? Yes we can! *Communication Methods and Measures*, 18(3), 278–299. [DOI](https://doi.org/10.1080/19312458.2023.2293713)（11-13 补）
+- Yang, E., & Wang, D. (2026). *Benchmark illusion: Disagreement among LLMs and its scientific consequences*. arXiv:2602.11898. [arXiv](https://arxiv.org/abs/2602.11898)
+- Yin, M., Vu, H., & Persico, C. (2026). *How (un)stable are LLM occupational exposure scores? Evidence from multi-model replication*. NBER Working Paper 35110. [NBER](https://www.nber.org/papers/w35110)
 - Zhu, R., & Hardt, D. (2026). *LLMs as economic measurement tools: A framework for multi-label job posting classification*. ROCKWOOL Foundation Research Unit, Study Paper 281. [PDF](https://rockwoolfonden.s3.eu-central-1.amazonaws.com/wp-content/uploads/2026/03/RF_Study-paper_281_LLMs-as-Economic-Measurement-Tools-A-Framework-for-Multi-Label-Job-Posting-Classification_March2026.pdf)
 
 ## 中文文献
