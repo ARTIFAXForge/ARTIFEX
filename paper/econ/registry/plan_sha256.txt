@@ -33,3 +33,6 @@
 2026-11-12T08:23:11+08:00  3f6a07c455513b8d58b8b98d70c06e967fb4bbedbc7d2dc176432d611215de92  scripts/e30_figures.py
 2026-11-12T08:23:11+08:00  1bdab90f2e55fdbb30864638e2d169f4f6b11fc87351fbe25547ddd0d41305bb  outputs/e29_summary.json
 2026-11-12T08:23:11+08:00  1249512fa7428ea356f7f4377c56021cfe5526ca3a061877bad312135321a09f  outputs/e29_summary.md
+# 2026-11-12T08:29:13+08:00  计划改动 3（稳健性，看过 E21–E25 之后追加）：E26 把登记的三项检验的标准误改成按企业聚类；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
+2026-11-12T08:29:13+08:00  2b74eb72dfb87b55beb331fc013fd65dceeecb1655bccf8738f1cf50ea98ad7b  scripts/e26_cluster_by_firm.py
+2026-11-12T08:29:13+08:00  2ba7e00d0373df4534221866c0b4ce6c2a46b20e5df1df47d9293794f948aebf  data/firm_ids.jsonl
