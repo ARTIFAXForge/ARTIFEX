@@ -65,7 +65,7 @@ Skills are grouped into the categories of Deming and Kahn (2018), namely cogniti
 
 The blind-coded sample consists of 300 postings drawn from a sampling frame by industry strata with known probabilities. Coders saw only the posting, never any model output, and followed a written protocol to assign a level and list skills; "insufficient evidence" was one of the options. Of the 300, 209 carry a wage, and the first coder gave a valid level for **205**; 49 were coded independently by two coders.
 
-The 4 postings coded as "insufficient evidence" are treated as non-response, and weights are adjusted for the response rate within industry strata.
+The four postings coded as "insufficient evidence" are treated as non-response, and weights are adjusted for the response rate within industry strata.
 
 ### 3.4 Three analysis samples
 
@@ -143,7 +143,7 @@ Under the baseline ruler, senior-or-above positions pay 0.759 log points more th
 
 Two points stand out. First, the two regressions fit equally well (R² 0.396 and 0.394). A researcher using either ruler would obtain a well-fitting regression with plausible signs and magnitudes, and nothing in the regression itself would reveal that another ruler gives a different number. Second, the small model distilled from the baseline ruler's output reproduces the baseline coefficients, although the level distribution it reads differs (Table 1). Figure 1 shows the three rulers' level shares, premia by level and rank-based gradients together.
 
-The result is not sensitive to the specification. Adding education and experience requirements, using the lower or upper bound of the wage range, dropping postings whose text mentions pay figures, using only postings that state or that do not state years of experience, using only the three largest cities, or adding skill categories, the difference ranges from −0.099 to −0.143 for senior-or-above and from −0.037 to −0.073 for intermediate, and no confidence interval includes zero (Appendix B).
+The result is not sensitive to the specification. Across specifications that add education and experience requirements, use the lower or upper bound of the wage range, drop postings whose text mentions pay figures, use only postings that state (or do not state) years of experience, use only the three largest cities, or add skill categories, the difference ranges from −0.099 to −0.143 for senior-or-above and from −0.037 to −0.073 for intermediate, and no confidence interval includes zero (Appendix B).
 
 The robustness checks added afterwards point the same way. Clustering standard errors by firm leaves the intervals almost unchanged ([−0.158, −0.100] and [−0.084, −0.037]); the 4,298 postings come from 4,164 firms, and no two of them have the same text. A paired bootstrap over postings with 2,000 replications gives [−0.157, −0.104] and [−0.085, −0.037]. Rerunning the three specifications that involve experience (adding education and experience, only postings that state years, only postings that do not) with the improved extraction (v2) gives senior-or-above differences of −0.099, −0.127 and −0.123 and intermediate differences of −0.032, −0.074 and −0.041, all with intervals excluding zero (last three rows of Appendix B). Dropping one industry at a time (15 runs) leaves the senior-or-above difference between −0.133 and −0.124 and the intermediate difference between −0.068 and −0.054, all with intervals excluding zero. The vendor switch reads more postings as intern (4.4% against 1.6%); merging intern into the junior base group gives −0.121 [−0.148, −0.093] for senior-or-above and −0.052 [−0.074, −0.030] for intermediate.
 
@@ -159,7 +159,7 @@ The second vendor's model draws both junior and senior-or-above more widely: jun
 | Intermediate | 1,188 | 9.033 |
 | Senior or above | 375 | 9.236 |
 
-Notes: Another 6 are read as intern. For reference, the 1,306 postings both rulers read as junior have a mean of 8.726, and the 553 both read as senior-or-above have 9.546.
+Notes: Another six are read as intern. For reference, the 1,306 postings both rulers read as junior have a mean of 8.726, and the 553 both read as senior-or-above have 9.546.
 
 The years of experience stated in the text provide a direct comparison (Figure 4). Of the 516 postings that state three to four years, the baseline ruler reads 13% as senior-or-above and the vendor switch 33%; of the 310 that state five years or more, 76% and 93%; of the 773 that state one to two years, 49% and 37% are read as intermediate. Among the 88 blind-coded postings that state years, human coders read 94% of those stating one to two years as junior, while the baseline ruler reads 46% of them as intermediate. Taking the year rule written in the coding protocol as a reference (new graduates or one to two years: junior; three to four years: intermediate; five to seven years: senior), the baseline ruler reads upwards at the one-to-two-year boundary and the vendor switch reads upwards at the three-to-four-year boundary: each departs from the rule at a different boundary. Rerunning with the improved experience extraction (v2, Section 3.1) leaves the pattern unchanged: of the 662 postings that state three to four years, the baseline ruler reads 13% as senior-or-above and the vendor switch 36%; of the 1,034 that state one to two years, 50% and 38% are read as intermediate.
 
@@ -234,7 +234,7 @@ Count variables behave differently (exploratory). Many studies measure the skill
 
 ### 5.5 Seniority as a control: switching rulers carries over to other coefficients
 
-In many studies seniority is only a control and the coefficients of interest are others, as in the Hiring Lab example in Section 1. We take as the variables of interest the education and experience requirements stated in the text, which are extracted with regular expressions and pass through no model, and compare the three rulers in regressions that control for seniority (and for city and industry) (exploratory, Table 6).
+In many studies seniority is only a control and the coefficients of interest are others, as in the Hiring Lab example in Section 1. We take as the variables of interest the education and experience requirements stated in the text, which are extracted with regular expressions and pass through no model, and compare the three rulers in regressions that control for seniority, city and industry (exploratory, Table 6).
 
 **Table 6. Coefficients on education and experience requirements when controlling for seniority (validation pool)**
 
