@@ -85,3 +85,11 @@
 2026-11-13T00:26:33+08:00  ddb89f3fe2c3bd20fea8905b40704da2a8d0b07d2977be0a3ba97c66718d9e7e  draft/draft_v0_en.docx
 # 2026-11-13T00:28:14+08:00  计划改动 6（探索性，看过 E21–E37 之后追加）：E38 把换尺子带来的溢价差拆到两条分界线上（混合尺子；配对自助法）；预期写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-13T00:28:14+08:00  6f9142a818436e8f3cea012dcb31a3f75dcb872e7e1dc41a33d7dea5163a29da  scripts/e38_boundary_decomposition.py
+# 2026-11-13T00:28:56+08:00  E38 正式结果（跑一次）
+2026-11-13T00:28:56+08:00  0ace287394ff31fc09b5fb107155784eca1f8d18a29d7f07d885aeb6c6977274  outputs/e38_boundary_decomposition.json
+2026-11-13T00:28:56+08:00  c997d44d880074ca3f644311ab681f4eaa3c49ad6e2284f7e7646a8e135773c0  outputs/e38_boundary_decomposition.md
+# 2026-11-13T00:31:18+08:00  E38 正式结果已登记；数字核对脚本 E33 加入表 3b、取整为 0 的数多写一位；Word 导出脚本 E37 按列内容分配列宽。核对：中文稿 158 项里 157 项原样一致、英文稿 155 项，其余是写法不同；两个 .docx 的文字同样通过。
+2026-11-13T00:31:18+08:00  bb570efd7624a39473379a16f2f9b08c95b5afc7956e2d9b1f41d6b6dac8babb  scripts/e33_check_draft_numbers.py
+2026-11-13T00:31:18+08:00  ed1d750a2e83d48b6575876e40baf1c8e695fc661ad78aff53128f927385b9b8  scripts/e37_export_docx.py
+2026-11-13T00:31:18+08:00  7e9174de14ef96491abc9785826e1c2c287bb25452bb4858e5553cd998466482  draft/draft_v0.md
+2026-11-13T00:31:18+08:00  0705e2d256d1902dc5240f7a0f3495d81e8c82e12a58a399cc10471e90f3e029  draft/draft_v0_en.md

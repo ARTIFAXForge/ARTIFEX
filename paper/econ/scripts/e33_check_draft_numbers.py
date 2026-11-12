@@ -23,6 +23,8 @@ def load(tag: str) -> dict:
 
 def s(x: float, nd: int = 3, sign: bool = False) -> str:
     """按初稿的写法：负号用 U+2212，正号可选。"""
+    if 0 < abs(x) < 0.5 * 10 ** -nd:                       # 取整后会变成 0 的数，多写一位，免得看不出符号
+        nd += 1
     t = f"{abs(x):.{nd}f}"
     if x < 0 and float(t) != 0:
         return "−" + t
@@ -114,6 +116,15 @@ def main() -> int:
         ("标准化 差 区间", ci(c2["diff_glm53_pool"]["lo"], c2["diff_glm53_pool"]["hi"])),
         ("年限参照 5+", s(e21["years_gradient"]["5+"]["b"])),
     ]
+    if os.path.exists(os.path.join(epaths.OUT, "e38_boundary_decomposition.json")):
+        e38 = load("e38_boundary_decomposition")["rulers"]
+        for m in ("glm53_pool", "b4_pool"):
+            for c in ("intermediate", "senior_plus"):
+                for part in ("lower_boundary", "upper_boundary", "total"):
+                    v = e38[m][c][part]
+                    checks.append((f"表 3b {m} {c} {part}", f"{s(v['d'], 3, True)} {ci(*v['ci95'])}"))
+            for part in ("lower_boundary", "upper_boundary"):
+                checks.append((f"表 3b {m} 改判条数 {part}", f"{e38[m]['moved_postings'][part]}"))
     for lv, name in (("intern", "实习"), ("junior", "初级"), ("intermediate", "中级"), ("senior_plus", "高级及以上")):
         for m in ("ds_jul", "glm53_pool", "b4_pool"):
             checks.append((f"表 1 {m} {name}", f"{100 * e21['level_vs_years'][m][lv]['share']:.1f}"))

@@ -1,0 +1,149 @@
+{
+ "boot": 2000,
+ "dry": false,
+ "n": 4298,
+ "rulers": {
+  "b4_pool": {
+   "intermediate": {
+    "interaction": {
+     "ci95": [
+      -0.0021,
+      0.0001
+     ],
+     "d": -0.0011
+    },
+    "lower_boundary": {
+     "ci95": [
+      -0.0087,
+      0.0249
+     ],
+     "d": 0.0085
+    },
+    "share_lower": -4.154,
+    "share_upper": 4.639,
+    "total": {
+     "ci95": [
+      -0.0206,
+      0.0157
+     ],
+     "d": -0.002
+    },
+    "upper_boundary": {
+     "ci95": [
+      -0.0159,
+      -0.0025
+     ],
+     "d": -0.0095
+    }
+   },
+   "moved_postings": {
+    "lower_boundary": 444,
+    "upper_boundary": 199
+   },
+   "senior_plus": {
+    "interaction": {
+     "ci95": [
+      -0.0011,
+      0.0012
+     ],
+     "d": 0.0
+    },
+    "lower_boundary": {
+     "ci95": [
+      -0.0282,
+      -0.0077
+     ],
+     "d": -0.0177
+    },
+    "share_lower": 5.932,
+    "share_upper": -4.93,
+    "total": {
+     "ci95": [
+      -0.0261,
+      0.0197
+     ],
+     "d": -0.003
+    },
+    "upper_boundary": {
+     "ci95": [
+      -0.0054,
+      0.035
+     ],
+     "d": 0.0147
+    }
+   }
+  },
+  "glm53_pool": {
+   "intermediate": {
+    "interaction": {
+     "ci95": [
+      -0.0076,
+      -0.001
+     ],
+     "d": -0.0042
+    },
+    "lower_boundary": {
+     "ci95": [
+      -0.0408,
+      -0.0004
+     ],
+     "d": -0.0203
+    },
+    "share_lower": 0.336,
+    "share_upper": 0.594,
+    "total": {
+     "ci95": [
+      -0.0846,
+      -0.0373
+     ],
+     "d": -0.0605
+    },
+    "upper_boundary": {
+     "ci95": [
+      -0.0455,
+      -0.0264
+     ],
+     "d": -0.0359
+    }
+   },
+   "moved_postings": {
+    "lower_boundary": 747,
+    "upper_boundary": 446
+   },
+   "senior_plus": {
+    "interaction": {
+     "ci95": [
+      -0.0022,
+      0.0014
+     ],
+     "d": -0.0005
+    },
+    "lower_boundary": {
+     "ci95": [
+      -0.062,
+      -0.038
+     ],
+     "d": -0.0497
+    },
+    "share_lower": 0.385,
+    "share_upper": 0.611,
+    "total": {
+     "ci95": [
+      -0.1568,
+      -0.1037
+     ],
+     "d": -0.129
+    },
+    "upper_boundary": {
+     "ci95": [
+      -0.1045,
+      -0.0551
+     ],
+     "d": -0.0789
+    }
+   }
+  }
+ },
+ "seed": 20261113,
+ "tag": "e38_boundary_decomposition"
+}
