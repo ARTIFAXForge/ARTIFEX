@@ -50,6 +50,39 @@ def sheet() -> int:
     return 0
 
 
+SHEET_X = os.path.join(epaths.DATA, "human_check_sheet.xlsx")
+
+
+def sheet_xlsx() -> int:
+    """同一张表的 Excel 版（原文自动换行、列宽合适、冻结表头），更方便人工阅读和填写。"""
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Font
+    rows = list(elib.rows(epaths.ANALYSIS_DATASET))
+    sample = e41.fresh_sample(rows)
+    tx = eexp2.raw_texts([r["record_id"] for r in sample])
+    if os.path.exists(SHEET_X):
+        raise SystemExit(f"{SHEET_X} 已经存在：为免覆盖已填的内容，先把它移开再生成")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "人工抽检"
+    ws.append(list(COLS))
+    for k, r in enumerate(sample, 1):
+        t = ILLEGAL_CHARACTERS_RE.sub("", tx[r["record_id"]])
+        ws.append([k, (" " + t) if t.startswith("=") else t, "", "", ""])     # 「=」开头会被当成公式
+    for col, w in {"A": 6, "B": 110, "C": 14, "D": 12, "E": 30}.items():
+        ws.column_dimensions[col].width = w
+    for row in ws.iter_rows():
+        for c in row:
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    ws.freeze_panes = "A2"
+    wb.save(SHEET_X)
+    print(f"写出 {os.path.relpath(SHEET_X, epaths.ECON)}：{len(sample)} 条，待填「最少经验年限」「最低学历」两列")
+    return 0
+
+
 def _years(e: str, k: int):
     e = e.strip().replace(" ", "")
     if e == "":
@@ -82,6 +115,17 @@ def _edu(d: str, k: int):
 def _read(path: str):
     """返回 {序号: (年限, 学历)}；None = 没写，'?' = 判断不了。容许「3 年」「本科及以上」这类写法。"""
     out = {}
+    if path.lower().endswith(".xlsx"):
+        from openpyxl import load_workbook
+        it = load_workbook(path, read_only=True).active.iter_rows(values_only=True)
+        idx = {h: i for i, h in enumerate(next(it))}
+        for row in it:
+            if row[idx["序号"]] is None:
+                continue
+            k = int(row[idx["序号"]])
+            g = lambda name: "" if row[idx[name]] is None else str(row[idx[name]])  # noqa: E731
+            out[k] = (_years(g("最少经验年限"), k), _edu(g("最低学历"), k))
+        return out
     with io.open(path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
             k = int(row["序号"])
@@ -144,6 +188,8 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "sheet"
     if mode == "sheet":
         raise SystemExit(sheet())
+    if mode == "xlsx":
+        raise SystemExit(sheet_xlsx())
     if mode == "pair":
         raise SystemExit(pair(sys.argv[2], sys.argv[3]))
     raise SystemExit(evaluate(sys.argv[2] if len(sys.argv) > 2 else SHEET))
