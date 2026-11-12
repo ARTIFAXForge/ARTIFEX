@@ -85,7 +85,7 @@
 | 4 | `python e29_summary.py`、`e31_appendix_tables.py`、`e32_skill_rules_table.py`、`e34_ruler_reliability.py`、`e36_threshold_sim.py` | 汇总、附录表、信度、模拟 | 只读已有结果，或不涉及工资 |
 | 5 | `python e30_figures.py --lang zh`、`--lang en` | `figures/` | 要 matplotlib |
 | 6 | `python e33_check_draft_numbers.py <稿子>` | 打印核对结果 | 改稿后都要跑 |
-| 7 | `python e37_export_docx.py ../draft/draft_v0.md --lang zh` | `draft/*.docx` | 要 pypandoc（带 pandoc）和 python-docx |
+| 7 | `python e37_export_docx.py ../draft/draft_v0.md --lang zh`；附录合订本 `python e37_export_docx.py --appendices --lang zh` | `draft/*.docx` | 要 pypandoc（带 pandoc）和 python-docx；英文用 `--lang en` |
 | 8 | `python e41_fresh_sample.py eval`、`e42_edu_blind.py eval`、`e41_years_robustness.py --dry` | 提取质量的盲评、用 v2 重算 | 盲评要本地的逐条判断（`data/e41_fresh_judgments.json`、`data/e42_edu_judgments.json`，校验值在登记表里） |
 | 9 | `python e43_human_check.py sheet`，填表后 `eval` | 人工抽检 | 说明见 `docs/人工抽检说明.md` |
 

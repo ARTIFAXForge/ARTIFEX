@@ -298,6 +298,7 @@ The paper has the following limitations. Wages are posted ranges, not realised w
 - C2 Rules for grouping skills: `draft/appendix_C2_skill_rules_en.md` (Chinese keywords with English glosses; Chinese version: `appendix_C2_skill_rules.md`)
 - E Estimators and variances, including the simulation (E.8) and the extraction of stated experience (E.9): `draft/appendix_E_methods_en.md` (Chinese version: `appendix_E_methods.md`)
 - F Descriptive statistics of the three samples: `draft/appendix_F_descriptives_en.md` (Chinese version: `appendix_F_descriptives.md`)
+- Appendices A–F in one Word file: `draft/appendices_en.docx`
 - Figures 1–5 in English: `figures/*_en.png` / `.pdf`
 
 ## References (to be completed)

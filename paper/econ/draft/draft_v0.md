@@ -302,5 +302,6 @@ $$\sum_i \Big\{ \hat z_i (y_i - \hat z_i'\beta) + \frac{R_i}{\pi_i}\big[ z_i (y_
 - C2 技能类别的归类规则：`draft/appendix_C2_skill_rules.md`
 - E 估计量与方差：`draft/appendix_E_methods.md`
 - F 三个样本的描述统计：`draft/appendix_F_descriptives.md`
+- 附录 A–F 的 Word 合订本：`draft/appendices_zh.docx`
 - 图 4（同样的年限，各把尺子判成什么等级）：`figures/fig4_boundaries_by_years_*`
 - 图 5（模拟：只挪一条分界线时，分档溢价和按排序换算的梯度怎么变；竖线是基准和换厂商两把尺子的实际占比）：`figures/fig5_threshold_sim_*`

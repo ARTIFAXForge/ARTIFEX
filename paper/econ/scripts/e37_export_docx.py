@@ -124,11 +124,38 @@ def text_of(path: str) -> str:
     return "\n".join(parts)
 
 
+APPX = {"zh": ["appendix_A_registration.md", "appendix_BCD_tables.md", "appendix_C2_skill_rules.md", "appendix_E_methods.md",
+               "appendix_F_descriptives.md"],
+        "en": ["appendix_A_registration_en.md", "appendix_BCD_tables_en.md", "appendix_C2_skill_rules_en.md", "appendix_E_methods_en.md",
+               "appendix_F_descriptives_en.md"]}
+APPX_TITLE = {"zh": "同一批招聘、不同的尺子：附录", "en": "Same Postings, Different Rulers: Appendices"}
+
+
+def appendices(lang: str) -> int:
+    """把附录 A、B–D、C2、E、F 按顺序合成一份 Word（draft/appendices_{lang}.docx）。附录里的标题不降级，引用块（出处说明）保留。"""
+    parts = [io.open(os.path.join(HERE, "draft", f), encoding="utf-8").read().strip() for f in APPX[lang]]
+    head = ["---", f"title: \"{APPX_TITLE[lang]}\"", f"subtitle: \"{SUBTITLE[lang]}\"", "---", "", ""]
+    dst = os.path.join(HERE, "draft", f"appendices_{lang}.docx")
+    pypandoc.convert_text("\n".join(head) + "\n\n".join(parts) + "\n", "docx", format="markdown", outputfile=dst,
+                          extra_args=[f"--resource-path={HERE}"])
+    fonts(dst)
+    widths(dst)
+    doc = Document(dst)
+    n_math = len(doc.element.body.findall(".//" + qn("m:oMath")))
+    print(f"写出 {os.path.relpath(dst, HERE)}：段落 {len(doc.paragraphs)}，表格 {len(doc.tables)}，公式 {n_math}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("src")
+    ap.add_argument("src", nargs="?")
     ap.add_argument("--lang", required=True, choices=("zh", "en"))
+    ap.add_argument("--appendices", action="store_true", help="导出附录 A–F 的合订本，不导出正文")
     a = ap.parse_args()
+    if a.appendices:
+        return appendices(a.lang)
+    if not a.src:
+        ap.error("要导出正文时给出稿子的路径")
     md = prepare(a.src, a.lang)
     dst = os.path.splitext(os.path.abspath(a.src))[0] + ".docx"
     pypandoc.convert_text(md, "docx", format="markdown", outputfile=dst,
