@@ -16,6 +16,7 @@
 - Black, D. A., Berger, M. C., & Scott, F. A. (2000). Bounding parameter estimates with nonclassical measurement error. *Journal of the American Statistical Association*, 95(451), 739–748. [DOI](https://doi.org/10.1080/01621459.2000.10474262)
 - Bross, I. D. J. (1958). How to use ridit analysis. *Biometrics*, 14(1), 18–38（末页待核）. [DOI](https://doi.org/10.2307/2527727)
 - Camuffo, A., Gambardella, A., Kazemi, S., Malachowski, J., & Pandey, A. (2026). *Variance-aware LLM annotation for strategy research: Sources, diagnostics, and a protocol for reliable measurement*. arXiv:2601.02370. [arXiv](https://arxiv.org/abs/2601.02370)
+- Cerina, F., Nobili, S., & Rosso, M. (2026). *Generative AI and posted labor demand: Volume, seniority and timing*. CRENoS Working Paper 202613. [IDEAS](https://ideas.repec.org/p/cns/cnscwp/202613.html)
 - Chen, Q., Fang, Y., Wang, X., & Yang, L. Y. (2026). *The pulse beneath the job title: Monthly readings of requirements and tasks from 750 million Chinese job ads*. arXiv:2608.26924. [arXiv](https://arxiv.org/abs/2608.26924)
 - Chen, Q., Ge, J., Xie, H., Xu, X., & Yang, Y. (2025). Large language models at work in China's labor market. *China Economic Review*, 92, 102413. [arXiv](https://arxiv.org/abs/2308.08776)
 - Christensen, T., & Hansen, S. (2026). Performing valid inference with AI/ML-generated covariates: A guide for empirical practice. *AEA Papers and Proceedings*, 116, 92–97. [RePEc](https://ideas.repec.org/a/aea/apandp/v116y2026p92-97.html)
