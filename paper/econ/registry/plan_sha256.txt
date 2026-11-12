@@ -46,3 +46,6 @@
 2026-11-12T08:31:36+08:00  cb1760c0f0858aab42e174f71a29a71f13ed6856978c06282165dc1b7e799f0f  data/panel.jsonl
 # 2026-11-12T08:33:11+08:00  计划改动 4（稳健性，看过结果之后追加）：E27 用配对自助法核对登记的三项检验的解析区间；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-12T08:33:11+08:00  a9f4d8d32efd90f43e4b24fffa308f691436139b8d22b508c6fd187baeb0a763  scripts/e27_bootstrap_check.py
+# 2026-11-12T08:33:32+08:00  E27 正式结果（跑一次）
+2026-11-12T08:33:32+08:00  2c7f99c68a2019e074393ac76993a6c8e8b6cd82213b924e18ddae825a342f0b  outputs/e27_bootstrap_check.json
+2026-11-12T08:33:32+08:00  3c1c716386864732c510190af6c8f6ada7e43e0a4b4e0a66bdae310bfeedce0c  outputs/e27_bootstrap_check.md
