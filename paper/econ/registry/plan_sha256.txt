@@ -108,3 +108,8 @@
 2026-11-13T00:38:05+08:00  758d60de7915b9a5ff49901db88836b003fd42c6177282848ef6eddc2309db3b  scripts/e33_check_draft_numbers.py
 2026-11-13T00:38:05+08:00  3c5c0d15d9940ded7c1c1bf5a59ae5f9dc769d371669ea34803c25dcc072e624  draft/draft_v0.md
 2026-11-13T00:38:05+08:00  93a4d9fcac699e3833146dd94f7f29a1865336eaa7582a4dd695919119776239  draft/draft_v0_en.md
+# 2026-11-13T00:45:17+08:00  E40 原文要求提取的 AI 预检（不涉及工资，描述性）：e40_spotcheck_texts.py 只把 e04 抽检清单（种子 20261009）那 100 条的原文和提取值写到本地 data/（不入库）；逐条判断在本地 data/spotcheck_ai_judgments.json，报告只有条数。结果写进稿子第 3.1、5.5、5.7、7 节。
+2026-11-13T00:45:17+08:00  b97e485468cab067d0e7ee4e772754b8c9f6eff4b6c660e6bc25df72cd9781a8  scripts/e40_spotcheck_texts.py
+2026-11-13T00:45:17+08:00  8b32c8d7861d116831f5af9a873deb0d44ba2a45091bfa81974d15a56ec171d0  outputs/e40_ai_precheck.md
+2026-11-13T00:45:17+08:00  ec5c4af48adcf3575749175c54b53fe45b72245a9eec1077f5df41914d59528f  draft/draft_v0.md
+2026-11-13T00:45:17+08:00  d0c53d3ee2d74e396464e78b929083acc00a42b5ab904c161e9857b6d98807a4  draft/draft_v0_en.md
