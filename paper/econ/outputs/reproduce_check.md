@@ -35,3 +35,17 @@
   一致    outputs/e44_data_checks.md  （3.2 秒）
 核对 30 个已登记的结果文件：一致 30，不一致 0
 ```
+
+## 补做（2026-11-13 05:32）：E45、E46
+
+E45（描述统计）、E46（逐个去掉一个行业）是在上面的核对之后登记的，单独核对：
+
+```
+  一致    outputs/e45_descriptives.json
+  一致    outputs/e45_descriptives.md
+  一致    outputs/e46_leave_one_industry.json
+  一致    outputs/e46_leave_one_industry.md
+核对 4 个已登记的结果文件：一致 4，不一致 0
+```
+
+合计 34 个已登记的结果文件，全部逐字节一致。

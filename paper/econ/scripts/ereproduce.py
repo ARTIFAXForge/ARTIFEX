@@ -23,8 +23,9 @@ import epaths  # noqa: E402
 
 FINALS = ["e21_pool_rulers", "e22_t5_blind", "e23_dsl_frame", "e24_rank_gradient", "e25_ruler_dispersion",
           "e26_cluster_by_firm", "e27_bootstrap_check", "e35_skill_count", "e38_boundary_decomposition",
-          "e39_control_propagation", "e41_years_robustness"]
-NO_FLAG = ["e28_boundaries_by_years", "e34_ruler_reliability", "e36_threshold_sim", "e44_data_checks"]
+          "e39_control_propagation", "e41_years_robustness", "e46_leave_one_industry"]
+NO_FLAG = ["e28_boundaries_by_years", "e34_ruler_reliability", "e36_threshold_sim", "e44_data_checks",
+           "e45_descriptives"]                       # e45 也会重写 draft/ 里的附录 F（内容相同）
 
 
 def registered() -> dict:

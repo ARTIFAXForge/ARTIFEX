@@ -226,3 +226,14 @@
 2026-11-13T05:30:43+08:00  fd2a864fb04b1188500901b2d5add9b01c657bd2827da2ae9a6bd8ca031c62fa  draft/draft_v0_en.docx
 # 2026-11-13T05:31:30+08:00  计划改动 9（稳健性，看过 E21–E45 之后追加）：E46 逐个去掉一个行业重算 A1、A2 的配对差；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-13T05:31:30+08:00  b3e52b7c23d3c81a71fbb2807b95cd851a8b4e371653442f561712aeaed81212  scripts/e46_leave_one_industry.py
+# 2026-11-13T05:32:06+08:00  E46 正式结果（跑一次）：去掉任何一个行业，A1 的差在 −0.133 到 −0.124 之间、A2 在 −0.068 到 −0.054 之间，区间都不含 0（两条读法都成立）。ereproduce.py 的清单加上 E45、E46。
+2026-11-13T05:32:06+08:00  51ab7d2e053812c42f910a79ffdc426c8611da5c0eef63a9dd2d60698fee9c6a  outputs/e46_leave_one_industry.json
+2026-11-13T05:32:06+08:00  88f949a96e58bff0d4f3c1998c87bca148e954eb11991fc1e0b1ea6649c6524c  outputs/e46_leave_one_industry.md
+2026-11-13T05:32:06+08:00  038a5899751c1f85316ab854bad77823a315aa34603daf8dfbed9aa8f6dd770c  scripts/ereproduce.py
+# 2026-11-13T05:33:04+08:00  E46 写进稿子（第 4.5、5.1、7 节，中英文）；复现核对补记 E45、E46（合计 34 个文件一致）；E33 加 4 项（共 215 项）；重新导出 Word。
+2026-11-13T05:33:04+08:00  fd9a80fbe5a4d4fa25fc09cca502ae44dcf96e4e7757d22e0443a2d6b277b74e  draft/draft_v0.md
+2026-11-13T05:33:04+08:00  ea4dacf2165803efb8a78bffcff91bfe2373433522a5c9a33cbfce7fd63c6fb0  draft/draft_v0_en.md
+2026-11-13T05:33:04+08:00  4513be20456da2f15fc52dff5f8010f7d1cb1d53e58651e52b9b2e8bf64a814d  draft/draft_v0.docx
+2026-11-13T05:33:04+08:00  d5541c573de8dab79a4d9357a27a8437c1ea656c2a36bd60c90584e97716925c  draft/draft_v0_en.docx
+2026-11-13T05:33:04+08:00  6b44d7eff093f1cf3fed18852434c96ff61bba08dae3aa47050d428b67c9df03  outputs/reproduce_check.md
+2026-11-13T05:33:04+08:00  3c6d13185344465ba8451dc920d7201ce6492b6893578171375b3c7de1c5ab94  scripts/e33_check_draft_numbers.py

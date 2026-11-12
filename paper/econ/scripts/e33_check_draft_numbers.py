@@ -150,6 +150,10 @@ def main() -> int:
                 checks.append((f"E41 {key} {c}", s(e41[key]["diff_vs_ds_jul"]["glm53_pool"][c]["d"])))
         if "v1_precision_dev_vs_fresh" in ev:
             checks.append(("E41 开发集对新样本 Fisher p", f"p = {ev['v1_precision_dev_vs_fresh']['fisher_p']:.2f}"))
+    if os.path.exists(os.path.join(epaths.OUT, "e46_leave_one_industry.json")):
+        e46 = load("e46_leave_one_industry")
+        for key in ("A1", "A2"):
+            checks += [(f"E46 {key} 最小", s(e46[key]["min"])), (f"E46 {key} 最大", s(e46[key]["max"]))]
     if os.path.exists(os.path.join(epaths.OUT, "e45_descriptives.json")):
         e45 = load("e45_descriptives")
         for smp in ("full", "pool"):
