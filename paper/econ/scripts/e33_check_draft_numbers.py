@@ -154,6 +154,10 @@ def main() -> int:
         e46 = load("e46_leave_one_industry")
         for key in ("A1", "A2"):
             checks += [(f"E46 {key} 最小", s(e46[key]["min"])), (f"E46 {key} 最大", s(e46[key]["max"]))]
+    if os.path.exists(os.path.join(epaths.OUT, "e47_merge_intern.json")):
+        e47 = load("e47_merge_intern")["diff_vs_ds_jul"]["glm53_pool"]
+        for c in ("senior_plus", "intermediate"):
+            checks += [(f"E47 {c}", s(e47[c]["d"])), (f"E47 {c} 区间", ci(e47[c]["lo"], e47[c]["hi"]))]
     if os.path.exists(os.path.join(epaths.OUT, "e45_descriptives.json")):
         e45 = load("e45_descriptives")
         for smp in ("full", "pool"):

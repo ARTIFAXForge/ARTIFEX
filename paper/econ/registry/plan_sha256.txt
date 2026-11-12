@@ -279,3 +279,18 @@
 2026-11-13T05:43:18+08:00  c091ccc7826f9ede5f4773a67355d3cdc33a63a91ce6a244c963377308b746cc  docs/作者改写清单.md
 # 2026-11-13T05:44:35+08:00  计划改动 10（稳健性，看过 E21–E46 之后追加）：E47 把「实习」并入基准组「初级」重算 A1、A2 的配对差；读法写在脚本开头。脚本只在打乱工资的预演下跑过一次。
 2026-11-13T05:44:35+08:00  ef32175179ca5c4c1794d21eda389bc3c3da24bcd187b72ed2d09fa3d8667d3f  scripts/e47_merge_intern.py
+# 2026-11-13T05:45:11+08:00  E47 正式结果（跑一次）：实习并入初级后，GLM-5.3 − DeepSeek「高级及以上」−0.121 [−0.148, −0.093]、「中级」−0.052 [−0.074, −0.030]，读法成立。ereproduce.py 的清单加上 E47。
+2026-11-13T05:45:11+08:00  8e5448839e2923a2d3bdd3ad5b0f902ff35de25e091766b562f26a720c1c14d3  outputs/e47_merge_intern.json
+2026-11-13T05:45:11+08:00  d185ba5515eedb6f8c0545566472b9002707b0705e9369005af01b6181d684d8  outputs/e47_merge_intern.md
+2026-11-13T05:45:11+08:00  20f6e11f94865764df95d555ae67752d56990a2f1a8df0f4fc2c5a1093f461b4  scripts/ereproduce.py
+# 2026-11-13T05:46:00+08:00  E47 写进稿子（第 4.5、5.1、7 节，中英文）、附录 A（中英文）、结果汇总；复现核对补记 E47（合计 36 个文件一致）；E33 加 4 项（共 219 项）；重新导出 Word（正文和附录合订本）。
+2026-11-13T05:46:00+08:00  8f8e221b1f547bf9210f5604779c48c07c5dc1acc529b6f8195f0b7078d76cf7  draft/draft_v0.md
+2026-11-13T05:46:00+08:00  313a286ee23c2730dbf61de8552639915ce5e67d85ee8de7866079bfb8bc52e4  draft/draft_v0_en.md
+2026-11-13T05:46:00+08:00  f58b9ea1c95279f334ba2430fac9405c2c10de3260ecbc5d605b658a5fb04b12  draft/draft_v0.docx
+2026-11-13T05:46:00+08:00  3cd00d3a0f5dcf1af2daba192456d6c1da3353318ed9953fa0e226e97ed350fd  draft/draft_v0_en.docx
+2026-11-13T05:46:00+08:00  4d240e7f0cd567cad947d79acd376ffa53285b30e0e8209d0dfc2aabb8974d4a  draft/appendices_zh.docx
+2026-11-13T05:46:00+08:00  49cdab6a4e8d7b28f034d2bae79d325f35a72162cb9e2bb37d7d94079297c16b  draft/appendices_en.docx
+2026-11-13T05:46:00+08:00  4ab718155e0ba6d4c6849c21d031aa3992d82c823a80dce7af99ff1badb85b68  draft/appendix_A_registration.md
+2026-11-13T05:46:00+08:00  0478a93049754b0ff6ae1b01482d2d0c25c201f433877e439b6092f63a9bd5a0  draft/appendix_A_registration_en.md
+2026-11-13T05:46:00+08:00  7e2ec17470216fd1c6b38bdcd8b08d5be6654f80148ed0c2c5e284efb89bf373  outputs/reproduce_check.md
+2026-11-13T05:46:00+08:00  d7648d851da1dd77cadd59e3fe12e486f6455154a115d4cba3af8bd3561d22d7  scripts/e33_check_draft_numbers.py
