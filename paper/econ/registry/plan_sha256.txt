@@ -326,3 +326,10 @@
 # 2026-11-13T05:56:55+08:00  英文稿第 3–5 节通读后的措辞修改（悬垂修饰语、数字拼写、连续括号；不涉及数字）；重新导出英文 Word。
 2026-11-13T05:56:55+08:00  8106e72a1df13d4b07edeb6f7ca720b84a81acafa40f44ada3efbdebdd8b9bd2  draft/draft_v0_en.md
 2026-11-13T05:56:55+08:00  b5189427721afbcb7afc3a543c935975c3127b322f46f34618d20d63e752573f  draft/draft_v0_en.docx
+# 2026-11-13T05:58:20+08:00  口径统一：第 2 节「不受分界线影响」改成「受分界线影响小得多」，附录 E.4 小标题同步（中英文）；自审第 35 条；重新导出 Word。
+2026-11-13T05:58:20+08:00  2a927666dea6e33b7108690f42070f6a95be8ef7098acc71b3d7546206e6da2b  draft/draft_v0.md
+2026-11-13T05:58:20+08:00  dc98d19a8606a5589fabb509ddc50e405e161e901cdddd4a7c22c747724eda90  draft/draft_v0.docx
+2026-11-13T05:58:20+08:00  294c41ee7b7e730dda9b8f3417604cd887654e99b8961d5dceef9b681a6f0b98  draft/appendix_E_methods.md
+2026-11-13T05:58:20+08:00  81d7effb82f23bf5ddf2e7f2a68995c9c55ab73d5c5e57663eaf506fc45adb3c  draft/appendix_E_methods_en.md
+2026-11-13T05:58:20+08:00  8abb5ddfbdd85a2e3e7120e7db7789424765a9851440c200311bab6b95ac9cea  draft/appendices_zh.docx
+2026-11-13T05:58:20+08:00  b000346eeacd910543faed92a292888d97498f3c2ab0426f10ec4eea5c701646  draft/appendices_en.docx

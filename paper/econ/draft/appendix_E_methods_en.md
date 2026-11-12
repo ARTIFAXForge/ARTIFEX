@@ -45,7 +45,7 @@ $$y_i = \alpha + \theta^m\, r^m_{k(i)} + \text{fixed effects} + \varepsilon_i$$
 
 $\theta^m$ is the difference in log monthly wages between the bottom and the top of the ranking. The difference between two rulers' $\hat\theta$ again uses the paired variance of E.2. The ridit scores are computed from the sample and their sampling error is not included; the bootstrap (E25) recomputes the scores in every replication.
 
-**Why it does not move with the boundaries.** Suppose postings have a latent seniority ranking and wages are roughly linear in the position in this ranking. If two rulers merely cut the ranking into four segments at different places, the ridit score of each segment is the midpoint of the segment, and $\theta$ estimates the slope of the same line; the senior-over-junior premium, by contrast, is the wage difference between the midpoints of two segments and moves with where the segments are cut.
+**Why the boundaries matter little for it.** Suppose postings have a latent seniority ranking and wages are roughly linear in the position in this ranking. If two rulers merely cut the ranking into four segments at different places, the ridit score of each segment is the midpoint of the segment, and $\theta$ estimates the slope of the same line; the senior-over-junior premium, by contrast, is the wage difference between the midpoints of two segments and moves with where the segments are cut.
 
 ## E.5 Design-based correction with blind codes
 
