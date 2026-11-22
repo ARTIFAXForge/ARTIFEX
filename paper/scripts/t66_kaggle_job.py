@@ -64,10 +64,22 @@ RUN_SPECS = {
     "ge66_phi4_mini_r2": ("microsoft/Phi-4-mini-instruct", "fp16", False, "v1", "shuffle"),
     "ge66_qwen25_3b_nf4_r2": ("Qwen/Qwen2.5-3B-Instruct", "nf4", False, "v1", "shuffle"),
 }
-# 每个模型（含精度）的批大小：按第二次环境检查定
-BATCH = {}
-# 每块卡依次跑的运行（由构建时的 GPU_PLAN 常量给出；缺省时两卡平分）
-GPU_PLAN = globals().get("GPU_PLAN") or {0: list(RUN_SPECS)[0::2], 1: list(RUN_SPECS)[1::2]}
+# 每个模型（含精度）的批大小。按每条序列约 700–800 个词元的 KV 缓存（fp16）加权重估算，留出余量；
+# 某一批显存不够时对半拆开（见 run_one），所以这里宁小勿大。
+BATCH = {"Qwen/Qwen2-1.5B-Instruct|fp16": 64, "Qwen/Qwen2.5-1.5B-Instruct|fp16": 64,
+         "Qwen/Qwen2.5-3B-Instruct|fp16": 64, "Qwen/Qwen2.5-3B-Instruct|int8": 32, "Qwen/Qwen2.5-3B-Instruct|nf4": 64,
+         "Qwen/Qwen3-4B-Instruct-2507|fp16": 32,
+         "microsoft/Phi-3-mini-4k-instruct|fp16": 12, "microsoft/Phi-3.5-mini-instruct|fp16": 12,
+         "microsoft/Phi-3.5-mini-instruct|nf4": 24, "microsoft/Phi-4-mini-instruct|fp16": 32,
+         "ibm-granite/granite-3.1-2b-instruct|fp16": 64, "ibm-granite/granite-3.3-2b-instruct|fp16": 64,
+         "HuggingFaceTB/SmolLM2-1.7B-Instruct|fp16": 32, "HuggingFaceTB/SmolLM3-3B|fp16": 64}
+# 每块卡依次跑的运行：先跑版本升级的两端，再跑量化、改述、重跑（额度不够时，前面的先有）
+GPU_PLAN = {0: ["ge66_qwen25_3b_r1", "ge66_qwen3_4b_r1", "ge66_qwen2_15b_r1", "ge66_qwen25_15b_r1",
+                "ge66_smollm2_17b_r1", "ge66_smollm3_3b_r1", "ge66_qwen25_3b_nf4_r1", "ge66_qwen25_3b_int8_r1",
+                "ge66_qwen25_3b_para_r1", "ge66_qwen3_4b_r2", "ge66_qwen25_3b_nf4_r2"],
+            1: ["ge66_phi35_mini_r1", "ge66_phi4_mini_r1", "ge66_phi3_mini_r1", "ge66_granite31_2b_r1",
+                "ge66_granite33_2b_r1", "ge66_phi35_mini_nf4_r1", "ge66_phi35_mini_para_r1", "ge66_phi4_mini_r2"]}
+assert sorted(GPU_PLAN[0] + GPU_PLAN[1]) == sorted(RUN_SPECS)
 
 
 def _sha(b):
@@ -130,6 +142,12 @@ def run_one(label, ids, texts, log):
                  "template_dates_frozen": sc.dates_frozen, "rendered_example": sc.rendered_example})
     full, mine = sc.logits_check(texts[0])
     meta["head_vs_full_logits"] = [full, mine]
+    a = sc.score(texts[:8], True)                       # 缓存一致：前 8 条，三种算法
+    b = sc.score(texts[:8], False)
+    c = [sc.score([t], False)[0] for t in texts[:8]]
+    meta["cache_check"] = {"max_diff_cached_vs_uncached": max(abs(x - y) for ra, rb in zip(a, b) for x, y in zip(ra, rb)),
+                           "max_diff_cached_vs_single": max(abs(x - y) for ra, rc in zip(a, c) for x, y in zip(ra, rc)),
+                           "label_mismatch_cached_vs_single": sum((x > 0) != (y > 0) for ra, rc in zip(a, c) for x, y in zip(ra, rc))}
     parts = [sc._comment_ids(t) for t in texts]
     meta["uncached_fallback"] = sum(not ok for _, ok in parts)
     lens = [len(p) for p, _ in parts]
@@ -214,7 +232,7 @@ def worker(g):
             log(f"{label} FAILED {e!r}"[:800])
             log(traceback.format_exc()[-3000:])
         repo = RUN_SPECS[label][0]
-        if not any(RUN_SPECS[x][0] == repo for x in queue[n + 1:]):
+        if n + 1 >= len(queue) or RUN_SPECS[queue[n + 1]][0] != repo:     # 下一个不是同一个模型就删缓存，省磁盘
             _sp2.run(["rm", "-rf", _os2.path.expanduser("~/.cache/huggingface/hub/models--" + repo.replace("/", "--"))])
 
 
