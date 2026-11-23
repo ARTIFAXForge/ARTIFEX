@@ -458,3 +458,34 @@ T69 runner, technical fix only, logged 2026-11-23 12:34 +0800: API errors are no
 7aa939eadfdae72c49abff4d00f347e5c1fe399c2a2a3bae116288fa1dca58df *data/goemotions/t69/runs/ge69_glm53_r2.jsonl
 T69 run files above, logged 2026-11-23 13:19 +0800 as soon as both GLM-5.3-Flash runs finished (about 13:18 +0800) and before any analysis; ge69_glm47_r1 is still running (73 of 5,000 at 13:18; GLM-4.7-Flash answers rate limits 1302 and overload 1305). Technical status only: each file has 5,000 unique comment ids; every parsed reply reports the model 'glm-5.3-flash'; r1: 4,993 comments on the first attempt, 7 on the second, 1 failed twice (unparseable); r2: 4,996 first, 4 second, none failed. No label, rate or switch quantity has been computed or looked at. The raw replies stay in runs/_raw/ and are not pushed. Kaggle: artifex-gpu-probe3 ran after the T68 study had started and completed at about 12:41 +0800.
 T69 amendment 1 (stopping rule), logged 2026-11-23 13:33 +0800 before any analysis of T69 and before any T69 label, rate or switch quantity has been computed: GLM-4.7-Flash progresses at about 1.3 comments per minute (the account's concurrency is saturated: 1302 rate limits, plus 1305 overload; 86 of 5,000 done at 13:29). If ge69_glm47_r1 has not read all 5,000 comments by 2026-12-01 12:00 +0800, the analysis uses the longest prefix of the sample order in which every comment has a ge69_glm47_r1 row (the sample order is the salted-hash order of the T66 pool, so the prefix is a random subset), with the GLM-5.3 runs restricted to the same comments, provided the prefix has at least 2,000 comments; otherwise T69 is reported as not completed. If it finishes earlier, all 5,000 are used. Nothing else in the plan changes. Switching the stored Zhipu key to the user's other account (for rate limits or quota) changes only who pays; the model, settings and prompt stay the same, and each row records the model name the API reports.
+357485ce9485b6a3d959377614f66564206279ee56653c58fe6f482078d49079 *data/mhs/t68/runs/manifest.json
+e58b8a0637c2fa229be912f9f799de950bbf276158419914d27ee2e744e7a4d8 *data/mhs/t68/runs/mhs68_granite31_2b_r1.json
+6a31a6829dc713c508ff7061656225387363249a9f44d74b273e91b07199cbb6 *data/mhs/t68/runs/mhs68_granite31_2b_r1.npz
+0ee30cef4b1817181936467bf663d449cd962414fb230e1d93abcfa932b023b5 *data/mhs/t68/runs/mhs68_granite33_2b_r1.json
+de20f62e48e2d206790af3fb9fbf3fae14d7407a604cc64a7feb7d2ccc03f490 *data/mhs/t68/runs/mhs68_granite33_2b_r1.npz
+991c9817cf96d3bcb6beca2e0deda48fca86aa5f10371815f5f05e0b106b550a *data/mhs/t68/runs/mhs68_phi35_mini_r1.json
+916c505eeec284562bd13801eb629d9915d093fe5165047cf57e44cd3bf4c12b *data/mhs/t68/runs/mhs68_phi35_mini_r1.npz
+4fb2aaccb33a229d90e4fb452131126c1900b813070ef8f68c0c62a9c7275726 *data/mhs/t68/runs/mhs68_phi3_mini_r1.json
+4743445ed2a16920c0fd545b6296c6083c664d542a3d47abeb105028a80a7491 *data/mhs/t68/runs/mhs68_phi3_mini_r1.npz
+d1a0ebc77603db02ade7eb483a2e8fdd3f45f418f6e2d280a575821071e6d96f *data/mhs/t68/runs/mhs68_phi4_mini_r1.json
+3835f22db945f3271e4e1660f3ce94de63f0ddb7b66fcfab71eb7c9ef4e8acac *data/mhs/t68/runs/mhs68_phi4_mini_r1.npz
+7ad6edda86043d34a39007c4e82605a4becf7b5a2ad04505692760b405010162 *data/mhs/t68/runs/mhs68_phi4_mini_r2.json
+c163901cdcd72c5d28c653fe50a5f935ba8c8ec38d77a61175e8d202924d9ff4 *data/mhs/t68/runs/mhs68_phi4_mini_r2.npz
+7ce626cf3ca6a0e83c9647110a8d844439292cc3be00561af34a44e407c1257e *data/mhs/t68/runs/mhs68_qwen25_15b_r1.json
+3dcf8074f8e93f492f464a09a2e71f2ddb39ec3da3fd139321cfe6ed095f326c *data/mhs/t68/runs/mhs68_qwen25_15b_r1.npz
+3c9cdb40ef1b6e24cb82878f38c3e1b8df39ea4688feb3c0336e5f5906f30155 *data/mhs/t68/runs/mhs68_qwen25_3b_r1.json
+42dc22e477a2c236682e18544cea372b4142b027ce1c7affc75e5686ebd44a37 *data/mhs/t68/runs/mhs68_qwen25_3b_r1.npz
+c0c62810d069fc92d7bc83a3618241dd6b7b4a2c07da0f17eea1a847affb0922 *data/mhs/t68/runs/mhs68_qwen2_15b_r1.json
+a0b30371edd4f8891191f0f3c6f0491fe98b007dc5bbadd1ddef9abdd8dde9ea *data/mhs/t68/runs/mhs68_qwen2_15b_r1.npz
+963b5ea84e759ddbf87e673400e549e553fc6546d463de51758ff314c3170e1d *data/mhs/t68/runs/mhs68_qwen3_4b_r1.json
+e348689ca328af2807e16f71aaa5d631926eba900791f568970014ced7e79828 *data/mhs/t68/runs/mhs68_qwen3_4b_r1.npz
+807a4597e7584ec914cdcb291508a1fe29d461ee9edbf6f86f5a2831b48ea81c *data/mhs/t68/runs/mhs68_qwen3_4b_r2.json
+966e6904bd3afe55142b8c98452104761ae891a3f3c3349aaee71d2ff6a08a85 *data/mhs/t68/runs/mhs68_qwen3_4b_r2.npz
+b61ca0d3a6a853dd875ec387ce2e072ef6e00c82fdd4205e6e343007142ec57e *data/mhs/t68/runs/mhs68_smollm2_17b_r1.json
+8519880e7273f20015d01a85d82a326dbc1f4f077baec53d7808a416c0223f4e *data/mhs/t68/runs/mhs68_smollm2_17b_r1.npz
+a4455e894591aa202d1949d3407ef7cde95dd7cc3c6a8313d31ca4c0fd064e44 *data/mhs/t68/runs/mhs68_smollm3_3b_r1.json
+abf9de22a6e47da3661f844a7440fcb4e06c97687e8b92de4a057d980492df82 *data/mhs/t68/runs/mhs68_smollm3_3b_r1.npz
+fbf83e1532f3926952af38778c8b9bab7f6b1e582f77243a7d160e789c0297c9 *data/mhs/t68/runs/worker_gpu0.log
+ec655fa0422ae11bbbdec8bb6a3fc1403939d81cacb9f86e71d9275af0853324 *data/mhs/t68/runs/worker_gpu1.log
+T68 run files above (13 runs as .npz and .json, manifest.json, two worker logs), logged 2026-11-23 17:07 +0800 after the Kaggle session ended and before any analysis. artifex-t68-study ran the logged launcher unchanged (the job it wrote, t66_job.py, sha256 a007ecdbc2bc798a107773669ef6e6fc8c123290b135a6c74d46857ef6e877af, is byte-identical to the job embedded in data/mhs/t68/kaggle/study.py, e251f498...); it started at about 12:21 +0800, the last run finished at 16:16, and the status was COMPLETE when checked at 17:06 (manifest total_s 14231.6). All 13 runs finished on the first attempt (no technical failure, no rerun, no 'not run'); every .npz matches the npz_sha256 in its .json and in the manifest; no batch was split for memory, nan rows 0, no uncached fallback; the head-vs-full-logits reading agrees within 0.023 in every run. Cache check on the first 8 comments (recorded as is; the plan sets no threshold): 12 runs differ by at most 0.17 between cached and one-at-a-time scoring with 0 of 224 slot labels flipped; SmolLM3-3B (mhs68_smollm3_3b_r1) differs by up to 1.45 with 1 of 224 flipped; it finished normally and is not rerun.
+Pre-look note for T68, written 2026-11-23 17:07 +0800 before its one analysis run: the run files above are in data/mhs/t68/runs/ (copied after the hash checks). No .npz has been opened and no d value, label, rate or K1-K4 quantity has been computed or seen; what has been seen is the job's own log lines (per run: time, peak memory, mean labels per comment, events, nan rows) and the technical fields of the .json files described above. Logged hashes re-checked just before: artifacts/t68_mhs_plan.md 6586bebc..., scripts/t68_criterion.py 0a2cf7d2..., scripts/t66_criterion.py 0d902f62..., data/mhs/t68/t68_pool.jsonl 1d5e1cc2... . Next: python scripts/t68_criterion.py --final once, from paper/.

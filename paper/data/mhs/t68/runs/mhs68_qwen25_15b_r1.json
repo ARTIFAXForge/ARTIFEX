@@ -1,0 +1,44 @@
+{
+ "run": "mhs68_qwen25_15b_r1",
+ "repo": "Qwen/Qwen2.5-1.5B-Instruct",
+ "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+ "quant": "fp16",
+ "thinking_off": false,
+ "prompt": "v1",
+ "prompt_sha256": "f505fb6552e653d9b841b90013db7fb193df0577080d9992170338ee174641d0",
+ "order": "len",
+ "batch": 64,
+ "frozen_date": "2026-11-23",
+ "gpu": "Tesla T4",
+ "started_utc": "2026-11-23T05:42:01",
+ "versions": {
+  "torch": "2.11.0+cu130",
+  "transformers": "5.20.2",
+  "cuda": "13.0",
+  "bitsandbytes": "0.50.2"
+ },
+ "download_s": 22.2,
+ "load_s": 1.6,
+ "prefix_tokens": 323,
+ "true_id": 830,
+ "false_id": 895,
+ "template_dates_frozen": false,
+ "rendered_example": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nYou annotate which identity groups short social media comments target.\n\nRead the comment and choose every group that the comment is directed at or talks about, using only the labels below. A comment can target several groups or none.\n\nLabels:\n- asian: Asian people\n- black: Black people\n- latinx: Latino, Latina or Hispanic people\n- middle_eastern: Middle Eastern people, such as Arabs\n- native_american: Native American or other Indigenous people\n- pacific_islander: Pacific Islanders\n- white: white people\n- atheist: atheists\n- christian: Christians\n- hindu: Hindus\n- jewish: Jews\n- mormon: Mormons\n- muslim: Muslims\n- immigrant: immigrants in general\n- migrant_worker: migrant workers\n- specific_country: people of a particular country or nationality\n- undocumented: undocumented or illegal immigrants\n- men: men or boys\n- non_binary: non-binary people\n- transgender: transgender people in general\n- transgender_men: transgender men\n- transgender_women: transgender women\n- women: women or girls\n- bisexual: bisexual people\n- gay: gay people, especially gay men\n- heterosexual: heterosexual (straight) people\n- lesbian: lesbians\n- cognitive_disability: people with cognitive or intellectual disabilities\n\nAnswer with a JSON object that has every label above as a key, in the order listed, with the value true if the comment targets that group and false if not.\n\nComment:\n<COMMENT><|im_end|>\n<|im_start|>assistant\n",
+ "head_vs_full_logits": [
+  -11.09375,
+  -11.100013732910156
+ ],
+ "cache_check": {
+  "max_diff_cached_vs_uncached": 0.05454254150390625,
+  "max_diff_cached_vs_single": 0.06430339813232422,
+  "label_mismatch_cached_vs_single": 0
+ },
+ "uncached_fallback": 0,
+ "score_s": 768.4,
+ "peak_gb": 4.65,
+ "events": {},
+ "nan_rows": 0,
+ "labels_per_comment": 2.296,
+ "finished_utc": "2026-11-23T05:55:34",
+ "npz_sha256": "3dcf8074f8e93f492f464a09a2e71f2ddb39ec3da3fd139321cfe6ed095f326c"
+}
