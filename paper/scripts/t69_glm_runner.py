@@ -98,7 +98,30 @@ def load_sample(n: int = N_USE):
 
 
 class Transient(Exception):
-    pass
+    """限流、服务繁忙、超时、5xx：等一会儿再试，不算机会。"""
+
+
+class Blocked(Exception):
+    """内容审核拦下了这条输入（智谱 1301）：算一次机会。"""
+
+
+class Fatal(Exception):
+    """额度用完、密钥无效等：整个运行停下，这条不记，换密钥后接着跑。"""
+
+
+QUOTA_HINTS = ("1113", "欠费", "余额", "资源包", "insufficient", "balance")
+BLOCK_HINTS = ("1301", "敏感", "不安全", "sensitive", "unsafe")
+
+
+def classify(code: int, payload: str) -> Exception:
+    """智谱的错误 → 三类之一（判断看 HTTP 状态和返回里的错误码、提示词）。"""
+    if any(h in payload for h in QUOTA_HINTS):
+        return Fatal(f"HTTP {code} {payload[:300]}")
+    if code == 429 or code >= 500:
+        return Transient(f"HTTP {code} {payload[:300]}")
+    if code == 400 and any(h in payload for h in BLOCK_HINTS):
+        return Blocked(f"HTTP {code} {payload[:300]}")
+    return Fatal(f"HTTP {code} {payload[:300]}")
 
 
 def http_call(body: dict) -> dict:
@@ -108,22 +131,32 @@ def http_call(body: dict) -> dict:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        payload = e.read()[:500]
-        if e.code == 429 or e.code >= 500:
-            raise Transient(f"HTTP {e.code} {payload!r}")
-        raise RuntimeError(f"HTTP {e.code} {payload!r}")
+        raise classify(e.code, e.read()[:800].decode("utf-8", "replace"))
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise Transient(repr(e))
 
 
-def read_one(model: str, instructions: str, rid: str, text: str, call=http_call, sleep=time.sleep):
-    """一条评论：最多两次机会；限流等暂时性错误不算机会。返回 (结果行, 原始回复行)。"""
+def err_code(e: Exception) -> str:
+    m = re.search(r'"code"\s*:\s*"?(\d+)', str(e))
+    return m.group(1) if m else type(e).__name__
+
+
+def read_one(model: str, instructions: str, rid: str, text: str, call=http_call, sleep=time.sleep, codes=None):
+    """一条评论：最多两次机会；限流等暂时性错误不算机会；内容被拦算一次机会；Fatal 直接往外抛。
+    返回 (结果行, 原始回复行)。codes：统计暂时性错误码的 dict（可选）。"""
     body = request_body(model, instructions, text)
     raw, transient_n, attempts = [], 0, 0
     while attempts < 2:
         try:
             resp = call(body)
+        except Blocked as e:
+            attempts += 1
+            raw.append({"blocked": str(e)[:300]})
+            continue
         except Transient as e:
+            if codes is not None:
+                k = err_code(e)
+                codes[k] = codes.get(k, 0) + 1
             if transient_n >= MAX_TRANSIENT:
                 return ({"id": rid, "labels": None, "attempts": attempts, "error": f"transient x{transient_n}: {e}"[:300]},
                         {"id": rid, "raw": raw})
@@ -143,7 +176,8 @@ def read_one(model: str, instructions: str, rid: str, text: str, call=http_call,
                      "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens"),
                      "cached_tokens": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
                      "transient_retries": transient_n}, {"id": rid, "raw": raw})
-    return ({"id": rid, "labels": None, "attempts": attempts, "error": "unparseable twice", "transient_retries": transient_n},
+    err = "blocked" if raw and all("blocked" in x for x in raw) else "unparseable or blocked twice"
+    return ({"id": rid, "labels": None, "attempts": attempts, "error": err, "transient_retries": transient_n},
             {"id": rid, "raw": raw})
 
 
@@ -161,10 +195,16 @@ def run(label: str, model: str, workers: int, n: int = N_USE, call=http_call, ou
     todo = [(rid, t) for rid, t in items if rid not in done]
     lock = threading.Lock()
     fo, fr = io.open(out_path, "a", encoding="utf-8"), io.open(raw_path, "a", encoding="utf-8")
-    t0, counter = time.time(), {"n": 0, "failed": 0}
+    t0, counter, codes, stop = time.time(), {"n": 0, "failed": 0}, {}, {"fatal": None}
 
     def work(it):
-        res, raw = read_one(model, instructions, it[0], it[1], call=call, sleep=sleep)
+        if stop["fatal"]:
+            return
+        try:
+            res, raw = read_one(model, instructions, it[0], it[1], call=call, sleep=sleep, codes=codes)
+        except Fatal as e:
+            stop["fatal"] = stop["fatal"] or str(e)
+            return
         res["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
         with lock:
             fo.write(json.dumps(res, ensure_ascii=False) + "\n")
@@ -174,15 +214,15 @@ def run(label: str, model: str, workers: int, n: int = N_USE, call=http_call, ou
             counter["n"] += 1
             counter["failed"] += res["labels"] is None
             if counter["n"] % 200 == 0:
-                print(f"{label} {len(done) + counter['n']}/{len(items)} failed {counter['failed']} {time.time() - t0:.0f}s",
-                      flush=True)
+                print(f"{label} {len(done) + counter['n']}/{len(items)} failed {counter['failed']} {time.time() - t0:.0f}s "
+                      f"transient {dict(codes)}", flush=True)
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         list(ex.map(work, todo))
     fo.close()
     fr.close()
     return {"label": label, "done_before": len(done), "done_now": counter["n"], "failed_now": counter["failed"],
-            "seconds": round(time.time() - t0, 1)}
+            "seconds": round(time.time() - t0, 1), "transient_codes": codes, "stopped": stop["fatal"]}
 
 
 def self_test() -> int:
@@ -233,6 +273,43 @@ def self_test() -> int:
         ids = [json.loads(x)["id"] for x in io.open(os.path.join(d, "x.jsonl"), encoding="utf-8") if x.strip()]
         check(r1["done_now"] == 30 and r2["done_before"] == 10 and r2["done_now"] == 20 and len(set(ids)) == 30,
               "中断后接着跑：只补没做完的编号")
+    # 内容被拦算一次机会；两次都被拦 → 失败
+    seq3 = iter([Blocked("HTTP 400 1301"), {"choices": [{"message": {"content": good}}], "model": "m", "usage": {}}])
+
+    def fake3(b):
+        x = next(seq3)
+        if isinstance(x, Exception):
+            raise x
+        return x
+    r3, _ = read_one("glm-4.7-flash", "I", "c3", "t", call=fake3, sleep=lambda s: None)
+    check(r3["labels"] is not None and r3["attempts"] == 2, "内容被拦算一次机会，第二次成功")
+    seq4 = iter([Blocked("1301"), Blocked("1301")])
+
+    def fake4(b):
+        raise next(seq4)
+    r4, _ = read_one("glm-4.7-flash", "I", "c4", "t", call=fake4, sleep=lambda s: None)
+    check(r4["labels"] is None and r4["error"] == "blocked", "两次都被拦 → 失败（blocked）")
+    check(isinstance(classify(429, '{"error":{"code":"1113","message":"余额不足"}}'), Fatal)
+          and isinstance(classify(429, '{"error":{"code":"1305"}}'), Transient)
+          and isinstance(classify(400, '{"error":{"code":"1301","message":"敏感"}}'), Blocked)
+          and isinstance(classify(401, '{"error":{"code":"1001"}}'), Fatal) and isinstance(classify(503, ''), Transient),
+          "错误分类：欠费 → 停；1305 → 等；1301 → 算机会；401 → 停；5xx → 等")
+    # 额度用完：整个运行停下，那条不记；换密钥后接着跑能补齐
+    with tempfile.TemporaryDirectory() as d:
+        state = {"n": 0}
+
+        def fake_quota(body):
+            state["n"] += 1
+            if state["n"] > 12:
+                raise Fatal('HTTP 429 {"code":"1113"}')
+            return {"choices": [{"message": {"content": good}}], "model": "m", "usage": {}}
+        ra = run("y", "glm-5.3-flash", workers=1, n=30, call=fake_quota, out_dir=d)
+        n_after_stop = sum(1 for x in io.open(os.path.join(d, "y.jsonl"), encoding="utf-8") if x.strip())
+        rb = run("y", "glm-5.3-flash", workers=2, n=30, call=lambda b: {"choices": [{"message": {"content": good}}],
+                                                                        "model": "m", "usage": {}}, out_dir=d)
+        ids = [json.loads(x)["id"] for x in io.open(os.path.join(d, "y.jsonl"), encoding="utf-8") if x.strip()]
+        check(ra["stopped"] and n_after_stop == 12 and rb["done_before"] == 12 and len(set(ids)) == 30 and len(ids) == 30,
+              "额度用完 → 停下、不记那条；换密钥后接着跑补齐 30 条")
     print("自检", "全部通过" if ok else "有失败")
     return 0 if ok else 1
 
@@ -249,7 +326,11 @@ def main() -> int:
     if not a.label or a.model != RUNS[a.label]:
         print("要给 --label 和与之相符的 --model：", RUNS)
         return 2
-    print(json.dumps(run(a.label, a.model, a.workers), ensure_ascii=False))
+    out = run(a.label, a.model, a.workers)
+    print(json.dumps(out, ensure_ascii=False), flush=True)
+    if out["stopped"]:
+        print("STOPPED: 额度用完或密钥无效等，换密钥后用同样命令接着跑", flush=True)
+        return 3
     return 0
 
 
