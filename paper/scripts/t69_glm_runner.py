@@ -10,8 +10,15 @@ GLM-5.3-Flash 只能开思考，强度用最低的 low；GLM-4.7-Flash 关思考
 输出：data/goemotions/t69/runs/<运行>.jsonl（每行：编号、标签、机会次数、模型回报的名字、用量），
 原始回复另存 data/goemotions/t69/runs/_raw/<运行>.jsonl（不进库）。可以中断后接着跑（跳过已完成的编号）。
 用法（在 paper/ 下）：
-  python scripts/t69_glm_runner.py --self-test
+  python scripts/t69_glm_runner.py --self-test [--pool <样本文件>]
   python scripts/t69_glm_runner.py --label ge69_glm47_r1 --model glm-4.7-flash [--workers 4]
+  python scripts/t69_glm_runner.py --ping --model glm-4.7-flash          只发一条自己编的句子，检查密钥和接口
+分段并行（T69 amendment 2，几个智谱账号各跑一段，之后用 scripts/t69_merge_parts.py 合成一个运行文件）：
+  python scripts/t69_glm_runner.py --label ge69_glm47_r1 --model glm-4.7-flash --workers 6 \
+      --start 2000 --stop 3500 --part p2 [--pool data/goemotions/t69/t69_sample.jsonl]
+  --start/--stop 是样本顺序里的下标（前 5,000 条里的 [start, stop)），--part 让输出写到 <运行>.<part>.jsonl；
+  --pool 给没有 T66 池文件的会话用（scripts/t69_fetch_sample.py 从官方 CSV 重建，样本哈希照样核对）。
+  不加这几个参数时，行为与登记的版本相同。
 """
 from __future__ import annotations
 
@@ -83,10 +90,10 @@ def parse(content: str | None):
     return [bool(obj[k]) for k in LABELS]
 
 
-def load_sample(n: int = N_USE):
-    """读 T66 的 10,000 条样本、核对哈希，返回前 n 条。"""
+def load_sample(n: int = N_USE, pool: str | None = None):
+    """读 T66 的 10,000 条样本、核对哈希，返回前 n 条。pool：样本文件（默认 POOL；每行要有 record_id 和 text）。"""
     rows = []
-    for line in io.open(POOL, encoding="utf-8"):
+    for line in io.open(pool or POOL, encoding="utf-8"):
         if line.strip():
             rows.append(json.loads(line))
             if len(rows) == N_SAMPLE:
@@ -181,12 +188,20 @@ def read_one(model: str, instructions: str, rid: str, text: str, call=http_call,
             {"id": rid, "raw": raw})
 
 
+PART_RE = re.compile(r"^p[1-9]$")
+
+
 def run(label: str, model: str, workers: int, n: int = N_USE, call=http_call, out_dir: str = OUT_DIR,
-        sleep=time.sleep) -> dict:
+        sleep=time.sleep, start: int = 0, stop: int | None = None, part: str | None = None,
+        pool: str | None = None) -> dict:
+    """start/stop：只读样本顺序里 [start, stop) 这一段；part：输出写到 <label>.<part>.jsonl（分段并行用）。"""
     instructions = io.open(PROMPT_PATH, encoding="utf-8").read().rstrip("\n")
-    items = load_sample(n)
+    if part is not None and not PART_RE.match(part):
+        raise SystemExit("--part 要写成 p1…p9")
+    items = load_sample(n, pool)[start:stop]
     os.makedirs(os.path.join(out_dir, "_raw"), exist_ok=True)
-    out_path, raw_path = os.path.join(out_dir, label + ".jsonl"), os.path.join(out_dir, "_raw", label + ".jsonl")
+    name = label + ("." + part if part else "")
+    out_path, raw_path = os.path.join(out_dir, name + ".jsonl"), os.path.join(out_dir, "_raw", name + ".jsonl")
     done = set()
     if os.path.exists(out_path):
         for line in io.open(out_path, encoding="utf-8"):
@@ -221,8 +236,27 @@ def run(label: str, model: str, workers: int, n: int = N_USE, call=http_call, ou
         list(ex.map(work, todo))
     fo.close()
     fr.close()
-    return {"label": label, "done_before": len(done), "done_now": counter["n"], "failed_now": counter["failed"],
-            "seconds": round(time.time() - t0, 1), "transient_codes": codes, "stopped": stop["fatal"]}
+    return {"label": label, "part": part, "range": [start, start + len(items)], "done_before": len(done),
+            "done_now": counter["n"], "failed_now": counter["failed"], "seconds": round(time.time() - t0, 1),
+            "transient_codes": codes, "stopped": stop["fatal"]}
+
+
+PING_TEXT = "Thank you so much, this honestly made my day!"   # 自己编的句子，不是研究数据
+
+
+def ping(model: str, call=http_call) -> int:
+    """接口检查：发一条自己编的句子，看密钥能不能用、回答能不能解析。"""
+    instructions = io.open(PROMPT_PATH, encoding="utf-8").read().rstrip("\n")
+    try:
+        res, _ = read_one(model, instructions, "ping", PING_TEXT, call=call)
+    except Fatal as e:
+        print("FATAL:", str(e)[:300], flush=True)
+        return 3
+    print(json.dumps({"parsed": res["labels"] is not None, "model": res.get("model"), "attempts": res["attempts"],
+                      "transient_retries": res.get("transient_retries"),
+                      "true_labels": [LABELS[i] for i, v in enumerate(res["labels"] or []) if v]}, ensure_ascii=False),
+          flush=True)
+    return 0 if res["labels"] is not None else 1
 
 
 def self_test() -> int:
@@ -310,6 +344,28 @@ def self_test() -> int:
         ids = [json.loads(x)["id"] for x in io.open(os.path.join(d, "y.jsonl"), encoding="utf-8") if x.strip()]
         check(ra["stopped"] and n_after_stop == 12 and rb["done_before"] == 12 and len(set(ids)) == 30 and len(ids) == 30,
               "额度用完 → 停下、不记那条；换密钥后接着跑补齐 30 条")
+    # 分段并行：各段只读自己的下标范围、写各自的文件，几段合起来正好是全部，不重不漏
+    with tempfile.TemporaryDirectory() as d:
+        def fake_ok2(body):
+            return {"choices": [{"message": {"content": good}}], "model": "glm-x", "usage": {}}
+        whole = [rid for rid, _ in load_sample(40)]
+        outs = [run("z", "glm-4.7-flash", workers=2, n=40, call=fake_ok2, out_dir=d, start=a, stop=b, part=p)
+                for a, b, p in ((0, 15, "p1"), (15, 31, "p2"), (31, None, "p3"))]
+        got = {p: [json.loads(x)["id"] for x in io.open(os.path.join(d, f"z.{p}.jsonl"), encoding="utf-8") if x.strip()]
+               for p in ("p1", "p2", "p3")}
+        check(set(got["p1"]) == set(whole[:15]) and set(got["p2"]) == set(whole[15:31]) and set(got["p3"]) == set(whole[31:])
+              and sum(len(v) for v in got.values()) == 40 and not os.path.exists(os.path.join(d, "z.jsonl"))
+              and [o["range"] for o in outs] == [[0, 15], [15, 31], [31, 40]], "分段：各段只读自己的范围、写各自的文件，合起来不重不漏")
+        again = run("z", "glm-4.7-flash", workers=2, n=40, call=fake_ok2, out_dir=d, start=15, stop=31, part="p2")
+        check(again["done_before"] == 16 and again["done_now"] == 0, "分段：中断后接着跑只补本段没做完的")
+        bad = False
+        try:
+            run("z", "glm-4.7-flash", workers=1, n=40, call=fake_ok2, out_dir=d, part="x9")
+        except SystemExit:
+            bad = True
+        check(bad, "分段：--part 只能是 p1…p9")
+    check(ping("glm-4.7-flash", call=lambda b: {"choices": [{"message": {"content": good}}], "model": "m", "usage": {}}) == 0
+          and ping("glm-4.7-flash", call=lambda b: (_ for _ in ()).throw(Fatal("HTTP 401"))) == 3, "接口检查：能解析 → 0；密钥无效 → 3")
     print("自检", "全部通过" if ok else "有失败")
     return 0 if ok else 1
 
@@ -320,13 +376,29 @@ def main() -> int:
     ap.add_argument("--label", choices=sorted(RUNS))
     ap.add_argument("--model")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--start", type=int, default=0)
+    ap.add_argument("--stop", type=int, default=N_USE)
+    ap.add_argument("--part")
+    ap.add_argument("--pool")
+    ap.add_argument("--ping", action="store_true")
     a = ap.parse_args()
+    global POOL
+    if a.pool:
+        POOL = a.pool
     if a.self_test:
         return self_test()
+    if a.ping:
+        if a.model not in set(RUNS.values()):
+            print("--ping 要给 --model：", sorted(set(RUNS.values())))
+            return 2
+        return ping(a.model)
     if not a.label or a.model != RUNS[a.label]:
         print("要给 --label 和与之相符的 --model：", RUNS)
         return 2
-    out = run(a.label, a.model, a.workers)
+    if not 0 <= a.start < a.stop <= N_USE:
+        print("要 0 <= --start < --stop <=", N_USE)
+        return 2
+    out = run(a.label, a.model, a.workers, start=a.start, stop=a.stop, part=a.part)
     print(json.dumps(out, ensure_ascii=False), flush=True)
     if out["stopped"]:
         print("STOPPED: 额度用完或密钥无效等，换密钥后用同样命令接着跑", flush=True)
