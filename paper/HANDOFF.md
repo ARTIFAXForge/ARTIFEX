@@ -135,6 +135,13 @@
      - L2 不成立：同样预算下桥接误差只降了约 6%（中位数比值 0.938，登记的门槛是 0.8）。
      - L3 不成立：band 抽 10% 的误差是均匀抽 30% 的 1.6–2.0 倍。
      - 原因：两把尺子不一致的地方只有 24–50% 落在旧尺子最拿不准的那五分之一评论里。按计划写进附录。
+   - **T68**（11-23，在第二个数据集上重复 T66）：Measuring Hate Speech（Hugging Face，CC-BY-4.0），28 个目标人群，样本 1 万条，6 次升级 + 2 次重跑，共 13 次运行，在 Kaggle 上跑。计划 `artifacts/t68_mhs_plan.md`，登记 b4a25f3。12:18 推到 Kaggle（`artifex-t68-study`），12:21 开始运行，预计 4–5 小时。
+     - 跑完后：取回 `t68/*.npz`、`*.json`、`manifest.json`，用 scratchpad 里的 `ingest_t66.py` 核对（把 T66 换成 T68 的路径），放进 `data/mhs/t68/runs/`，登记；写看结果前的说明；`python scripts/t68_criterion.py --final` 只跑一次。
+   - **T69**（11-23，托管模型 GLM-4.7-Flash → GLM-5.3-Flash 读 GoEmotions）：T66 样本的前 5,000 条，三个运行，在云端会话里调智谱接口。用户的智谱密钥存成环境的网络密钥，由代理带上。计划 `artifacts/t69_glm_plan.md`，登记 19afa87。12:28 开始跑。
+     - 脚本可以中断后接着跑：`python scripts/t69_glm_runner.py --label <运行> --model <模型>`。
+     - 免费的 GLM-4.7 高峰期限流严重，可能要跑很久。
+     - 跑完后：登记运行文件 `data/goemotions/t69/runs/ge69_*.jsonl`（`_raw/` 不进库）；写看结果前的说明；`python scripts/t69_glm.py --final` 只跑一次。
+   - **Kaggle 额度**：接口报的 6 小时不卡新会话。11-23 用量已到 22,204 秒，T68 照样马上启动，用户账号页面上的 30 小时才是准的。
    - **调研**：11-23 读了 2026 年相近工作的原文摘要，记录在 `drafts/research_2026-11-23.md`（已推）。ACL 2027 的 ARR 截稿是 2027-01-04（搜索结果转述官网，本环境打不开 aclweb.org）。
    - 以后在 Kaggle 上重跑、额度又紧时：可以让任务到点就不再开新运行、把没跑完的停掉、照常写 manifest（先登记再推）。
    - **Kaggle 访问**：用 kagglesdk，网络代理替请求加上用户的令牌（环境 ARTIFEX 里的网络密钥）。辅助脚本在会话的 scratchpad 里（`kaggle_tool.py`：push、status、output、quota），会话结束就没了，需要时照 kagglesdk 重写。配额接口报 GPU 每周 6 小时，用户账号页面显示 30 小时，以页面为准。Kaggle 把脚本包成笔记本执行，拿不到 `__file__`，所以用启动脚本那两层。
