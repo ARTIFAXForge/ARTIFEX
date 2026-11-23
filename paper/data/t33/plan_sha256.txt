@@ -383,3 +383,46 @@ Second GPU queue probe, logged 2026-11-23 03:57 +0800 before it runs, same scrip
 Note, logged 2026-11-23 03:58 +0800: Kaggle refused to create artifex-gpu-probe2 ("Maximum batch GPU session count of 2 reached."): the queued study and artifex-gpu-probe already hold this account's two batch GPU slots, so queued sessions count. The second probe was never created and never ran. artifex-gpu-probe stays queued and is left as it is: if it starts before the study (pushed earlier), the time limit matters; if the study starts first, the wait is for free T4s.
 Note, logged 2026-11-23 04:01 +0800 before it is done: artifex-gpu-probe (21000 s limit) has been queued for 7 minutes without starting, so a limit just below the quota left is not enough. It is deleted now (never started, no output) to free a batch GPU slot, and artifex-gpu-probe2 (same script, hash above, 600 s limit) is pushed in its place. If the 600 s probe starts while the study stays queued, a session needs its limit plus a margin to fit in the quota left; if it also waits, the wait is for free T4s. The study kernel is not touched.
 Kaggle note, logged 2026-11-23 04:03 +0800: artifex-gpu-probe was deleted at 04:01 (never started). artifex-gpu-probe2 (600 s limit, pushed 04:01:46) started at once (its log: 04:01:50, two Tesla T4) and completed. The study kernel artifex-t66-study (pushed 2026-11-22 22:54, no time limit) started at the same moment (RUNNING at 04:01:58) after about 5 hours in the queue. Why the queue moved then is not known; the 21000 s probe never started, so it was not the time limit alone. Live log at 04:03: bitsandbytes installed, the 10,000-comment sample passed its sha256 check, and the first runs (ge66_qwen25_3b_r1 on GPU 0, ge66_phi35_mini_r1 on GPU 1) are scoring. GPU quota at 04:02: 384 s used of 21600 s. Nothing in the plan or scripts changes.
+feba01c1f989e74d29710201db8036e4b137df424717d1b6e9fb875c2aa97be6 *data/goemotions/t66/runs/ge66_granite31_2b_r1.json
+c5e0967af34f7dc5334f6b5beb90b862328708ffe64f420669a14cac6bc4c170 *data/goemotions/t66/runs/ge66_granite31_2b_r1.npz
+b55f03c5dd7d8cfc83d5b9ac2406b23e5ee7544858d5b1364ea2da50b08a3b2d *data/goemotions/t66/runs/ge66_granite33_2b_r1.json
+6395628cdfe23a44c95b67fac77c72d2dfcb935405b6d8c9aad117ad8d9aaa7e *data/goemotions/t66/runs/ge66_granite33_2b_r1.npz
+769cf9225c69a55952965516a7fc79b8e75cc6a1f42d833848cb34a4c406ac7e *data/goemotions/t66/runs/ge66_phi35_mini_nf4_r1.json
+180c044cc1a87c7f5d21540d93e8586ddaeea57c9c48d67148c0660de2ed52a5 *data/goemotions/t66/runs/ge66_phi35_mini_nf4_r1.npz
+295991e6f4b7245c2c3ea31f9230576a9a2d8de7101ad6e7bbf78df083c98bfd *data/goemotions/t66/runs/ge66_phi35_mini_para_r1.json
+86bb81819b68b59e6269de635d20ef299dfc0d89559b06564e9ca79bd5b1fa5f *data/goemotions/t66/runs/ge66_phi35_mini_para_r1.npz
+c0322251b44ceb42efafa38f133e669df792eeb7603101a620623069043e6498 *data/goemotions/t66/runs/ge66_phi35_mini_r1.json
+50fe9cf6041dffa339197532fa1fa9653e9c67f021a025128e6abe61a37d290d *data/goemotions/t66/runs/ge66_phi35_mini_r1.npz
+f10cb9a31e62a7a3f6d0a2743cacdf34f650e91ee1ae279e5af13cee820ddfea *data/goemotions/t66/runs/ge66_phi3_mini_r1.json
+f55d723b0c82d5a9caa39fc44f6bcb74ad1233e567724241c1267ae1ac8602de *data/goemotions/t66/runs/ge66_phi3_mini_r1.npz
+2f47cb14195ee32fdf60fff7938911237e6b6cd829059ac0f422964c186bdd7c *data/goemotions/t66/runs/ge66_phi4_mini_r1.json
+c0bb8190c40b1d42e48b4e28bf4a389d84824e86287104a2f9805c61170728a6 *data/goemotions/t66/runs/ge66_phi4_mini_r1.npz
+d9d60197c6027896d59616b580258abf8d43489d3530d9d314c89106a5fbe44e *data/goemotions/t66/runs/ge66_phi4_mini_r2.json
+aef536e0ac21f9a5258e80983318ad25c97a1e7508ce8e5a308985e2968b2694 *data/goemotions/t66/runs/ge66_phi4_mini_r2.npz
+d8dc1cdc115c83ba340275b38f1ce2f5bc55f965a17598f70eec97cc64ba1a37 *data/goemotions/t66/runs/ge66_qwen25_15b_r1.json
+4c06e6f31b95f98b9f1f828f124cff2f2bfdf214341d8003de386266d790d93f *data/goemotions/t66/runs/ge66_qwen25_15b_r1.npz
+a37ede9d94c32a8d1f00188bd978511167cb46434ebd872c46e7a9d77c5c1b01 *data/goemotions/t66/runs/ge66_qwen25_3b_int8_r1.json
+87aea87a3534931d4cce209723715192c02332208f5be2ffaf6ae68fff3946cd *data/goemotions/t66/runs/ge66_qwen25_3b_int8_r1.npz
+c0085eef4d5b40e9d67868ac456a225561449c6a7cba3c52e3979bfd898238ee *data/goemotions/t66/runs/ge66_qwen25_3b_nf4_r1.json
+06cc51c84a576ecfee55fd540082167f813fc7d4c53c26bae9a1e629611d712d *data/goemotions/t66/runs/ge66_qwen25_3b_nf4_r1.npz
+17e91641a1d48a4f48061267a71219f950468cd0779e97d5ad15dbc9ba8f0675 *data/goemotions/t66/runs/ge66_qwen25_3b_nf4_r2.json
+e138df5efc3cf8e9df2b0ed722bf355b8a582d408b27f064c1f6e56162b66490 *data/goemotions/t66/runs/ge66_qwen25_3b_nf4_r2.npz
+6bfbae31cc7a8b6e60583818405d911f819bb86de983fd7e818e01e9b722deb6 *data/goemotions/t66/runs/ge66_qwen25_3b_para_r1.json
+dc2ab354ea53c14d47bde12133f9a58f8e5ea5e6d9b8ed306e4ae70668a92d68 *data/goemotions/t66/runs/ge66_qwen25_3b_para_r1.npz
+649ad3335a3495a3f4958738544632f6443b17f5e5208fc4b03cda65ee0266ab *data/goemotions/t66/runs/ge66_qwen25_3b_r1.json
+236c32a1a9d834c2b4b757d7e657b22ee0b33b1cda630950b8bcf3ec47e32ad8 *data/goemotions/t66/runs/ge66_qwen25_3b_r1.npz
+7aea2c453d1281c09c8cb9c6b9661aab19fc00a771f3167ad35ca677719615da *data/goemotions/t66/runs/ge66_qwen2_15b_r1.json
+549c936c42e107546d6c1a5d2cb840fb69a049680f7a224baf715bd879a73984 *data/goemotions/t66/runs/ge66_qwen2_15b_r1.npz
+c39142a5c0bfb6df04c799fb604798ee2afd7dfcd8abe7e256a957c2ee1a151c *data/goemotions/t66/runs/ge66_qwen3_4b_r1.json
+f911e878a2f95356a79c26540ada4524b11a47ff0e5b5e9c97bcd52c1c69818c *data/goemotions/t66/runs/ge66_qwen3_4b_r1.npz
+e7a68f03a1602f3cd8e07de15328423afe33b51497b361e9837fbf54a73e640c *data/goemotions/t66/runs/ge66_qwen3_4b_r2.json
+ebc80987133de864e5c667fea3129776b83e218bbc2e82ff9fe0ff6a6b521258 *data/goemotions/t66/runs/ge66_qwen3_4b_r2.npz
+8ac0ad8154b9f925be9e044e86ec2635e358db18d6bbca517044efd9b769c82a *data/goemotions/t66/runs/ge66_smollm2_17b_r1.json
+6a047c5db12a4cbdb184e928a9ba7ec4b5d5cf6d098ff8329745d65c68225fbb *data/goemotions/t66/runs/ge66_smollm2_17b_r1.npz
+55c36fc40cd3ee3c396a64c6854a00c1ad9e82d19bad842724090be381de1232 *data/goemotions/t66/runs/ge66_smollm3_3b_r1.json
+01b61c331bad8c5d32256ef53159ccff19cfa37365b34578e4c73991ce53ff56 *data/goemotions/t66/runs/ge66_smollm3_3b_r1.npz
+1c0a56cc262a5ba7399d305764b02064ba917fbbcf19ccebbd0d6ac22511882b *data/goemotions/t66/runs/manifest.json
+f8bd45ff87db8f24a11643c2815136619c1a3f4c051448dc386b98e25da7a304 *data/goemotions/t66/runs/worker_gpu0.log
+8327dfcdf0d8d0ddeb2fcfb58013dbbc2160adeef4ca02a9d3073b1afad2eea0 *data/goemotions/t66/runs/worker_gpu1.log
+T66 run files above (19 runs as .npz and .json, manifest.json, two worker logs), logged 2026-11-23 10:14 +0800 after the Kaggle session ended and before any analysis. artifex-t66-study ran the logged launcher unchanged: the job source the session wrote (t66_job.py, sha256 3ca304e5dc3c3b0e914933cc5a5ed02abff0687ec6c6ae4c5e54a3d9e3d49e7f) is byte-identical to the job embedded in data/goemotions/t66/kaggle/study.py (53472dc2..., logged 2026-11-22 22:53). The session was RUNNING from 2026-11-23 04:01:58 and COMPLETE when checked at 10:10 +0800 (manifest total_s 21968.6). All 19 runs of plan sec. 2 finished on the first attempt, so neither the rerun rule (sec. 2) nor the 'not run' rule (sec. 6) is used: 17 with prompts/goemotions_slots_v1.md and 2 with prompts/goemotions_slots_para_v1.md (the prompt sha256 in every .json matches the logged prompt file). Every .npz matches the npz_sha256 in its .json and in the manifest; no batch was split for memory (events {} in every run), nan rows 0, no uncached fallback, and the head-vs-full-logits reading agrees within 0.023 in every run. Cache check on the first 8 comments (plan sec. 2: recorded as is; the plan sets no threshold): the 18 fp16 and nf4 runs differ by at most 0.249 in d between cached and uncached scoring and by at most 0.196 between cached and one-at-a-time scoring, with 0 of 224 slot labels flipped; the int8 run ge66_qwen25_3b_int8_r1 differs by up to 10.54 (cached vs uncached) and 7.23 (cached vs one-at-a-time), with 2 of 224 slot labels flipped. That run finished normally, so it is not a technical failure under plan sec. 2 and is not rerun; as planned, every run's scores are the cached ones. Kaggle's quota API showed 22,203.9 s used of its reported 21,600 s at 10:10 +0800: the session ran past that figure and was not stopped.
+Pre-look note for T66, written 2026-11-23 10:14 +0800 before its one analysis run: the run files above are in data/goemotions/t66/runs/ (copied from the Kaggle output after the hash checks). No .npz has been opened, and no d value, label, rate or K1-K4 quantity has been computed or seen. What has been seen: the job's own log lines, read while monitoring (per run: time, peak memory, mean labels per comment between 1.21 and 3.41, events, nan rows), and the technical fields of the .json files described above. Logged hashes re-checked just before: artifacts/t66_criterion_plan.md 40917c51..., scripts/t66_criterion.py 0d902f62..., scripts/t66_core.py 91b2fb46..., scripts/t66_kaggle_job.py 4507daa8..., prompts f11a2ca3... and 90c4d05c... . Next: python scripts/t66_criterion.py --final once, from paper/.

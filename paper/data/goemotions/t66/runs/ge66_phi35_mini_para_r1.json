@@ -1,0 +1,44 @@
+{
+ "run": "ge66_phi35_mini_para_r1",
+ "repo": "microsoft/Phi-3.5-mini-instruct",
+ "revision": "2fe192450127e6a83f7441aef6e3ca586c338b77",
+ "quant": "fp16",
+ "thinking_off": false,
+ "prompt": "para",
+ "prompt_sha256": "ae99681ca8d6fc1e58f66d30744da1d4019af018829a7e4ea762b745a640cd49",
+ "order": "len",
+ "batch": 12,
+ "frozen_date": "2026-11-23",
+ "gpu": "Tesla T4",
+ "started_utc": "2026-11-23T00:36:43",
+ "versions": {
+  "torch": "2.11.0+cu130",
+  "transformers": "5.20.2",
+  "cuda": "13.0",
+  "bitsandbytes": "0.50.2"
+ },
+ "download_s": 0.0,
+ "load_s": 31.8,
+ "prefix_tokens": 490,
+ "true_id": 1565,
+ "false_id": 2089,
+ "template_dates_frozen": false,
+ "rendered_example": "<|user|>\nYour task is to label the emotions in short comments posted on Reddit.\n\nDecide which of the emotions listed below the author of the comment expresses, and select all of them; a single comment may express more than one. Use \"neutral\" only if none of the other emotions is expressed, and do not select \"neutral\" together with any other emotion.\n\nEmotions:\n- admiration: high regard or respect for a person or thing\n- amusement: being entertained by something or finding it funny\n- anger: hostility or strong displeasure\n- annoyance: mild anger or irritation\n- approval: endorsing, accepting or agreeing with something\n- caring: a wish to help someone, or concern for their wellbeing\n- confusion: puzzlement, not understanding something\n- curiosity: wanting to learn or know more\n- desire: wishing that something would happen, or wanting something\n- disappointment: unhappiness because hopes or expectations were not met\n- disapproval: rejecting, objecting to or disagreeing with something\n- disgust: revulsion at something gross or offensive\n- embarrassment: feeling ashamed, self-conscious or awkward\n- excitement: enthusiasm and eagerness\n- fear: feeling threatened or scared\n- gratitude: being thankful\n- grief: deep sorrow over a loss, particularly a death\n- joy: delight or happiness\n- love: strong liking or affection\n- nervousness: worry or anxiety\n- optimism: confidence or hope about the future\n- pride: satisfaction with one's own achievements or those of one's group\n- realization: suddenly becoming aware of or understanding something\n- relief: ease felt when worry or distress has ended\n- remorse: guilt or regret about something one has done\n- sadness: sorrow or unhappiness\n- surprise: astonishment at something one did not expect\n- neutral: the comment expresses no emotion\n\nReply with a JSON object whose keys are all of the emotions above, in the same order, each with the value true when the author expresses that emotion and false otherwise.\n\nComment:\n<COMMENT><|end|>\n<|assistant|>\n",
+ "head_vs_full_logits": [
+  24.59375,
+  24.593461990356445
+ ],
+ "cache_check": {
+  "max_diff_cached_vs_uncached": 0.128143310546875,
+  "max_diff_cached_vs_single": 0.1124267578125,
+  "label_mismatch_cached_vs_single": 0
+ },
+ "uncached_fallback": 0,
+ "score_s": 3093.5,
+ "peak_gb": 11.46,
+ "events": {},
+ "nan_rows": 0,
+ "labels_per_comment": 3.337,
+ "finished_utc": "2026-11-23T01:29:20",
+ "npz_sha256": "86bb81819b68b59e6269de635d20ef299dfc0d89559b06564e9ca79bd5b1fa5f"
+}
