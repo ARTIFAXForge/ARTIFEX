@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""T69 · 托管模型的新旧版本读 GoEmotions：GLM-4.7-Flash 与 GLM-5.3-Flash（按 artifacts/t69_glm_plan.md 第二节）
+
+样本：T66 样本（data/goemotions/t66/t66_pool.jsonl 的前 10,000 条，样本哈希 6b23a7ef…，读入时核对）里的前 5,000 条。
+提示词：prompts/goemotions_slots_v1.md（T66 用的同一份），用户消息 = 提示词 + "\\n\\nComment:\\n" + 评论（同 T66）。
+模型设置与论文里的托管升级相同（scripts/t8_run_legacy.py 的 extra_body）：温度 0、do_sample 关；
+GLM-5.3-Flash 只能开思考，强度用最低的 low；GLM-4.7-Flash 关思考。
+每条评论最多两次机会（回答解析不出 28 个布尔值算一次失败）；限流、超时、5xx 不算机会，按 TRANSIENT_WAITS 等了再试。
+密钥：网络代理替 open.bigmodel.cn 的请求带上用户的密钥，这里的 Authorization 头只是占位。
+输出：data/goemotions/t69/runs/<运行>.jsonl（每行：编号、标签、机会次数、模型回报的名字、用量），
+原始回复另存 data/goemotions/t69/runs/_raw/<运行>.jsonl（不进库）。可以中断后接着跑（跳过已完成的编号）。
+用法（在 paper/ 下）：
+  python scripts/t69_glm_runner.py --self-test
+  python scripts/t69_glm_runner.py --label ge69_glm47_r1 --model glm-4.7-flash [--workers 4]
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import io
+import json
+import os
+import random
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import paths  # 同目录的 paths.py：论文脚本共用路径
+
+sys.stdout.reconfigure(encoding="utf-8")
+W = paths.PAPER
+POOL = os.path.join(W, "data", "goemotions", "t66", "t66_pool.jsonl")
+SAMPLE_SHA = "6b23a7ef727d016317e33f84b74b6ce5dc462eb09cdd4e310cff48e9cf29d0fc"
+PROMPT_PATH = os.path.join(W, "prompts", "goemotions_slots_v1.md")
+OUT_DIR = os.path.join(W, "data", "goemotions", "t69", "runs")
+URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+LABELS = ("admiration", "amusement", "anger", "annoyance", "approval", "caring", "confusion", "curiosity", "desire",
+          "disappointment", "disapproval", "disgust", "embarrassment", "excitement", "fear", "gratitude", "grief", "joy",
+          "love", "nervousness", "optimism", "pride", "realization", "relief", "remorse", "sadness", "surprise", "neutral")
+RUNS = {"ge69_glm47_r1": "glm-4.7-flash", "ge69_glm53_r1": "glm-5.3-flash", "ge69_glm53_r2": "glm-5.3-flash"}
+TEMPERATURE, MAX_TOKENS, TIMEOUT_S = 0.0, 4096, 600
+TRANSIENT_WAITS = (15, 30, 60, 120, 240, 300, 300, 300)   # 同 scripts/t8_run_legacy.py；用完以后每次等 300 秒，最多 24 次
+MAX_TRANSIENT = 32
+N_SAMPLE, N_USE = 10_000, 5_000
+
+
+def extra_body(model: str) -> dict:
+    """与 scripts/t8_run_legacy.extra_body 对智谱模型的设置相同。"""
+    if model.startswith("glm-5.3"):
+        return {"do_sample": False, "thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+    return {"do_sample": False, "thinking": {"type": "disabled"}}
+
+
+def request_body(model: str, instructions: str, text: str) -> dict:
+    return {"model": model, "messages": [{"role": "user", "content": instructions + "\n\nComment:\n" + text}],
+            "temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, **extra_body(model)}
+
+
+def parse(content: str | None):
+    """回答 → 28 个布尔值（按 LABELS 的顺序），解析不出或缺键、值不是布尔就返回 None。允许 ```json 代码块和前后空白。"""
+    if not content:
+        return None
+    s = content.strip()
+    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", s, re.S)
+    if m:
+        s = m.group(1)
+    else:
+        a, b = s.find("{"), s.rfind("}")
+        if a < 0 or b < a:
+            return None
+        s = s[a:b + 1]
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or set(obj) != set(LABELS) or not all(isinstance(obj[k], bool) for k in LABELS):
+        return None
+    return [bool(obj[k]) for k in LABELS]
+
+
+def load_sample(n: int = N_USE):
+    """读 T66 的 10,000 条样本、核对哈希，返回前 n 条。"""
+    rows = []
+    for line in io.open(POOL, encoding="utf-8"):
+        if line.strip():
+            rows.append(json.loads(line))
+            if len(rows) == N_SAMPLE:
+                break
+    canon = json.dumps([[r["record_id"], r["text"]] for r in rows], ensure_ascii=False, separators=(",", ":"))
+    if hashlib.sha256(canon.encode("utf-8")).hexdigest() != SAMPLE_SHA:
+        raise SystemExit("sample sha256 mismatch")
+    return [(r["record_id"], r["text"].strip()) for r in rows[:n]]
+
+
+class Transient(Exception):
+    pass
+
+
+def http_call(body: dict) -> dict:
+    req = urllib.request.Request(URL, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer proxy-injected"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        payload = e.read()[:500]
+        if e.code == 429 or e.code >= 500:
+            raise Transient(f"HTTP {e.code} {payload!r}")
+        raise RuntimeError(f"HTTP {e.code} {payload!r}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise Transient(repr(e))
+
+
+def read_one(model: str, instructions: str, rid: str, text: str, call=http_call, sleep=time.sleep):
+    """一条评论：最多两次机会；限流等暂时性错误不算机会。返回 (结果行, 原始回复行)。"""
+    body = request_body(model, instructions, text)
+    raw, transient_n, attempts = [], 0, 0
+    while attempts < 2:
+        try:
+            resp = call(body)
+        except Transient as e:
+            if transient_n >= MAX_TRANSIENT:
+                return ({"id": rid, "labels": None, "attempts": attempts, "error": f"transient x{transient_n}: {e}"[:300]},
+                        {"id": rid, "raw": raw})
+            sleep(TRANSIENT_WAITS[min(transient_n, len(TRANSIENT_WAITS) - 1)] * (1 + 0.1 * random.random()))
+            transient_n += 1
+            continue
+        attempts += 1
+        msg = (resp.get("choices") or [{}])[0].get("message") or {}
+        content = msg.get("content")
+        raw.append({"content": content, "reasoning_content": msg.get("reasoning_content"), "model": resp.get("model"),
+                    "usage": resp.get("usage"), "finish_reason": (resp.get("choices") or [{}])[0].get("finish_reason")})
+        labels = parse(content)
+        if labels is not None:
+            u = resp.get("usage") or {}
+            return ({"id": rid, "labels": labels, "attempts": attempts, "model": resp.get("model"),
+                     "prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"),
+                     "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+                     "cached_tokens": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
+                     "transient_retries": transient_n}, {"id": rid, "raw": raw})
+    return ({"id": rid, "labels": None, "attempts": attempts, "error": "unparseable twice", "transient_retries": transient_n},
+            {"id": rid, "raw": raw})
+
+
+def run(label: str, model: str, workers: int, n: int = N_USE, call=http_call, out_dir: str = OUT_DIR,
+        sleep=time.sleep) -> dict:
+    instructions = io.open(PROMPT_PATH, encoding="utf-8").read().rstrip("\n")
+    items = load_sample(n)
+    os.makedirs(os.path.join(out_dir, "_raw"), exist_ok=True)
+    out_path, raw_path = os.path.join(out_dir, label + ".jsonl"), os.path.join(out_dir, "_raw", label + ".jsonl")
+    done = set()
+    if os.path.exists(out_path):
+        for line in io.open(out_path, encoding="utf-8"):
+            if line.strip():
+                done.add(json.loads(line)["id"])
+    todo = [(rid, t) for rid, t in items if rid not in done]
+    lock = threading.Lock()
+    fo, fr = io.open(out_path, "a", encoding="utf-8"), io.open(raw_path, "a", encoding="utf-8")
+    t0, counter = time.time(), {"n": 0, "failed": 0}
+
+    def work(it):
+        res, raw = read_one(model, instructions, it[0], it[1], call=call, sleep=sleep)
+        res["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        with lock:
+            fo.write(json.dumps(res, ensure_ascii=False) + "\n")
+            fo.flush()
+            fr.write(json.dumps(raw, ensure_ascii=False) + "\n")
+            fr.flush()
+            counter["n"] += 1
+            counter["failed"] += res["labels"] is None
+            if counter["n"] % 200 == 0:
+                print(f"{label} {len(done) + counter['n']}/{len(items)} failed {counter['failed']} {time.time() - t0:.0f}s",
+                      flush=True)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(work, todo))
+    fo.close()
+    fr.close()
+    return {"label": label, "done_before": len(done), "done_now": counter["n"], "failed_now": counter["failed"],
+            "seconds": round(time.time() - t0, 1)}
+
+
+def self_test() -> int:
+    import tempfile
+    ok = True
+
+    def check(cond, msg):
+        nonlocal ok
+        print(("通过 " if cond else "失败 ") + msg)
+        ok = ok and bool(cond)
+
+    good = "{" + ",".join(f'"{k}": {"true" if i in (2, 27) else "false"}' for i, k in enumerate(LABELS)) + "}"
+    check(parse(good) == [i in (2, 27) for i in range(28)], "解析：合法的 JSON")
+    check(parse("```json\n" + good + "\n```") is not None and parse("  " + good + "  ") is not None, "解析：代码块和空白")
+    check(parse(good.replace('"neutral": true', '"neutral": "true"')) is None, "解析：值不是布尔 → None")
+    check(parse(good.replace('"neutral": true', '"neutralx": true')) is None and parse("no json") is None, "解析：缺键、没有 JSON → None")
+    check(extra_body("glm-5.3-flash") == {"do_sample": False, "thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+          and extra_body("glm-4.7-flash") == {"do_sample": False, "thinking": {"type": "disabled"}},
+          "模型设置与 t8_run_legacy.extra_body 相同")
+    b = request_body("glm-4.7-flash", "INSTR", "hello")
+    check(b["messages"][0]["content"] == "INSTR\n\nComment:\nhello" and b["temperature"] == 0.0, "用户消息与温度")
+    # 两次机会与暂时性错误
+    seq = iter([Transient("429"), {"choices": [{"message": {"content": "oops"}}]},
+                {"choices": [{"message": {"content": good}}], "model": "glm-x", "usage": {"prompt_tokens": 5}}])
+
+    def fake(body):
+        x = next(seq)
+        if isinstance(x, Exception):
+            raise x
+        return x
+    res, raw = read_one("glm-4.7-flash", "I", "c1", "t", call=fake, sleep=lambda s: None)
+    check(res["labels"] is not None and res["attempts"] == 2 and res["transient_retries"] == 1 and len(raw["raw"]) == 2,
+          "一次限流不算机会；第一次解析失败、第二次成功")
+    seq2 = iter([{"choices": [{"message": {"content": "bad"}}]}] * 2)
+    res2, _ = read_one("glm-4.7-flash", "I", "c2", "t", call=lambda b: next(seq2), sleep=lambda s: None)
+    check(res2["labels"] is None and res2["attempts"] == 2, "两次都解析失败 → 失败，不再试")
+    # 中断后接着跑
+    with tempfile.TemporaryDirectory() as d:
+        calls = {"n": 0}
+
+        def fake_ok(body):
+            calls["n"] += 1
+            return {"choices": [{"message": {"content": good}}], "model": "glm-x", "usage": {}}
+        r1 = run("x", "glm-4.7-flash", workers=3, n=30, call=fake_ok, out_dir=d)
+        lines = io.open(os.path.join(d, "x.jsonl"), encoding="utf-8").read().splitlines()
+        io.open(os.path.join(d, "x.jsonl"), "w", encoding="utf-8").write("\n".join(lines[:10]) + "\n")
+        r2 = run("x", "glm-4.7-flash", workers=3, n=30, call=fake_ok, out_dir=d)
+        ids = [json.loads(x)["id"] for x in io.open(os.path.join(d, "x.jsonl"), encoding="utf-8") if x.strip()]
+        check(r1["done_now"] == 30 and r2["done_before"] == 10 and r2["done_now"] == 20 and len(set(ids)) == 30,
+              "中断后接着跑：只补没做完的编号")
+    print("自检", "全部通过" if ok else "有失败")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--label", choices=sorted(RUNS))
+    ap.add_argument("--model")
+    ap.add_argument("--workers", type=int, default=4)
+    a = ap.parse_args()
+    if a.self_test:
+        return self_test()
+    if not a.label or a.model != RUNS[a.label]:
+        print("要给 --label 和与之相符的 --model：", RUNS)
+        return 2
+    print(json.dumps(run(a.label, a.model, a.workers), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
