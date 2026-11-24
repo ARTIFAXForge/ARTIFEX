@@ -1,0 +1,49 @@
+{
+ "n_sample": 5000,
+ "runs": {
+  "ge69_glm47_r1": {
+   "rows_seen": 5000,
+   "failed_or_missing": 1,
+   "served_models": {
+    "glm-4.7-flash": 4999
+   }
+  },
+  "ge69_glm53_r1": {
+   "rows_seen": 5000,
+   "failed_or_missing": 1,
+   "served_models": {
+    "glm-5.3-flash": 4999
+   }
+  },
+  "ge69_glm53_r2": {
+   "rows_seen": 5000,
+   "failed_or_missing": 0,
+   "served_models": {
+    "glm-5.3-flash": 5000
+   }
+  }
+ },
+ "degenerate": {
+  "ge69_glm47_r1": [
+   "NaN rows 1"
+  ],
+  "ge69_glm53_r1": [
+   "NaN rows 1"
+  ]
+ },
+ "profiles": {
+  "ge69_glm53_r2": {
+   "n_ok": 5000,
+   "labels_per_comment": 1.855,
+   "neutral_share": 0.0852,
+   "macro_f1": 0.3537,
+   "f1_labels": 27
+  }
+ },
+ "status": "not testable",
+ "verdicts": {
+  "H1": null,
+  "H2": null,
+  "H3": null
+ }
+}
