@@ -1,25 +1,10 @@
 # ARTIFEX
 
 多源异构数据驱动的岗位与能力图谱构建及动态演化分析系统。
-参赛课题：科大讯飞 XH-202621「多源异构数据驱动岗位和能力图谱构建与动态演化分析研究」。
 
 ARTIFEX 从招聘站点、手工导入等多源 JD 出发，经清洗与证据分段、LLM 结构化抽取，
 构建以技能点为粒度的岗位—能力图谱；在此基础上发现并生成新岗位、持续更新既有岗位的
-能力要求，并以证据裁决的方式完成简历解析、人岗匹配与学习路径规划。所有 AI 结论都
-绑定来源证据片段，证据不足时 fail-closed。
-
-## 核心功能
-
-| 赛题条款 | ARTIFEX 对应能力 | 主要入口 |
-| --- | --- | --- |
-| ① 多源数据采集、清洗与新岗位发现 | 数据源探测/发现 Worker、批量导入、TXT/Markdown/HTML/DOCX/PDF/OCR 清洗、JD 五维质量评分、跨源内容复用识别；证据门控的「AI 新岗位生成」 | 数据源、导入、岗位库页面；`POST /api/v1/emerging-jobs/generate` |
-| ② 既有岗位能力更新 | 生态趋势扫描 + 岗位证据召回 → 有界 LLM 改写 → 逐技能 retain/add/remove 裁决 → 原子发布不可变新版本 | 岗位库「AI 能力更新」；`POST /api/v1/jobs/{job_id}/evolution/optimize` |
-| ③ 岗位—能力全景图谱 | PostgreSQL 事实 → Outbox → Neo4j 投影；领域/级别/技术栈多维视图、节点邻域、快照导出 | 图谱工作台、全景仪表盘 |
-| ④ 简历解析与人岗匹配 | PDF/DOCX 解析 → 经历证据画像 → 岗位成功画像 → 逐要求证据裁决（`evidence-grounded/2.3.0`）→ 差距分析、追问与学习路径 | 人才库、匹配诊断报告 |
-| Agent | LangGraph 编排的 Agent 运行时，25 个业务 Tool，R2 写操作需人工批准并留回执 | Agent 工作台 |
-
-各项能力的实现边界、版本号与「可声称 / 不可声称」口径统一见
-[`docs/evaluation/current-implementation-status.md`](docs/evaluation/current-implementation-status.md)。
+能力要求，并以证据裁决的方式完成简历解析、人岗匹配与学习路径规划。
 
 ## 系统架构
 
@@ -69,7 +54,7 @@ scripts/        仓库级脚本
 
 ## 快速开始
 
-### Docker Compose（推荐评审使用）
+### Docker Compose
 
 ```bash
 cp deployments/docker/.env.example deployments/docker/.env
