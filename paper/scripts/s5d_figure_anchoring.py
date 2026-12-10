@@ -65,17 +65,17 @@ def main() -> int:
                             arrowprops=dict(arrowstyle="-", color=INK2, lw=0.5, shrinkA=1, shrinkB=3) if line else None)
         ax.set_xlim(0.1, 1.03)
         ax.set_ylim(0, 1.02)
-        ax.set_xlabel("Verbatim rate under the old instrument")
+        ax.set_xlabel("Verbatim rate under the old annotator")
         ax.set_title(f"{title}\nSpearman {d['spearman_verbatim_rho']:.2f}, one-sided permutation p = {d['p_one_sided']:.4f} "
                      f"({d['skills']} skills)", color=INK, loc="left", fontsize=8)
-    axes[0][0].set_ylabel("Correlation between the two\ninstruments' readings (ρ)")
+    axes[0][0].set_ylabel("Correlation between the readings\nof the old and new annotators (ρ)")
     handles, labels = axes[0][0].get_legend_handles_labels()
     order = [2, 1, 0]                                                    # 图例按 S、T、其他排
     fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="upper center", bbox_to_anchor=(0.5, 0.0),
                ncol=3, fontsize=6.5, handletextpad=0.3)
-    fig.text(0.0, -0.08, "Verbatim rate: share of the old instrument's mentions of a skill that appear word for word in the posting,\n"
-             "computed before the switch. ρ: correlation between the two instruments' 0/1 readings of the skill on the same\n"
-             "4,774 postings (skills mentioned at least 10 times by each instrument).", fontsize=6, color=INK2, va="top")
+    fig.text(0.0, -0.08, "Verbatim rate: share of the mentions of a skill by the old annotator that appear word for word in the posting,\n"
+             "computed before the switch. ρ: correlation between the 0/1 readings of the skill by the two annotators on the same\n"
+             "4,774 postings (skills mentioned at least 10 times by each annotator).", fontsize=6, color=INK2, va="top")
     os.makedirs(FIG, exist_ok=True)
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(FIG, f"fig6_anchoring.{ext}"))

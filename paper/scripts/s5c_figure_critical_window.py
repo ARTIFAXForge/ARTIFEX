@@ -62,8 +62,8 @@ def main() -> int:
             ax.plot(grid, y, color=color, linestyle=style, linewidth=1.6 if g else 1.2, label=f"{label} (n = {len(vals)})")
             at_mark[g] = float(ecdf(vals, [MARK])[0])
         ax.axvline(MARK, color=INK2, linewidth=0.8, linestyle=(0, (1, 2)), zorder=0)
-        ax.text(MARK / 1.12, 97, f"{MARK:,} postings per window:\nS {at_mark['S']:.0f}%, all {at_mark[None]:.0f}%, "
-                f"T {at_mark['T']:.0f}%", fontsize=6.5, color=INK2, ha="right", va="top")   # 虚线左上角两栏都空着
+        ax.text(MARK / 1.12, 97, f"{MARK:,} postings per window:\nsoft {at_mark['S']:.0f}%, all {at_mark[None]:.0f}%, "
+                f"technical {at_mark['T']:.0f}%", fontsize=6.5, color=INK2, ha="right", va="top")   # 虚线左上角两栏都空着
         ax.set_xscale("log")
         ax.set_xlim(10, 1e5)
         ax.set_ylim(0, 100)
@@ -72,8 +72,8 @@ def main() -> int:
     axes[0][0].set_ylabel("Skills whose switch-induced shift\nis flagged as a change (%)")
     handles, labels = axes[0][0].get_legend_handles_labels()          # 线在右上角挤在一起：图例放到图下，不直接标线尾
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.02), ncol=3, fontsize=6.5, handlelength=2.2)
-    fig.text(0.0, -0.08, "A skill counts once a two-sided z-test (α = 0.05, no FDR correction) flags the shift with probability ≥ 0.5: "
-             "n* = 2p̄(1−p̄)(1.96/δ)², where δ is the\nchange in extraction rate caused only by switching the extractor (same 4,774 postings, "
+    fig.text(0.0, -0.08, "A skill counts once a two-sided z-test (α = 0.05, no correction for multiple tests) flags the shift with probability ≥ 0.5: "
+             "n* = 2p̄(1−p̄)(1.96/δ)²,\nwhere δ is the change in prevalence caused only by switching the annotator (same 4,774 postings, "
              "200 skills frozen before the switch).", fontsize=6, color=INK2, va="top")
     os.makedirs(FIG, exist_ok=True)
     for ext in ("pdf", "png"):

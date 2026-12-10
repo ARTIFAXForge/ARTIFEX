@@ -45,13 +45,13 @@ PANELS = (("social", "Social (soft)", SOFT), ("character", "Character (soft)", S
 ROWS = (
     ("zh", "DeepSeek → GLM-5.3", "pool", "t42_h8_glm.json", ("H8c", "categories"), "switch"),
     ("zh", "DeepSeek → 4B student (distilled)", "pool", "t42_h8_4b.json", ("H8c", "categories"), "switch"),
-    ("zh", "GLM-4.7 → GLM-5.3", "T5", "t46_u1.json", ("h8", "H8c", "categories"), "switch"),
-    ("zh", "GLM-4.7 → GLM-5.3, definitions stated", "T5", "t54_definition_arm.json", ("descriptive", "h8c_def"), "switch"),
-    ("zh", "DeepSeek July → same name now", "T5", "t46_u2.json", ("h8", "H8c", "categories"), "switch"),
-    ("zh", "DeepSeek July → same name, thinking off", "T5", "t46_u2n.json", ("h8", "H8c", "categories"), "switch"),
-    ("zh", "GLM-5.3, July pipeline → current pipeline", "T5", "t58_pipeline_switch.json", ("descriptive", "h8", "H8c", "categories"),
+    ("zh", "GLM-4.7 → GLM-5.3", "test set", "t46_u1.json", ("h8", "H8c", "categories"), "switch"),
+    ("zh", "GLM-4.7 → GLM-5.3, definitions stated", "test set", "t54_definition_arm.json", ("descriptive", "h8c_def"), "switch"),
+    ("zh", "DeepSeek July → same name now", "test set", "t46_u2.json", ("h8", "H8c", "categories"), "switch"),
+    ("zh", "DeepSeek July → same name, thinking off", "test set", "t46_u2n.json", ("h8", "H8c", "categories"), "switch"),
+    ("zh", "GLM-5.3, July pipeline → current pipeline", "test set", "t58_pipeline_switch.json", ("descriptive", "h8", "H8c", "categories"),
      "switch"),
-    ("zh", "GLM-5.3 run twice", "T5", None, "zh", "rerun"),
+    ("zh", "GLM-5.3 run twice", "test set", None, "zh", "rerun"),
     ("en", "GLM-4.7 → GLM-5.3", "SkillSpan", "t47_e2_ss.json", ("E_H8c", "categories"), "switch"),
     ("en", "GLM-4.7 → GLM-5.3", "NYC Jobs", "t47_e2_nyc.json", ("E_H8c", "categories"), "switch"),
     ("en", "GLM-4.7 → GLM-5.3", "USAJOBS", "t47_e2_uj.json", ("E_H8c", "categories"), "switch"),
@@ -64,7 +64,7 @@ ROWS = (
      ("per_data", "nyc", "def_e2", "categories"), "switch", ("per_data", "nyc", "n_docs_def")),
     ("en", "Qwen2.5-7B → Qwen3-8B, definitions stated", "USAJOBS", "t60_english_definition.json",
      ("per_data", "uj", "def_e2", "categories"), "switch", ("per_data", "uj", "n_docs_def")),
-    ("en", "Qwen3-8B, bf16 → AWQ 4-bit", "NYC Jobs", "t62_quantization.json", ("descriptive", "nyc", "categories"), "switch",
+    ("en", "Qwen3-8B → 4-bit AWQ", "NYC Jobs", "t62_quantization.json", ("descriptive", "nyc", "categories"), "switch",
      ("Q2", "n_docs")),
     ("en", "Qwen3-8B → Qwen3.5-9B (exploratory)", "SkillSpan", "t47_e2_ss_qwen35.json", ("E_H8c", "categories"), "switch"),
     ("en", "Qwen3-8B → Qwen3.5-9B (exploratory)", "NYC Jobs", "t47_e2_nyc_qwen35.json", ("E_H8c", "categories"), "switch"),
@@ -208,8 +208,8 @@ def draw() -> int:
                Line2D([], [], ls="", marker="o", ms=4.5, mfc="white", mec=INK2, label="not significant"),
                Line2D([], [], ls="", marker="o", ms=4.5, mfc="white", mec=REST, label="grey: same model run twice (reference)")]
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, fontsize=6.5, handletextpad=0.3)
-    fig.text(fx, -0.1, "Each row compares two instruments on the same postings (count in brackets: postings both read). Categories follow "
-             "Deming and Kahn; a posting\ncounts for a category if the instrument extracted at least one skill in it. The grey rows "
+    fig.text(fx, -0.1, "Each row compares two annotators on the same postings (count in brackets: postings both read). Categories follow "
+             "Deming and Kahn; a posting\ncounts for a category if the annotator marked at least one skill in it. The grey rows "
              "are descriptive and were computed for this figure; the Qwen3.5-9B rows are exploratory.", fontsize=6, color=INK2, va="top")
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(FIG, f"fig7_category_shifts.{ext}"))
