@@ -195,7 +195,7 @@ def draw() -> int:
             t.set_color(REST)
             t.set_fontstyle("italic")
     axes[0].set_ylim(-0.7, len(items) - 0.3)
-    fig.supxlabel("Change in the share of postings with at least one skill in the category (percentage points, new − old)",
+    fig.supxlabel("Shift in the share of postings with at least one skill in the category (percentage points, new − old)",
                   fontsize=7, color=INK2, y=0.02)
     fig.canvas.draw()                                                    # 组名和最长的行名左对齐
     x0 = min(t.get_window_extent().x0 for t in axes[0].get_yticklabels() if t.get_text())

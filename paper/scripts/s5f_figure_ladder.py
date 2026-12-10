@@ -205,7 +205,7 @@ def draw(d: dict, out_base: str) -> None:
 
 
 SHORT = {"Quantization (bf16 → 4-bit)": "Quantization", "Prompt edit, same model": "Prompt edit",
-         "Swap one human coder (post hoc)": "Human coder swap (post hoc)"}
+         "Swap one human coder (post hoc)": "Human rater swap (post hoc)"}
 
 
 def short_label(text: str) -> str:
@@ -268,7 +268,7 @@ def draw_compact(d: dict, out_base: str, width: float = 6.3) -> None:
         ax.grid(axis="x", color=GRID, lw=0.5)
         ax.set_axisbelow(True)
         ax.set_title(title, loc="left", color=INK, x=-label_in / axes_in, ha="left", fontsize=7)
-        ax.set_xlabel("mean |change in prevalence| (pp)", fontsize=6, color=INK2, labelpad=2)
+        ax.set_xlabel("mean |shift in prevalence| (pp)", fontsize=6, color=INK2, labelpad=2)
         for side in ("top", "right", "left"):
             ax.spines[side].set_visible(False)
     for ext in ("pdf", "png"):
