@@ -63,7 +63,7 @@
   {
    "group": "zh",
    "label": "GLM-4.7 → GLM-5.3",
-   "data": "T5",
+   "data": "test set",
    "kind": "switch",
    "n_docs": 300,
    "source": "artifacts/t46_u1.json: h8.H8c.categories",
@@ -93,7 +93,7 @@
   {
    "group": "zh",
    "label": "GLM-4.7 → GLM-5.3, definitions stated",
-   "data": "T5",
+   "data": "test set",
    "kind": "switch",
    "n_docs": 300,
    "source": "artifacts/t54_definition_arm.json: descriptive.h8c_def",
@@ -123,7 +123,7 @@
   {
    "group": "zh",
    "label": "DeepSeek July → same name now",
-   "data": "T5",
+   "data": "test set",
    "kind": "switch",
    "n_docs": 299,
    "source": "artifacts/t46_u2.json: h8.H8c.categories",
@@ -153,7 +153,7 @@
   {
    "group": "zh",
    "label": "DeepSeek July → same name, thinking off",
-   "data": "T5",
+   "data": "test set",
    "kind": "switch",
    "n_docs": 299,
    "source": "artifacts/t46_u2n.json: h8.H8c.categories",
@@ -183,7 +183,7 @@
   {
    "group": "zh",
    "label": "GLM-5.3, July pipeline → current pipeline",
-   "data": "T5",
+   "data": "test set",
    "kind": "switch",
    "n_docs": 299,
    "source": "artifacts/t58_pipeline_switch.json: descriptive.h8.H8c.categories",
@@ -213,7 +213,7 @@
   {
    "group": "zh",
    "label": "GLM-5.3 run twice",
-   "data": "T5",
+   "data": "test set",
    "kind": "rerun",
    "n_docs": 300,
    "source": "computed here: T8_glm53flash_r1 vs T8_glm53flash_r2; copied from the previous figures/_fig7_data.json (the frozen category file is only on the user's computer)",
@@ -512,7 +512,7 @@
   },
   {
    "group": "en",
-   "label": "Qwen3-8B, bf16 → AWQ 4-bit",
+   "label": "Qwen3-8B → 4-bit AWQ",
    "data": "NYC Jobs",
    "kind": "switch",
    "n_docs": 1297,

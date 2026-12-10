@@ -3,6 +3,8 @@
 % files in artifacts/. Internal copy: [preprint] shows the author block (authors reserved) and page numbers;
 % switch to [review] for an anonymous submission. Compile from this folder:
 %   pdflatex main && bibtex main && pdflatex main && pdflatex main
+% 2026-12-10: restructured after the advisor's comments (problem definition, method, setup, results by question;
+% one term, "annotator"; appendix regrouped). No number was changed.
 \documentclass[11pt]{article}
 
 \usepackage[preprint]{acl}
@@ -34,7 +36,7 @@
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 
-\title{When the Ruler Changes: LLM Annotator Switches Move the Decision\\Criterion and Manufacture Spurious Change}
+\title{LLM Annotator Switches Shift the Decision Criterion:\\Diagnosing and Bridging Spurious Change}
 
 \author{\begin{CJK}{UTF8}{gbsn}保留\end{CJK}}
 
@@ -42,40 +44,42 @@
 \maketitle
 
 \begin{abstract}
-LLM annotations are increasingly compared across time, yet the annotator keeps changing: hosted models are updated under the same name, pipelines are upgraded, weights are quantized, and teams switch models. In pre-registered, one-look analyses of Chinese and English job postings and GoEmotions, two runs of one model never shift a label's prevalence, while switches shift many labels on identical texts: 173 of 200 skills for a vendor switch, 13 of 39 for a silent same-name update, and 82--100\% of emotion categories for each of six open-weight upgrades in four model families. The mechanism is a moved decision criterion, not lost discrimination: across eleven upgrades, quantizations and prompt paraphrases on emotions and five upgrades on a second task, moving only the criterion reproduces a median 96\% of the squared prevalence shifts, while per-label AUC barely changes. Agreement and accuracy therefore pass switches that bias trends, and naive comparisons report false change in nearly every placebo split once windows reach a few thousand texts. Two gold-free bridges re-annotate a sample of the old window with the new model: a regression bridge keeps false change at or below 7\% of placebo splits in every dataset, and threshold matching, which resets the new model's per-label threshold, returns item-level labels on the old scale with similar control.
+Large language models (LLMs) are used as annotators whose labels are compared across time windows, yet the annotator often changes between windows. We formalize such annotator switches and show that they bias prevalence comparisons in ways that per-text agreement, accuracy and the area under the receiver operating characteristic curve (AUC) cannot reveal. We propose a three-step gold-free method: a switch audit tests per-label shifts on shared texts against rerun noise; a signal-detection decomposition attributes each shift to the decision criterion or to discrimination; and a bridge re-annotates a random sample of the old window with the new annotator, to compare windows by a regression estimator or to match its per-label thresholds to the old annotator. In pre-registered experiments, each analyzed once, on Chinese and English job postings, GoEmotions and a hate-speech corpus, reruns of one model never shift a label, whereas switches shift many: 173 of 200 skills for a vendor change and 82--100\% of emotion categories for each of six open-weight upgrades. Moving only the criterion reproduces a median 96\% of the squared shifts. Naive comparisons report false change in nearly every placebo split once windows reach a few thousand texts; both bridges keep it at or below 7\%.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
 
-LLMs have become measurement instruments. Social scientists use them to code text for downstream regressions \citep{egami2023,ludwig2025}, and labor economists turn hundreds of millions of job postings into monthly skill indicators \citep{chen2026pulse,rony2026,desanto2026}. Many such uses are longitudinal: the claim is a difference between windows, which needs a \emph{constant} instrument rather than a \emph{correct} one; a fixed annotator with stable errors measures change consistently even if its levels are off.
+Large language models (LLMs) are now used as annotators, both to label training data \citep{wang2021gpt3,tan2024survey} and to measure constructs in text for the social sciences \citep{ziems2024,egami2023,ludwig2025}. Labor economists, for instance, turn hundreds of millions of job postings into monthly skill indicators \citep{chen2026pulse,rony2026,desanto2026}. Many such uses are longitudinal: the claim is a difference between time windows, which needs a \emph{constant} annotator rather than a \emph{correct} one; a fixed annotator with stable errors measures change consistently even if its levels are off.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.9\textwidth]{fig_ladder_compact.pdf}
-\caption{How much each kind of instrument change moves label prevalence on identical texts: mean absolute change over the labels tested (percentage points); right: labels that change significantly / labels tested (paired exact McNemar, BH 0.05). Grey: the same model run twice and, for GoEmotions, median and range over 12 pairs of human raters (post hoc; 135--656 comments per pair). Descriptive; rows fixed before the new results were seen.}
+\caption{How much each kind of annotator switch moves label prevalence on identical texts: mean absolute shift over the labels tested, in percentage points (pp); right: labels that shift significantly / labels tested (paired exact McNemar test, Benjamini--Hochberg (BH) correction at 0.05). Grey: the same model run twice and, for GoEmotions, median and range over 12 pairs of human raters (post hoc; 135--656 comments per pair). Rows were fixed before the quantization, rule, quote and Qwen3.5-9B results were seen; only Qwen models had then read GoEmotions, hence no GLM upgrade and no vendor switch in its panel (later runs on a second sample, including a GLM upgrade: \S\ref{sec:res-why}). Only GoEmotions releases the labels of each rater; prompt edits differ by task; emotions are more frequent than skills, hence the different axes. Descriptive. AWQ: activation-aware weight quantization.}
 \label{fig:ladder}
 \end{figure*}
 
-Instruments do not stay constant. The model that labeled our corpus in July 2026, \texttt{deepseek-v4-flash}, has been retired, but its name still works: the provider's change log records three changes of the model behind it by mid-October \citep{deepseek2026}, and no reply signals anything. Pipelines gain taxonomies and repair steps, and teams quantize weights or switch to distilled or open models. Unlike a pool of human coders, an LLM pipeline is a single coder for every text: a switch replaces it everywhere at once. We ask: \textbf{when the instrument changes between two windows, can we still tell whether the measured quantity changed, and which indicators can we trust?}
+Annotators do not stay constant. The model that labeled our corpus in July 2026, \texttt{deepseek-v4-flash}, has been retired, but its name still works: the change log of the provider records three changes of the model behind it by mid-October \citep{deepseek2026}, and no reply signals anything. Pipelines gain taxonomies and repair steps, and teams quantize weights or switch to distilled or open models. Unlike a pool of human raters, an LLM pipeline is a single annotator for every text, so a switch replaces it everywhere at once. Work on LLM annotation asks whether an LLM can replace human raters \citep{calderon2025,bavaresco2025}; we ask whether one LLM annotator can replace another within a series: \textbf{when the annotator changes between two windows, can we still tell whether the measured quantity changed?}
 
-We answer with a pre-registered measurement study. The main setting is skill extraction from 16,935 Chinese job postings, where an archived extraction forms the old window and a 4,774-posting pool is held out for confirmatory tests; we replicate on three English posting datasets and on GoEmotions \citep{demszky2020}, and, to test why switches shift labels, read a second, disjoint sample of 10,000 GoEmotions comments with 19 runs of eleven small open-weight models and 10,000 comments labeled for the groups they target \citep{kennedy2020} with 13 runs. We examine seven kinds of switch (Figure~\ref{fig:ladder}): a change of vendor, distillation into a small local model, a same-vendor upgrade, a silent update behind an unchanged model name, a pipeline upgrade with the model fixed, open-weight upgrades, and quantization, plus prompt paraphrases. Every analysis plan was hashed before the new instrument read the data, each confirmatory analysis was run once, and every registered test is reported, including those that failed (Table~\ref{tab:tests}, Appendix~\ref{app:registration}). Version drift has recently been documented for LLM essay scorers and paper reviewers \citep{sunkavalli2026,guo2026}; we study annotation, where the quantity compared across windows is a prevalence, explain the drift, and correct it without gold labels. Our contributions are four:
+We formalize the annotator switch as measurement error that differs between windows (\S\ref{sec:problem}) and propose a gold-free method to audit, diagnose and bridge it (\S\ref{sec:method}). We evaluate it in pre-registered experiments on 16,935 Chinese job postings, three English posting datasets, GoEmotions \citep{demszky2020} and Measuring Hate Speech \citep{kennedy2020}, covering seven kinds of switch (Figure~\ref{fig:ladder}): a change of vendor, distillation into a small local model, a same-vendor upgrade, a silent update behind an unchanged model name, a pipeline upgrade with the model fixed, open-weight upgrades and quantization, plus prompt paraphrases. Every analysis plan was hashed before the new annotator read the data, each confirmatory analysis was run once, and every registered test is reported, including those that failed (Appendix Table~\ref{tab:tests}). Our contributions are four:
 
 \begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=3pt]
-\item \textbf{Switches manufacture change; reruns do not; agreement cannot tell.} On identical texts, two runs of one model never shift a label, even when they disagree on half the texts, while every switch to an independent or upgraded instrument shifts many, including a silent same-name update and each of six open-weight upgrades, three quantizations and two prompt paraphrases (\S\ref{sec:switches}, \S\ref{sec:criterion}). Naive comparisons across a switch report false change once windows reach a few thousand texts.
-\item \textbf{Switches move the decision criterion, not discrimination.} Moving only the signal-detection criterion reproduces a median 96\% of the squared prevalence shifts of eleven switches on emotions and of five upgrades on a second task, while per-label AUC barely changes (\S\ref{sec:criterion}). A criterion shift flips texts in one direction, which is why agreement, accuracy and AUC pass switches that bias trends and why ratio corrections are biased under real change (\S\ref{sec:method}).
-\item \textbf{The change concentrates in judgment-dependent constructs, and prompts are no substitute for a bridge.} The large shifts fall on the categories human annotators disagree on (Spearman 0.82 across skill categories, 0.64 across emotions); prompt definitions narrow them but remove none (\S\ref{sec:where}).
-\item \textbf{A switch audit and two gold-free bridges.} A bridge re-annotates a random subsample of the old window with the new instrument and needs neither gold labels nor independent errors: a regression estimator compares windows on the new scale, and threshold matching returns item-level labels on the old scale. Both control false change in placebo tests on real data (\S\ref{sec:bridge}; audit in Algorithm~\ref{alg:audit}, Appendix~\ref{app:checklist}).
+\item \textbf{Problem.} We formalize annotator switches in longitudinal annotation and show that per-text agreement, accuracy and AUC cannot detect the bias a switch introduces into comparisons of prevalence (\S\ref{sec:problem}).
+\item \textbf{Diagnosis.} A switch audit against rerun noise, and a signal-detection decomposition that attributes each prevalence shift to the decision criterion or to discrimination (\S\ref{sec:method}). Across eleven switches on emotions and five upgrades on a second task, moving only the criterion reproduces a median 96\% of the squared shifts, while AUC barely changes (\S\ref{sec:res-why}).
+\item \textbf{Correction.} A gold-free bridge with two estimators: a regression estimator that compares windows on the scale of the new annotator, and threshold matching, which returns item-level labels on the scale of the old one; a rule sizes the re-annotated sample (\S\ref{sec:method}). Both keep false change at or below 7\% of placebo splits, where naive comparisons report it in nearly all (\S\ref{sec:res-bridge}).
+\item \textbf{Evidence.} Reruns never shift a label, whereas every switch to an independent or upgraded annotator shifts many, including a silent same-name update; the shifts concentrate on labels that human raters disagree on, and prompt definitions narrow them but remove none (\S\ref{sec:res-switch}, \S\ref{sec:res-where}).
 \end{enumerate}
 
-\section{Problem and method}
-\label{sec:method}
+\section{Problem definition}
+\label{sec:problem}
 
-\paragraph{Setting.} Window $W_1$ was annotated by the old instrument $A$, whose readings are archived; $A$ may no longer be available. Window $W_2$ is annotated by the new instrument $B$. For each label (a skill, a category, an emotion) the quantity of interest is its prevalence, the share of texts to which it applies. An \emph{instrument} is everything between the text and the label: weights and their quantization, served version, prompt and schema, decoding, and the validation-and-retry pipeline.
+\paragraph{Setting.} Texts arrive in two time windows, $W_1$ with $N_1$ texts and $W_2$ with $N_2$. For each label $\ell$ (a skill, an emotion, a target group), the quantity of interest is its prevalence $p_{\ell,w}$, the share of texts in window $w$ to which it applies, and the question is whether it changed: $\Delta_\ell = p_{\ell,2}-p_{\ell,1}$. An \emph{annotator} $m$ reads a text $x$ and assigns labels $m_\ell(x)\in\{0,1\}$. The annotator is everything between the text and the label: weights and their quantization, served version, prompt and schema, decoding, and the validation-and-retry pipeline. A change in any of them is an \emph{annotator switch}.
 
-\paragraph{Why naive comparison must fail.} Let $p_w$ be a label's true prevalence in window $w$, and let instrument $m$ report a present label with probability $s_m$ and an absent one with probability $f_m$, so its expected reading is $q_{m,w} = f_m + (s_m - f_m)\,p_w$. Under no true change, $A$ on $W_1$ and $B$ on $W_2$ differ by $(f_A - f_B) + (s_A - s_B - f_A + f_B)\,p$, which vanishes only if the instruments coincide: differential misclassification \citep{bross1954,copeland1977}. The bias does not shrink with sample size while the test statistic grows with $\sqrt{n}$. Without a gold standard (\S\ref{sec:nogold}), the remedy is to put both windows on one instrument's scale.
+\paragraph{Annotator switch.} The old annotator $A$ read $W_1$, and its labels are archived; $A$ itself may no longer be available. The new annotator $B$ reads $W_2$. No gold labels exist (\S\ref{sec:nogold}). For one label (we drop $\ell$), annotator $m$ marks a text where the label applies with probability $H_m$, the hit rate, and one where it does not with probability $F_m$, the false-alarm rate, so its expected reading of window $w$ is $q_{m,w} = F_m + (H_m-F_m)\,p_w$.
 
-\paragraph{Why agreement cannot detect a switch.} For a label, let $d$ be the share of texts that the old instrument marks and the new one does not, and $u$ the share marked only by the new one. Per-text agreement is $1-(d+u)$, whereas the prevalence shift is $u-d$. Agreement, $\kappa$ and accuracy measure the sum of the disagreements, whereas a trend depends on their difference; agreement bounds the shift only from above, $|u-d| \le d+u$. Table~\ref{tab:flip} shows the dissociation in both directions.
+\paragraph{Spurious change.} The naive estimate $\hat\Delta = \bar B_{W_2}-\bar A_{W_1}$ compares the mean readings of the two annotators. Under no true change ($p_1=p_2=p$) its expectation is $(F_B-F_A)+(H_B-H_A-F_B+F_A)\,p$, which vanishes only if the annotators coincide: the error is differential misclassification. It does not shrink with the sample size, while the test statistic grows with $\sqrt{N}$, so the larger the windows, the more surely a switch is reported as change.
+
+\paragraph{Agreement cannot detect a switch.} For a label, let $a$ be the share of texts that $A$ marks and $B$ does not, and $b$ the share that only $B$ marks. Per-text agreement is $1-(a+b)$, whereas the prevalence shift is $b-a$. Agreement, Cohen's $\kappa$ and accuracy measure the sum of the disagreements, whereas a trend depends on their difference; agreement bounds the shift only from above, $|b-a|\le a+b$. Table~\ref{tab:flip} shows the dissociation in both directions.
 
 \begin{table}[t]
 \centering\footnotesize
@@ -94,279 +98,317 @@ Qwen2.5-7B \ra{} Qwen3-8B (GoEmotions) & macro-F1 0.293 vs.\ 0.298 against rater
 \label{tab:flip}
 \end{table}
 
-\paragraph{Criterion, not discrimination.} In signal-detection terms, an instrument marks a label when its evidence exceeds a criterion $c$, with hit rate $H=\Phi(d'/2-c)$ and false-alarm rate $F=\Phi(-d'/2-c)$; $d'$ measures discrimination. Two instruments with equal $d'$ rank texts equally well (equal AUC), yet their prevalences differ by $\Delta q \approx -[p\,\phi(d'/2-c)+(1-p)\,\phi(-d'/2-c)]\,\Delta c$ (Proposition~\ref{prop:shift}, Appendix~\ref{app:props}). If both threshold the same evidence, a criterion shift flips texts in one direction only ($|u-d| = u+d$), whereas a rerun's flips balance; the shift per unit of $\Delta c$ grows with the density of texts near the criterion.
+\paragraph{Goal.} Given the archived labels of $A$ on $W_1$ (and its per-label scores, if archived), the labels of $B$ on $W_2$ and a budget to run $B$ on part of $W_1$, but no gold labels and no new readings by $A$, we want to (i) decide whether the switch biases the comparison, (ii) explain the bias where a labeled validation set exists, and (iii) estimate and test each $\Delta_\ell$ with false change controlled.
 
-\paragraph{The bridge.} Draw a simple random sample $S$ of $n$ texts from $W_1$ ($N_1$ texts) and annotate it with $B$. For each label, estimate what $B$ would read on all of $W_1$ by the two-phase regression estimator \citep{neyman1938,cochran1977}
+\section{Method}
+\label{sec:method}
+
+Algorithm~\ref{alg:method} summarizes the method: audit the switch, diagnose it, and bridge it.
+
+\begin{algorithm}[t]
+\footnotesize
+\hrule\vspace{3pt}
+\noindent\textit{Input:} labels of $A$ on $W_1$ (and its scores, if archived); the new annotator $B$ and its labels on $W_2$; a bridge fraction $f$.
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt,parsep=0pt]
+\item \textit{Sample.} Draw $S\subset W_1$ at random with $|S|=fN_1$, $f$ set by the bridge-size rule; read $S$ with $B$, and part of $S$ twice.
+\item \textit{Audit.} Per label, test $B$ against $A$ on $S$ and $B$ against its rerun (McNemar, BH); compare the shares of shifted labels (one-sided Fisher).
+\item \textit{Diagnose} (if reference labels exist). Per label, the criterion and discrimination shares and the change in AUC.
+\item \textit{Bridge.} Per label, test $\hat\theta$ against $\bar B_{W_2}$ ($z$ test, BH; Fisher for labels seen fewer than ten times in $S$); if $B$ gives scores, match thresholds on $S$ and relabel $W_2$.
+\end{enumerate}
+\noindent\textit{Output:} per-label switch effects, their cause, and bridged estimates of change.\vspace{3pt}
+\hrule
+\caption{Auditing, diagnosing and bridging an annotator switch.}
+\label{alg:method}
+\end{algorithm}
+
+\paragraph{Switch audit.} The audit compares the two annotators on shared texts, where the true prevalence is identical by construction, so every significant difference between their readings is an effect of the annotator. $B$ reads a random sample $S$ of $W_1$, whose labels by $A$ are archived. For each label, the paired exact McNemar test compares the two readings, and the Benjamini--Hochberg (BH) procedure controls the false discovery rate across labels at 5\% \citep{benjamini1995}. A rerun baseline, $B$ reading part of $S$ twice, gives the noise floor; a one-sided Fisher exact test compares the share of shifted labels with it. Placebo splits show what a production test would report: $W_1$ is split at random into two pseudo-windows, one is read with $A$ and the other with $B$, and every change reported is false.
+
+\paragraph{Diagnosis: criterion or discrimination.} In signal-detection terms, an annotator marks a label when its evidence exceeds a criterion $c$, with $H=\Phi(d'/2-c)$ and $F=\Phi(-d'/2-c)$, where $d'$ measures discrimination. Two annotators with equal $d'$ rank texts equally well (equal AUC), yet their prevalences differ by $\Delta q \approx -[p\,\phi(d'/2-c)+(1-p)\,\phi(-d'/2-c)]\,\Delta c$ (Proposition~\ref{prop:shift}, Appendix~\ref{app:props}). If both threshold the same evidence, a criterion shift flips texts in one direction only ($|b-a|=a+b$), whereas the flips of a rerun balance; the shift per unit of $\Delta c$ grows with the density of texts near the criterion. Where reference labels exist, we estimate $d'$ and $c$ of both annotators for each label (log-linear correction; \citealp{hautus1995}) and compute how much of the observed squared shifts is reproduced by moving only $c$, or only $d'$, from $A$ to $B$: the \emph{criterion share} and the \emph{discrimination share}. The change in AUC of the per-label scores checks the result without the Gaussian assumption.
+
+\paragraph{Regression bridge.} $B$ annotates the simple random sample $S$ of $n$ texts from $W_1$. For each label, the two-phase regression estimator estimates what $B$ would read on all of $W_1$:
 \[
-\hat\theta = \bar B_S + \hat\beta\,(\bar A_{W_1} - \bar A_S), \qquad \hat\beta = \frac{\mathrm{cov}_S(A,B)}{\mathrm{var}_S(A)},
+\hat\theta = \bar B_S + \hat\beta\,(\bar A_{W_1} - \bar A_S), \qquad \hat\beta = \frac{\mathrm{cov}_S(A,B)}{\mathrm{var}_S(A)}.
 \]
-the power-tuned prediction-powered estimator (PPI++; \citealp{angelopoulos2023ppipp}) with the new instrument, rather than human labels, as the target. We compare $\hat\theta$ with $B$'s reading of $W_2$ by a $z$ statistic with variance $\hat\sigma^2[(1-\hat\rho^2)/n + \hat\rho^2/N_1] + \hat\sigma^2/N_2$ and control the false discovery rate across labels \citep{benjamini1995}. Labels seen fewer than ten times in $S$ are compared by Fisher's exact test between $B$'s counts in $S$ and in $W_2$, which keeps emerging labels testable. The bridge assumes only that $S$ is a probability sample and that $B$'s error rates are the same in both windows, as any same-instrument comparison does; it needs no human labels and no independence between instruments, and for fixed $\beta$ it is design-unbiased for $B$'s reading of $W_1$.
+It is the estimator of power-tuned prediction-powered inference (PPI++; \citealp{angelopoulos2023ppipp}) with the new annotator, rather than human labels, as the target. We compare $\hat\theta$ with the reading of $W_2$ by $B$ through a $z$ statistic with variance $\hat\sigma^2[(1-\hat\rho^2)/n + \hat\rho^2/N_1] + \hat\sigma^2/N_2$ and apply BH across labels. Labels seen fewer than ten times in $S$ are compared by Fisher's exact test between the counts of $B$ in $S$ and in $W_2$, which keeps emerging labels testable. The bridge assumes only that $S$ is a probability sample and that the error rates of $B$ are the same in both windows, as any comparison with one annotator does; it needs no human labels and no independence between annotators, and for fixed $\beta$ it is design-unbiased for the reading of $W_1$ by $B$.
 
-\paragraph{How much to re-annotate.} Relative to re-annotating all of $W_1$, the bridge inflates the variance by at most a factor $1+\varepsilon$ when $n/N_1 \ge (1-\rho^2)/(1+\varepsilon-\rho^2)$, where $\rho$ is the text-level correlation between the two instruments' readings of a label. A bridge of fraction $f$ is worth an effective fraction $e(f) = 1/(\rho^2 + (1-\rho^2)/f)$ of a full re-annotation.
+\paragraph{Bridge size.} Relative to re-annotating all of $W_1$, the bridge inflates the variance by at most a factor $1+\varepsilon$ when $n/N_1 \ge (1-\rho^2)/(1+\varepsilon-\rho^2)$, where $\rho$ is the text-level correlation between the readings of the two annotators. A bridge of fraction $f$ is worth an effective fraction $e(f) = 1/(\rho^2 + (1-\rho^2)/f)$ of a full re-annotation.
 
-\paragraph{Threshold matching.} When $B$ scores each label (a logit or probability $d_B$), the bridge sample can also put $B$ on $A$'s scale text by text: for each label, set $B$'s threshold $\hat\tau$ so that $B$ marks as many texts in $S$ as $A$ does, and label $W_2$ by $[d_B>\hat\tau]$. This is equipercentile equating \citep{kolen2014} of a binary decision, anchored on the old instrument. If $d'_B=d'_A$, the matched labels measure change on $A$'s scale without bias at any true prevalence; otherwise the error is $(p_2-p_1)(J_B-J_A)$, $J=H-F$. Ratio equating, which rescales $B$'s reading by $\bar A_S/\bar B_S$, instead errs by $(p_2-p_1)(F_AJ_B-F_BJ_A)/q_B(p_1)$, which vanishes only when $F/J$ is equal for both instruments (Proposition~\ref{prop:match}). We test the change with variance $\bar q(1-\bar q)(1/N_1+1/N_2)+(1-f)\hat r/n$, where $\hat r$ is the share of $S$ on which the matched $B$ and $A$ disagree.
+\paragraph{Threshold matching.} When $B$ scores each label (a logit or probability $s_B$), the bridge sample can also put $B$ on the scale of $A$ text by text: for each label, set the threshold $\hat\tau$ of $B$, its criterion on the score scale, so that $B$ marks as many texts in $S$ as $A$ does, and label $W_2$ by $[s_B>\hat\tau]$. This is equipercentile equating \citep{kolen2014} of a binary decision, anchored on the old annotator. If $d'_B=d'_A$, the matched labels measure change on the scale of $A$ without bias at any true prevalence; otherwise the error is $(p_2-p_1)(J_B-J_A)$, with $J=H-F$. Ratio equating, which rescales the reading of $B$ by $\bar A_S/\bar B_S$, instead errs by $(p_2-p_1)(F_AJ_B-F_BJ_A)/q_B(p_1)$, which vanishes only when $F/J$ is equal for both annotators (Proposition~\ref{prop:match}). We test the change with variance $\bar q(1-\bar q)(1/N_1+1/N_2)+(1-f)\hat r/n$, where $\hat r$ is the share of $S$ on which the matched $B$ and $A$ disagree.
 
-
-\paragraph{Pre-registration.} Plans, scripts and launch files were hashed (SHA-256, timestamped) into an append-only log before the new instrument read the data, and amendments before the analyses they govern (Appendix~\ref{app:registration}). Each text gets at most two attempts; each confirmatory analysis was run once, and nothing was tuned after a result had been seen. Tests added after related results had been seen are marked post hoc.
-
-\section{Data and instruments}
+\section{Experimental setup}
+\label{sec:setup}
 \label{sec:data}
 
-\paragraph{Chinese job postings.} We collected 30,045 Chinese job postings, deduplicated them and balanced them across 17 industries, leaving 16,935; in July 2026, 16,149 were extracted by \texttt{deepseek-v4-flash}, and we use only these. A blind test set of 300 postings, stratified by industry and unseen by the distilled model, was annotated following a written protocol, 67 by two annotators independently. Pool analyses use the 200 most frequent archived skills, in categories following \citet{deming2018}.
+\paragraph{Chinese job postings.} We collected 30,045 Chinese job postings, deduplicated them and balanced them across 17 industries, leaving 16,935; in July 2026, 16,149 were annotated by \texttt{deepseek-v4-flash}, and we use only these. The archived annotations form the old window, and a pool of 4,774 postings is held out for confirmatory tests. A blind test set of 300 postings, stratified by industry and unseen by the distilled model, was annotated by trained human raters following a written protocol, 67 of them by two raters independently. Pool analyses use the 200 most frequent archived skills, in categories following \citet{deming2018}.
 
-\paragraph{English postings and GoEmotions.} SkillSpan (263 postings with expert span annotations; \citealp{zhang2022skillspan}), NYC Jobs (1,315 New York City government postings, mostly from September and October 2026) and USAJOBS (500 federal postings each from March 2025 and March 2026). From the raw GoEmotions release \citep{demszky2020} we drew 10,000 Reddit comments with at least two valid ratings, in the order of a salted hash; annotation is multi-label over 28 categories (27 emotions and neutral). Labels given by at least two raters serve as gold; the per-rater labels give human agreement.
+\paragraph{English postings and emotions.} SkillSpan (263 postings with expert span annotations; \citealp{zhang2022skillspan}), NYC Jobs (1,315 New York City government postings, mostly from September and October 2026) and USAJOBS (500 federal postings each from March 2025 and March 2026). From the raw GoEmotions release \citep{demszky2020} we drew 10,000 Reddit comments with at least two valid ratings, in the order of a salted hash; annotation is multi-label over 28 categories (27 emotions and neutral). Labels given by at least two raters serve as gold; the labels of each rater give human agreement. For the diagnosis we drew a second, disjoint sample of 10,000 GoEmotions comments and 10,000 comments from Measuring Hate Speech \citep{kennedy2020}, labeled for the 28 groups they target most often.
 
-\paragraph{Instruments.} \emph{DeepSeek}: \texttt{deepseek-v4-flash}, July 2026, the archived extraction; it cannot be rerun, since the name now serves another model. \emph{Distilled 4B}: Qwen3.5-4B with a LoRA adapter trained on DeepSeek's extractions of 11,642 corpus postings, run locally in 4-bit with greedy decoding; two runs are byte-identical. \emph{GLM-4.7-Flash, GLM-5.3-Flash}: hosted, run through the exact July extractor code (prompt, schema, validation, retries and normalization), greedy, lowest reasoning effort. GLM-5.3 usually needs the validation-guided second reply, so the model \emph{with} its pipeline is the instrument. \emph{Current pipeline}: GLM-5.3-Flash through our September 2026 pipeline (a skill taxonomy and naming rule in the prompt, length limits and a repair step in the schema, JSON output instead of a tool call). \emph{Open weights}: Qwen2.5-7B-Instruct, Qwen3-8B, its 4-bit AWQ release and Qwen3.5-9B \citep{qwen2024,qwen2025}, served by vLLM \citep{kwon2023}, greedy, thinking off. \emph{Prompt variants} (GoEmotions): boundary rules for the nine categories with the lowest rater agreement, or an instruction to quote, for every emotion chosen, the words that express it, checked verbatim.
+\paragraph{Annotators.} \emph{DeepSeek}: \texttt{deepseek-v4-flash}, July 2026, the archived annotations; the model cannot be rerun, since the name now serves another model. \emph{Distilled 4B}: Qwen3.5-4B with a low-rank adaptation (LoRA) adapter trained on the annotations of DeepSeek for 11,642 corpus postings, run locally in 4-bit with greedy decoding; two runs are byte-identical. \emph{GLM-4.7-Flash, GLM-5.3-Flash}: hosted, run through the exact July annotation code (prompt, schema, validation, retries and normalization), greedy, lowest reasoning effort. GLM-5.3 usually needs the validation-guided second reply, so the model \emph{with} its pipeline is the annotator. \emph{Current pipeline}: GLM-5.3-Flash through our September 2026 pipeline (a skill taxonomy and naming rule in the prompt, length limits and a repair step in the schema, JSON output instead of a tool call). \emph{Open weights}: Qwen2.5-7B-Instruct, Qwen3-8B, its 4-bit release by activation-aware weight quantization (AWQ) and Qwen3.5-9B \citep{qwen2024,qwen2025}, served by vLLM \citep{kwon2023}, greedy, thinking off. \emph{Prompt variants} (GoEmotions): boundary rules for the nine categories with the lowest rater agreement, or an instruction to quote, for every emotion chosen, the words that express it, checked verbatim. \emph{Diagnosis}: eleven small open-weight models in four families (Appendix~\ref{app:t66}).
 
-\section{Switches manufacture change}
+\paragraph{Evaluation.} Four designs evaluate the method. \emph{Identical texts}: two annotators read the same texts, so every significant shift is an annotator effect. \emph{Placebo splits}: texts that differ in nothing are split at random into two windows, 200 times per window size, each window is read with one annotator, and we count the splits in which a test reports any change, against a pre-set bar of 8.1\%. \emph{Planted change}: known changes are planted in one window. \emph{Real months}: two real months are compared with a reference that reads both with the new annotator.
+
+\paragraph{Pre-registration.} Plans, scripts and launch files were hashed (SHA-256, timestamped) into an append-only log before the new annotator read the data, and amendments before the analyses they govern. Each text gets at most two attempts; each confirmatory analysis was run once, and nothing was tuned after a result had been seen. Tests added after related results had been seen are marked post hoc. Table~\ref{tab:tests} lists every registered test of the primary claims, including those that failed; tables and appendices give the plan of each test (T33--T69; Appendix~\ref{app:registration}).
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Do switches manufacture change?}
+\label{sec:res-switch}
 \label{sec:switches}
 
-\subsection{There is no gold standard to correct towards}
+\paragraph{No gold standard to correct towards.} Two trained human raters share a quarter of their skills on 67 doubly annotated Chinese postings (mean Jaccard 0.25) and agree with each other no more than two independent models do (Appendix~\ref{app:ladder}); equally accurate models can disagree (macro-F1 0.293 vs.\ 0.298 on GoEmotions).
 \label{sec:nogold}
 
-Two trained annotators share a quarter of their skills on 67 doubly annotated Chinese postings (mean Jaccard 0.25) and agree with each other no more than two independent models do (Appendix~\ref{app:ladder}); equally accurate models can disagree (macro-F1 0.293 vs.\ 0.298 on GoEmotions).
-
-\subsection{Shifts on identical texts}
+\paragraph{Shifts on identical texts.} Two runs of one model never shift a label, although they disagree on many individual texts, while every switch to an independent or upgraded annotator does (Figure~\ref{fig:ladder}; every comparison in Appendix Table~\ref{tab:shifts}): the vendor switch shifts 173 of 200 skills on the pool, the hosted same-vendor upgrade 290 of 461 on NYC Jobs and 168 of 247 on USAJOBS.
 \label{sec:shifts}
 
-When two instruments read the same texts, the true prevalence is identical by construction, so every significant difference between their readings is an instrument effect, exactly what a naive cross-window comparison would report as change (Figure~\ref{fig:ladder}; every comparison in Appendix Table~\ref{tab:shifts}). Two runs of one model never shift a label, although they disagree on many individual texts, while every switch to an independent or upgraded instrument does: the vendor switch shifts 173 of 200 skills on the pool, the hosted same-vendor upgrade 290 of 461 on NYC Jobs and 168 of 247 on USAJOBS.
+\paragraph{Silent updates and pipelines.} In November we reran the July code unchanged under the same model name and endpoint. Every reply now reports a different served model and almost all carry a reasoning trace; nothing signaled an error. The rerun shifts 13 of 39 skills (rerun baseline 0 of 30, one-sided Fisher $p = 0.0002$), more than the change of vendor on the same postings. With GLM-5.3 and decoding fixed, moving from the July pipeline to the current one shifts 20 of 44 skills ($p = 3\times10^{-6}$), and the share of postings with a character trait rises from 34.1\% to 54.5\%.
 
-\paragraph{Silent updates and pipelines.} In November we reran the July code unchanged under the same model name and endpoint (U2). Every reply now reports a different served model and almost all carry a reasoning trace; nothing signaled an error. The rerun shifts 13 of 39 skills (rerun baseline 0 of 30, one-sided Fisher $p = 0.0002$), more than the change of vendor on the same postings. With GLM-5.3 and decoding fixed, moving from the July pipeline to the current one shifts 20 of 44 skills (P1; $p = 3\times10^{-6}$), and the share of postings with a character trait rises from 34.1\% to 54.5\%.
+\paragraph{Open weights and quantization.} Since open weights cannot change behind an application programming interface (API), we compared Qwen2.5-7B \ra{} Qwen3-8B: it shifts 125 of 218 skills on NYC Jobs against 0 of 146 between two runs ($p < 10^{-36}$) and 26 of 28 emotion categories against 0 of 28 ($p = 6\times10^{-14}$), although the two models are equally accurate; the newest generation behaves the same (Qwen3.5-9B, 152 of 270 skills; exploratory). Replacing Qwen3-8B by its official 4-bit AWQ release shifts 23 of 28 emotion categories against 0 of 28 ($p = 3\times10^{-11}$) but no single skill on NYC Jobs (0 of 158), where four skill categories shift, all downward. Swapping one GoEmotions rater for another shifts about as much as the upgrade (post hoc, Appendix~\ref{app:humans}), but human annotation spreads texts over many raters.
 
-\paragraph{Open weights and quantization.} Since open weights cannot change behind an API, we compared Qwen2.5-7B \ra{} Qwen3-8B: it shifts 125 of 218 skills on NYC Jobs against 0 of 146 between two runs (T55; $p < 10^{-36}$) and 26 of 28 emotion categories against 0 of 28 (A1; $p = 6\times10^{-14}$), although the two models are equally accurate; the newest generation behaves the same (Qwen3.5-9B, 152 of 270 skills; exploratory). Replacing Qwen3-8B by its official 4-bit AWQ release shifts 23 of 28 emotion categories against 0 of 28 (T62; $p = 3\times10^{-11}$) but no single skill on NYC Jobs (0 of 158), where four skill categories shift, all downward. Swapping one GoEmotions rater for another shifts about as much as the upgrade (post hoc, Appendix~\ref{app:humans}), but human coding spreads texts over many raters.
-
-\subsection{Naive comparisons report false change, and more with more data}
+\paragraph{Naive comparisons report false change, more with more data.} We split the pool at random into two windows that differ in nothing, read window 1 with archived DeepSeek and window 2 with GLM-5.3, and ran the statistical core of a production change detector (two-proportion tests, BH over 200 skills; registered). Every split reports change, and false changes per split grow from 5 to 138 as the windows grow from 400 to 4,774 postings; reading both windows with one annotator reports change in at most 2\% of splits. On GoEmotions the naive comparison across the Qwen upgrade reports false change in every split at every size, and across quantization in 42\% of splits at 1,000 comments and all splits from 5,000 on; on NYC Jobs and USAJOBS in 96--100\% of splits for both upgrades (Appendix~\ref{app:windows}). The vendor switch moves the share of postings with a character requirement by 18.4 points, against a standard deviation of 12 points in social-skill demand across occupation--city cells \citep{deming2018}.
 \label{sec:naive}
 
-We split the pool at random into two windows that differ in nothing, read window 1 with archived DeepSeek and window 2 with GLM-5.3, and ran the statistical core of a production change detector (two-proportion tests, BH over 200 skills; registered as H1). Every split reports change, and false changes per split grow from 5 to 138 as the windows grow from 400 to 4,774 postings; reading both windows with one instrument reports change in at most 2\% of splits. On GoEmotions the naive comparison across the Qwen upgrade reports false change in every split at every size (A2), and across quantization in 42\% of splits at 1,000 comments and all splits from 5,000 on (T62); on NYC Jobs and USAJOBS in 96--100\% of splits for both upgrades (Appendix~\ref{app:windows}). The vendor switch moves the share of postings with a character requirement by 18.4 points, against a standard deviation of 12 points in social-skill demand across occupation--city cells \citep{deming2018}.
-
-\subsection{A related successor hides the switch at small scale}
+\paragraph{A related successor hides the switch at small scale.} A model distilled from the retiring annotator looks like the ideal successor: on the 300 test postings the 4B student shifts none of 36 skills and agrees with its teacher nearly twice as much as independent annotators do (Jaccard 0.52 vs.\ 0.29). The agreement does not survive scale: on the pool 28 of 200 skills shift, so a naive comparison is controlled at 400 and 1,000 postings (4.0\% and 7.5\% of splits) and fails from 2,000 (39.5\%); the registered prediction of failure from 1,000 postings is not supported for this pair. The student agrees with its teacher because it copies the errors of the teacher: its agreement with humans equals that of the teacher (Appendix~\ref{app:checkpoints}). Validating a successor by its agreement with a related model, or on a few hundred texts, passes annotators that move the fragile constructs.
 \label{sec:distilled}
 
-A model distilled from the retiring instrument looks like the ideal successor: on the 300 test postings the 4B student shifts none of 36 skills and agrees with its teacher nearly twice as much as independent instruments do (Jaccard 0.52 vs.\ 0.29). The agreement does not survive scale: on the pool 28 of 200 skills shift, so a naive comparison is controlled at 400 and 1,000 postings (4.0\% and 7.5\% of splits) and fails from 2,000 (39.5\%); H1, which required failure from 1,000, is not supported for this pair. The student agrees with its teacher because it copies the teacher's errors: its agreement with humans equals the teacher's (Appendix~\ref{app:checkpoints}). Validating a successor by its agreement with a related model, or on a few hundred texts, passes instruments that move the fragile constructs.
-
-\section{Switches move the decision criterion}
+\subsection{Why do switches shift labels?}
+\label{sec:res-why}
 \label{sec:criterion}
 
-\paragraph{Design.} To test whether the shifts generalize and why they arise, we read 10,000 further GoEmotions comments, disjoint from the first sample, with 19 runs (T66, registered post hoc; Appendix~\ref{app:t66}): six upgrades within four families, three quantizations (8-bit and 4-bit NF4 of Qwen2.5-3B, NF4 of Phi-3.5-mini), a meaning-preserving prompt paraphrase for two models, and three reruns. Each model fills a JSON object with one true/false slot per category; we read $d=\log P(\text{true})-\log P(\text{false})$ at each slot and mark the category when $d>0$.
+\paragraph{Design.} To test whether the shifts generalize and why they arise, we read the second GoEmotions sample with 19 runs of eleven small open-weight models (registered post hoc; Appendix~\ref{app:t66}): six upgrades within four families, three quantizations (8-bit and 4-bit NormalFloat, NF4, of Qwen2.5-3B; NF4 of Phi-3.5-mini), a meaning-preserving prompt paraphrase for two models, and three reruns. Each model fills a JSON object with one true/false slot per category; we read the score $s=\log P(\text{true})-\log P(\text{false})$ at each slot and mark the category when $s>0$.
 
-\paragraph{Every switch exceeds rerun noise.} The three reruns shift no category (0 of 28, 0 of 28, 0 of 27), while each switch shifts many (Table~\ref{tab:criterion}): 23--28 categories per upgrade, 13--25 per quantization and 18--24 per paraphrase, all above the rerun reference (one-sided Fisher $p < 10^{-5}$; K1 holds for all six upgrades).
+\paragraph{Every switch exceeds rerun noise.} The three reruns shift no category (0 of 28, 0 of 28, 0 of 27), while each switch shifts many (Table~\ref{tab:criterion}): 23--28 categories per upgrade, 13--25 per quantization and 18--24 per paraphrase, all above the rerun reference (one-sided Fisher $p < 10^{-5}$; the registered test holds for all six upgrades).
 
 \begin{table}[t]
 \centering\footnotesize
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabularx}{\columnwidth}{@{}Lrrrrr@{}}
 \toprule
-Switch (T66) & Shifted & $|\Delta q|$ & Crit. & Discr. & $|\Delta$AUC$|$ \\
+Switch & Shifted & $|\Delta q|$ & Crit. & Discr. & $|\Delta$AUC$|$ \\
 \midrule
-U1 Qwen2 \ra{} 2.5, 1.5B & 24/27 & 4.67 & .95 & .07 & .084 \\
-U2 Qwen2.5-3B \ra{} 3-4B & 27/28 & 7.10 & .98 & .10 & .022 \\
-U3 Phi-3 \ra{} 3.5-mini & 23/28 & 4.32 & .93 & $-$.14 & .008 \\
-U4 Phi-3.5 \ra{} 4-mini & 24/28 & 6.98 & 1.00 & $-$.09 & .014 \\
-U5 Granite 3.1 \ra{} 3.3 & 28/28 & 6.15 & .98 & .05 & .012 \\
-U6 SmolLM2 \ra{} 3 & 27/27 & 4.24 & .01 & .10 & .084 \\
-Q1 Qwen2.5-3B, 8-bit$^{*}$ & 13/26 & 0.88 & .79 & $-$.63 & .006 \\
-Q2 Qwen2.5-3B, NF4 & 23/27 & 2.76 & .97 & $-$.44 & .008 \\
-Q3 Phi-3.5-mini, NF4 & 25/28 & 2.15 & .94 & $-$.37 & .007 \\
-P1 Qwen2.5-3B, para. & 18/25 & 2.31 & 1.00 & $-$.05 & .008 \\
-P2 Phi-3.5-mini, para. & 24/28 & 1.56 & .96 & .04 & .004 \\
+\multicolumn{6}{@{}l}{\emph{Upgrades}} \\
+Qwen2 \ra{} 2.5, 1.5B & 24/27 & 4.67 & .95 & .07 & .084 \\
+Qwen2.5-3B \ra{} 3-4B & 27/28 & 7.10 & .98 & .10 & .022 \\
+Phi-3 \ra{} 3.5-mini & 23/28 & 4.32 & .93 & $-$.14 & .008 \\
+Phi-3.5 \ra{} 4-mini & 24/28 & 6.98 & 1.00 & $-$.09 & .014 \\
+Granite 3.1 \ra{} 3.3 & 28/28 & 6.15 & .98 & .05 & .012 \\
+SmolLM2 \ra{} 3 & 27/27 & 4.24 & .01 & .10 & .084 \\
+\multicolumn{6}{@{}l}{\emph{Quantizations}} \\
+Qwen2.5-3B, 8-bit$^{*}$ & 13/26 & 0.88 & .79 & $-$.63 & .006 \\
+Qwen2.5-3B, NF4 & 23/27 & 2.76 & .97 & $-$.44 & .008 \\
+Phi-3.5-mini, NF4 & 25/28 & 2.15 & .94 & $-$.37 & .007 \\
+\multicolumn{6}{@{}l}{\emph{Prompt paraphrases}} \\
+Qwen2.5-3B & 18/25 & 2.31 & 1.00 & $-$.05 & .008 \\
+Phi-3.5-mini & 24/28 & 1.56 & .96 & .04 & .004 \\
 \bottomrule
 \end{tabularx}
-\caption{Switches on 10,000 new GoEmotions comments. Shifted: categories with a significant prevalence difference / tested (McNemar, BH 0.05; reruns 0/28, 0/28, 0/27). $|\Delta q|$: mean absolute shift (points) over categories with $\ge$30 gold positives. Crit., Discr.: share of the squared shifts reproduced by moving only the criterion or only $d'$. $|\Delta\mathrm{AUC}|$: median over categories. Models: Appendix~\ref{app:t66}. $^{*}$Batch-dependent scores (Limitations).}
+\caption{Switches on the second GoEmotions sample (10,000 comments). Shifted: categories with a significant prevalence difference / tested (McNemar, BH 0.05; reruns 0/28, 0/28, 0/27). $|\Delta q|$: mean absolute shift (points) over categories with $\ge$30 gold positives. Crit., Discr.: criterion and discrimination shares, the shares of the squared shifts reproduced by moving only the criterion or only $d'$. $|\Delta\mathrm{AUC}|$: median over categories. Models: Appendix~\ref{app:t66}. $^{*}$Scores depend on the batch (Limitations).}
 \label{tab:criterion}
 \end{table}
 
-\paragraph{The criterion moves; discrimination does not.} For every category with at least 30 gold positives we computed hit and false-alarm rates against the rater labels, $d'$ and $c$ (log-linear correction; \citealp{hautus1995}), and asked whether moving only the criterion or only $d'$ reproduces the observed shifts. The criterion alone reproduces a median 96\% of the squared shifts and beats discrimination in ten of eleven switches (K2 holds); discrimination alone reproduces at most 10\%. Hit and false-alarm rates move in the same direction, the signature of a criterion shift, in 16--25 of 21--26 categories per switch, and the criterion-free AUC changes by a median of at most 0.022 in nine switches. The exception is U6, SmolLM2 \ra{} SmolLM3, a change of size and architecture: neither counterfactual fits (0.01 and 0.10) and AUC changes by 0.08. Upgrades mostly redraw each category's boundary rather than change how well the model recognizes it.
+\paragraph{The criterion moves; discrimination does not.} For every category with at least 30 gold positives we computed hit and false-alarm rates against the rater labels, $d'$ and $c$, and the criterion and discrimination shares (\S\ref{sec:method}). The criterion alone reproduces a median 96\% of the squared shifts and beats discrimination in ten of eleven switches (the registered test holds); discrimination alone reproduces at most 10\%. Hit and false-alarm rates move in the same direction, the signature of a criterion shift, in 16--25 of 21--26 categories per switch, and the AUC changes by a median of at most 0.022 in nine switches. The exception is SmolLM2 \ra{} SmolLM3, a change of size and architecture: neither counterfactual fits (0.01 and 0.10) and AUC changes by 0.08. Upgrades mostly redraw the boundary of each category rather than change how well the model recognizes it.
 
-\paragraph{A second task (T68).} We repeated the six upgrades and two reruns on 10,000 comments from Measuring Hate Speech \citep{kennedy2020}, labeled for 28 target groups such as women, Black people or Muslims (registered post hoc; Appendix~\ref{app:t66}). The pre-set degeneracy rule excluded one run (Qwen2-1.5B marked 12.5 groups per comment), leaving five upgrades. All five exceed rerun noise (24--28 of 28 groups shift, none in either rerun; K1 holds), and the criterion alone again reproduces a median 96\% of the squared shifts, more than discrimination in all five (K2 holds); SmolLM2 \ra{} SmolLM3 again also changes discrimination (median $|\Delta$AUC$|$ 0.14). A hosted upgrade read from its labels behaves alike (20 of 28 categories shift, none in a rerun; criterion share 0.98; T69, after a rule correction, Appendix~\ref{app:t69}).
+\paragraph{A second task and a hosted upgrade.} We repeated the six upgrades and two reruns on the Measuring Hate Speech sample (registered post hoc; Appendix~\ref{app:t66}). The pre-set degeneracy rule excluded one run (Qwen2-1.5B marked 12.5 groups per comment, above its limit of 8), leaving five upgrades. All five exceed rerun noise (24--28 of 28 groups shift, none in either rerun), and the criterion alone again reproduces a median 96\% of the squared shifts, more than discrimination in all five (both registered tests hold); SmolLM2 \ra{} SmolLM3 again also changes discrimination (median $|\Delta$AUC$|$ 0.14). A hosted upgrade on GoEmotions, read from its labels, behaves alike (20 of 28 categories shift, none in a rerun; criterion share 0.98; after a correction of the registered degeneracy rule, Appendix~\ref{app:t69}).
 
-\section{Where the change concentrates, and what prompts can fix}
+\subsection{Which labels shift?}
+\label{sec:res-where}
 \label{sec:where}
 
-\paragraph{Large shifts fall on judgment-dependent constructs.} The large shifts fall on constructs that call for judgment rather than transcription. ``Sense of responsibility'' falls from 17.6\% to 1.6\% of pool postings although the phrase appears verbatim in 94\% of the postings where DeepSeek lists it, and inferred seniority is hollowed out (``intermediate'' 46.8\% \ra{} 30.9\%), whereas the occupational field moves by less than a point and Python's posting-level correlation across instruments is 0.97: the natural indicators for checking a new instrument say least about the damage. On GoEmotions the largest shifts swap neighboring negative emotions (``disappointment'' 31.5\% \ra{} 6.2\%, ``annoyance'' 3.1\% \ra{} 23.0\%).
+\paragraph{Large shifts fall on judgment-dependent constructs.} ``Sense of responsibility'' falls from 17.6\% to 1.6\% of pool postings although the phrase appears verbatim in 94\% of the postings where DeepSeek lists it, and inferred seniority is hollowed out (``intermediate'' 46.8\% \ra{} 30.9\%), whereas the occupational field moves by less than a point and the posting-level correlation of Python across annotators is 0.97: the natural indicators for checking a new annotator say least about the damage. On GoEmotions the largest shifts swap neighboring negative emotions (``disappointment'' 31.5\% \ra{} 6.2\%, ``annoyance'' 3.1\% \ra{} 23.0\%).
 
-\paragraph{What humans cannot agree on, instruments do not agree on.} Across 11 skill categories, the agreement between the two Chinese annotators correlates with the median cross-instrument correlation at Spearman 0.82 (descriptive); across the 28 GoEmotions categories, the raters' positive specific agreement correlates with the two models' at 0.64 (A3; one-sided permutation $p = 0.0004$). This fits the criterion account: where evidence is ambiguous, many texts sit near the criterion (Proposition~\ref{prop:shift}). The size of a shift relates to rater agreement only weakly (Spearman 0.26), so a small double annotation shows where a bridge must be large, not that other labels are safe; a verbatim-rate screen from the old instrument partly predicts which skills stay stable (H9; Table~\ref{tab:secondary}).
+\paragraph{What humans cannot agree on, annotators do not agree on.} Across 11 skill categories, the agreement between the two human raters correlates with the median cross-annotator correlation at Spearman 0.82 (descriptive); across the 28 GoEmotions categories, the positive specific agreement of the raters correlates with that of the two models at 0.64 (registered; one-sided permutation $p = 0.0004$). This fits the criterion account, and the view that human label variation carries signal rather than noise \citep{plank2022}: where evidence is ambiguous, many texts sit near the criterion (Proposition~\ref{prop:shift}). The size of a shift relates to rater agreement only weakly (Spearman 0.26), so a small double annotation shows where a bridge must be large, not that other labels are safe; a verbatim-rate screen from the old annotator partly predicts which skills stay stable (Table~\ref{tab:secondary}).
 
-\paragraph{Prompts narrow the shifts but do not remove them.} A definition that character traits count as skills shrinks the character-trait gap of the hosted upgrade from $-14.0$ to $-1.3$ points (T54); boundary rules for the nine least-agreed emotions narrow their summed gap by a fifth (T63). None removes the switch: 22 of 27 emotions still shift, rules help only an instrument that follows them (T57), and asking for quoted evidence leaves the gap unchanged (T64; Appendix~\ref{app:prompts}). Adding a definition partway through a series is itself a switch.
+\paragraph{Prompts narrow the shifts but do not remove them.} A definition that character traits count as skills shrinks the character-trait gap of the hosted upgrade from $-14.0$ to $-1.3$ points; boundary rules for the nine least-agreed emotions narrow their summed gap by a fifth. None removes the switch: 22 of 27 emotions still shift, rules help only an annotator that follows them, and asking for quoted evidence leaves the gap unchanged (Appendix~\ref{app:prompts}). Adding a definition partway through a series is itself a switch.
 
-\section{The bridge contains it}
+\subsection{Does the bridge correct it?}
+\label{sec:res-bridge}
 \label{sec:bridge}
 
-\paragraph{Placebo splits on real data.} In the registered pool placebo, the regression bridge with 30\% of window 1 re-annotated reports a false change in at most 1.5\% of splits at every window size (registered threshold 8.1\%), against 100\% for the naive comparison (H2); for the distilled pair it stays at or below 2.0\%. On NYC Jobs and USAJOBS it keeps false change at or below 7.0\% of splits for both upgrades, and on GoEmotions at or below 6.0\% across the upgrade (A2) and 5.5\% across quantization (T62), for re-annotation shares of 10--50\% at every size. Ratio equating, which rescales window 2 by $\bar A_S/\bar B_S$, has no such guarantee: it loses control in 2 of 12 pool cells and in 9 of 15 GoEmotions cells (up to 14.5\%).
+\paragraph{Placebo splits on real data.} In the registered pool placebo, the regression bridge with 30\% of window 1 re-annotated reports false change in at most 1.5\% of splits at every window size (bar 8.1\%), against 100\% for the naive comparison; for the distilled pair it stays at or below 2.0\%. On NYC Jobs and USAJOBS it keeps false change at or below 7.0\% of splits for both upgrades, and on GoEmotions at or below 6.0\% across the upgrade and 5.5\% across quantization, for re-annotation shares of 10--50\% at every size. Ratio equating, which rescales window 2 by $\bar A_S/\bar B_S$, has no such guarantee: it loses control in 2 of 12 pool cells and in 9 of 15 GoEmotions cells (up to 14.5\%).
 
-\paragraph{Real months.} Against a reference that reads both months with the new instrument, a 30\% bridge comes closer than the naive comparison at both the skill and the category level in NYC Jobs and USAJOBS, for both upgrades (E3b). Across the hosted upgrade the naive comparison reports conditions of employment, such as a background investigation (29.5\% of postings \ra{} 0), as dropped within a year (Appendix~\ref{app:details}).
+\paragraph{Real months.} Against a reference that reads both months with the new annotator, a 30\% bridge comes closer than the naive comparison at the skill and the category level in NYC Jobs and USAJOBS, for both upgrades; the naive comparison reports conditions of employment, such as a background investigation (29.5\% of postings \ra{} 0), as dropped within a year (Appendix~\ref{app:details}).
 
-\paragraph{Planted change.} We planted known increases of twelve skills (5\% or 10\% of a 500-posting window) by inserting at most two sentences into postings (T36). With DeepSeek \ra{} GLM-5.3, the naive comparison reports 36 false changes per run and a full re-annotation none (H7). The bridge's estimates are within about 1\% of a full re-annotation, but detection needs about half of the old window (H5 partly supported). Avoiding false change is cheap; detecting real change is not.
+\paragraph{Planted change.} We planted known increases of twelve skills (5\% or 10\% of a 500-posting window) by inserting at most two sentences into postings. With DeepSeek \ra{} GLM-5.3, the naive comparison reports 36 false changes per run and a full re-annotation none. The bridge estimates are within about 1\% of a full re-annotation, but detection needs about half of the old window (the registered test holds only in part). Avoiding false change is cheap; detecting real change is not.
 
-\paragraph{Size and cost.} On the pool the median $\rho$ is 0.38, so a 30\% bridge is worth an effective 33\% of a full re-annotation: its value lies in removing the bias, not in precision. For $\varepsilon$ between 0.5 and 1 the rule asks for 37--63\% of the old window. A 30\% bridge of a 1,000-posting window costs about CNY 4.5 with GLM-5.3 (Appendix~\ref{app:cost}; corrections that target the truth: Appendix~\ref{app:truth}).
+\paragraph{Size and cost.} On the pool the median $\rho$ is 0.38, so a 30\% bridge is worth an effective 33\% of a full re-annotation: its value lies in removing the bias, not in precision. For $\varepsilon$ between 0.5 and 1 the rule asks for 37--63\% of the old window. A 30\% bridge of a 1,000-posting window costs about 4.5 yuan (CNY) with GLM-5.3 (Appendix~\ref{app:cost}).
 
-\paragraph{Threshold matching (T66).} In the same placebo design on the new GoEmotions sample (bridges of 30\% and 50\%, windows of 1,000 to 10,000 comments, 200 splits each), threshold matching reports false change in 2.6--4.8\% of splits on average for all eleven switches (threshold 8.1\%; K3a holds). With planted changes that scale one category's gold prevalence by 1.5 or 0.5 and a 30\% bridge, its median relative error is below ratio equating's in all eleven switches (K3b holds); the errors predicted by Proposition~\ref{prop:match} correlate with the observed ones at 0.75--0.97 (ratio) and 0.49--0.99 (threshold). The advantage is often small (relative RMSE 1.08 vs.\ 1.09 for U2), errors are as large as the planted change for five of six upgrades, and at 30\% neither bridge detects more than about a fifth of single-category changes. What threshold matching adds is item-level labels on the old scale: with thresholds matched on the full sample, per-label disagreement with the old instrument falls in nine of eleven switches (U2: 7.3\% \ra{} 2.7\% of comments) and Cohen's $\kappa$ rises in all eleven, so downstream analyses can use the labels themselves. On the second task, threshold matching is likewise controlled (2.9--4.4\% of splits) and beats ratio equating in all five upgrades (T68). Sampling the bridge where the old instrument is uncertain cuts its error by a median of only 6\% (T67, Appendix~\ref{app:t67}).
-
-\paragraph{Voting panels dilute a switch (T66).} When one member of a three-model majority vote from different families is upgraded, the panel moves by a median 0.43 of what the member moves alone (six swaps, range 0.09--0.55; K4 holds): a panel buffers a switch but does not remove it. On the second task only three swaps are computable, because the excluded run sits in a panel; their ratios are 0.23--0.28, but K4's minimum of four is not met.
-
-\begin{table}[!t]
-\centering\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\columnwidth}{@{}LP{0.40\columnwidth}c@{}}
-\toprule
-Registered test & Result & Holds \\
-\midrule
-\multicolumn{3}{@{}l}{\textbf{Primary: switches manufacture change, reruns do not}} \\
-Vendor switch placebo, pool (H1) & false change in 100\% of splits & \yes \\
-Distilled successor placebo, pool (H1) & fails from 2,000 postings only & \no \\
-Upgrade, same-name update, pipeline; test set (U1, U2, P1) & 10/36, 13/39, 20/44 vs.\ rerun 0/30 & \yes \\
-Open-weight upgrade, NYC / GoEmotions (T55 / A1) & 125/218 vs.\ 0/146 / 26/28 vs.\ 0/28 & \yes \\
-Planted change: naive vs.\ full re-read (H7) & GLM-5.3: 36 vs.\ 0 false; 4B: 1 vs.\ 1 & \yes{} / \no \\
-\multicolumn{3}{@{}l}{\textbf{Primary: the bridge contains it}} \\
-Bridge placebo, pool / NYC, USAJOBS (H2 / E3a) & $\le$ 2.0\% / $\le$ 7.0\% & \yes \\
-Bridge nearer the reference, real months (E3b) & both levels, both upgrades & \yes \\
-Naive fails and worsens; bridge controls, GoEmotions (A2) & naive 100\%; bridge $\le$ 6.0\% & \yes \\
-Bridge detects planted change at 30\% (H5) & GLM-5.3 only at 50\%; 4B at 30\% & \partly{} / \yes \\
-\multicolumn{3}{@{}l}{\textbf{Post hoc: quantization (T62)}} \\
-Labels shift: GoEmotions / NYC (Q1 / Q2) & 23/28 vs.\ 0/28 / 0/158 vs.\ 0/146 & \yes{} / \no \\
-Naive fails; bridge controls, GoEmotions (Q3) & naive 42\% at 1,000; bridge $\le$ 5.5\% & \yes \\
-\multicolumn{3}{@{}l}{\textbf{Post hoc: mechanism and threshold matching (T66)}} \\
-Upgrades exceed rerun noise (K1) & 6 of 6 & \yes \\
-Criterion beats discrimination (K2) & 10 of 11; median 0.96 & \yes \\
-Threshold matching: placebo / planted (K3a / K3b) & $\le$ 4.8\% / beats ratio in 11 of 11 & \yes{} / \yes \\
-Voting panels buffer a swap (K4) & median ratio 0.43 & \yes \\
-\multicolumn{3}{@{}l}{\textbf{Post hoc: uncertainty-weighted bridge (T67)}} \\
-Placebo control (L1) & $\le$ 4.0\% in 11 of 11 & \yes \\
-Smaller bridge error: equal budget / a third (L2 / L3) & median ratio 0.94 / 0 of 11 & \no{} / \no \\
-\multicolumn{3}{@{}l}{\textbf{Post hoc: second task (T68)}} \\
-Upgrades exceed noise / criterion (K1 / K2) & 5 of 5 / 5 of 5, median 0.96 & \yes{} / \yes \\
-Threshold matching (K3a / K3b) & $\le$ 4.4\% / 5 of 5 & \yes{} / \yes \\
-Voting panels (K4) & 3 swaps computable (needs 4) & \no \\
-\midrule
-\multicolumn{3}{@{}p{\columnwidth}@{}}{Secondary predictions and manipulation checks (Table~\ref{tab:secondary}): 17 of 30 verdicts hold, 12 fail, 1 holds in part.} \\
-\bottomrule
-\end{tabularx}
-\caption{The registered tests of the primary claims, each analyzed once (post hoc: registered after related results had been seen, before the new runs; T67 reuses the T66 runs and was registered before any computation). \yes{} holds; \no{} fails; \partly{} partly. Plans, hashes and times: Appendix~\ref{app:registration}.}
-\label{tab:tests}
-\end{table}
+\paragraph{Threshold matching.} In the same placebo design on the second GoEmotions sample (bridges of 30\% and 50\%, windows of 1,000 to 10,000 comments), threshold matching reports false change in 2.6--4.8\% of splits on average for all eleven switches, and in 2.9--4.4\% for the five upgrades of the second task. With planted changes that scale the gold prevalence of one category by 1.5 or 0.5 and a 30\% bridge, its median relative error is below that of ratio equating in all eleven switches and all five upgrades (both registered tests hold); the errors predicted by Proposition~\ref{prop:match} correlate with the observed ones at 0.75--0.97 (ratio) and 0.49--0.99 (threshold). The advantage is often small (relative root mean squared error 1.08 vs.\ 1.09 for Qwen2.5-3B \ra{} Qwen3-4B), errors are as large as the planted change for five of six upgrades, and at 30\% neither bridge detects more than about a fifth of single-category changes. What threshold matching adds is item-level labels on the old scale: with thresholds matched on the full sample, per-label disagreement with the old annotator falls in nine of eleven switches and Cohen's $\kappa$ rises in all eleven. Sampling the bridge where the old annotator is uncertain cuts its error by a median of only 6\% (Appendix~\ref{app:t67}), and a three-model voting panel buffers the upgrade of one member but does not remove it (Appendix~\ref{app:t66}).
 
 \section{Related work}
 \label{sec:related}
 
-\paragraph{LLMs as measurement instruments.} ``Deterministic'' LLM settings are not reproducible across runs \citep{atil2025}, hosted models change behavior under the same name \citep{chen2023chatgpt}, LLM raters compress ordinal scales \citep{zhang2026raters}, and ignoring model and prompt variance makes intervals undercover \citep{messing2026} and can flip conclusions \citep{baumann2025}. Replacing an LLM judge with its next version shifts its scores \citep{zhang2026judge}, and tests can tell whether an API serves a different model \citep{gao2025}, not whether it moves the measured quantity. Work on backward-compatible updates counts instances a new model newly gets wrong \citep{yan2021,xie2021}; we study the prevalence a replacement shifts. Classify-and-count estimates of class shares are biased whenever false positives and negatives do not balance \citep{forman2008,esuli2023}, and error-rate corrections fail under covariate shift \citep{linder2026}. An open-weight backup with statistically indistinguishable accuracy can replace a retired annotator \citep{cheng2024silicon}; equal accuracy, we show, does not imply equal prevalence.
+\paragraph{LLMs as annotators.} LLM labels train models \citep{wang2021gpt3,tan2024survey} and measure constructs for social science \citep{ziems2024}. Whether an LLM can replace human raters is tested statistically \citep{calderon2025} and across many tasks \citep{bavaresco2025}; we ask whether one LLM annotator can replace another within a series. ``Deterministic'' LLM settings are not reproducible across runs \citep{atil2025}, hosted models change behavior under the same name \citep{chen2023chatgpt}, and ignoring model and prompt variance makes intervals undercover \citep{messing2026} and can flip conclusions \citep{baumann2025}. Replacing an LLM judge with its next version shifts its scores \citep{zhang2026judge}, and tests can tell whether an API serves a different model \citep{gao2025}, not whether it moves the measured quantity. Work on backward-compatible updates counts instances a new model newly gets wrong \citep{yan2021,xie2021}; we study the prevalence a replacement shifts. Classify-and-count estimates of class shares are biased whenever false positives and negatives do not balance \citep{forman2008,esuli2023}, and error-rate corrections fail under covariate shift \citep{linder2026}. An open-weight backup with statistically indistinguishable accuracy can replace a retired annotator \citep{cheng2024silicon}; equal accuracy, we show, does not imply equal prevalence.
 
-\paragraph{Version drift and criterion shifts in LLM judgments.} Pre-registered audits find version drift in LLM essay scorers, whose severity shifts in all five version contrasts \citep{sunkavalli2026}, and in frontier reviewers, whose accept shares on the same papers fall by 43--79 points while their rankings stay correlated \citep{guo2026}. Signal-detection analyses separate criterion from discrimination in LLMs \citep{cacioli2026} and find that context, procedural traces and activation steering move the criterion with little change in discrimination \citep{mazaheri2026,chen2026overseers,dong2026}. Monitors re-score human-labeled anchors to attribute drift \citep{li2026drift}, and switching the annotation model can change published treatment effects by over 80\% \citep{yang2026illusion}. We show that ten of eleven annotator switches, across upgrades, quantization and prompt paraphrase, act through the criterion, derive what this implies for prevalence measurement, and bridge switches with the old instrument as the anchor.
+\paragraph{Version drift and criterion shifts in LLM judgments.} Pre-registered audits find version drift in LLM essay scorers, whose severity shifts in all five version contrasts \citep{sunkavalli2026}, and in frontier reviewers, whose accept shares on the same papers fall by 43--79 points while their rankings stay correlated \citep{guo2026}. Signal-detection analyses separate criterion from discrimination in LLMs \citep{cacioli2026} and find that context, procedural traces and activation steering move the criterion with little change in discrimination \citep{mazaheri2026,chen2026overseers,dong2026}. Monitors re-score human-labeled anchors to attribute drift \citep{li2026drift}, and switching the annotation model can change published treatment effects by over 80\% \citep{yang2026illusion}. We show that annotator switches act through the criterion, derive the consequences for prevalence, and bridge them with the old annotator as the anchor.
 
-\paragraph{Inference with imperfect AI labels.} Prediction-powered inference \citep{angelopoulos2023ppi,angelopoulos2023ppipp} and design-based supervised learning \citep{egami2023,ludwig2025} use a small set of gold labels. \citet{egami2026} remove the gold labels by combining measurements that are conditionally independent given the truth, while \citet{chen2026partial} show that prevalence is not identified when LLM errors are dependent. Our bridge borrows the PPI++ estimator but targets the new instrument's reading rather than the truth; this weaker target lets it dispense with gold labels and with independence.
+\paragraph{Inference with imperfect LLM labels.} Prediction-powered inference \citep{angelopoulos2023ppi,angelopoulos2023ppipp}, design-based supervised learning \citep{egami2023,ludwig2025} and confidence-driven inference \citep{gligoric2025} combine LLM labels with a few human labels. \citet{egami2026} remove the gold labels by combining measurements that are conditionally independent given the truth, while \citet{chen2026partial} show that prevalence is not identified when LLM errors are dependent. Our bridge borrows the PPI++ estimator but targets the reading of the new annotator rather than the truth; this weaker target needs neither gold labels nor independence.
 
-\paragraph{Measurement invariance and bridging.} An instrument switch is differential misclassification \citep{bross1954,copeland1977,jurek2005}; psychometrics asks whether an instrument functions the same way across groups \citep{meredith1993,mantel1959,holland1988}. Official statistics link series across redesigns by running instruments in parallel, as for the 1994 redesign of the US Current Population Survey \citep{polivka1998}, and test equating links forms \citep{kolen2014}. Our bridge is the double-sampling version of that idea for LLM annotators, and threshold matching its equipercentile version for binary labels. \citet{chen2026pulse} re-scan the full history of job postings whenever their requirement catalog is revised, the expensive limit of a bridge, possible only while all raw texts remain available.
+\paragraph{Bridging and equating.} Test equating links scores across test forms \citep{kolen2014}; our bridge is the double-sampling version of such a link for LLM annotators, and threshold matching its equipercentile version for binary labels. \citet{chen2026pulse} re-scan the full history of job postings whenever their requirement catalog is revised, the expensive limit of a bridge, possible only while all raw texts remain available.
 
-\section{Discussion}
+\section{Conclusion}
 \label{sec:discussion}
 
-\paragraph{Implications for practice.} The instrument is the model with its served version, quantization, prompt, schema, decoding and pipeline; hold it fixed and record all of it, including the model name the API reports in every reply, and prefer local weights \citep{palmer2024}. When it must change, audit the switch by per-label shifts on shared texts against a rerun baseline, not by agreement, accuracy or AUC: a successor can rank texts as well as its predecessor and still mark different shares of them. Then bridge: about 30\% of the old window stops false change, about half detects real change. Archive the old instrument's per-label scores, not only its labels, so that thresholds can be matched (checklist in Appendix~\ref{app:checklist}).
-
-\paragraph{What the evidence does and does not show.} Every primary claim was registered and analyzed once; the failures are the distilled successor (only at larger windows), the power to detect planted change, quantization on skills, one switch that changes discrimination, and the second task's panel test (too few swaps). Several secondary predictions failed (Table~\ref{tab:secondary}). Because the direction of a criterion shift depends on corpus, prompt and instrument, a bridge, not a fixed correction, is needed.
+We formalized annotator switches in longitudinal LLM annotation and proposed a gold-free method to audit, diagnose and bridge them. In pre-registered experiments, reruns never shifted a label while switches shifted many, mostly by moving the decision criterion rather than discrimination, which is why agreement, accuracy and AUC pass switches that bias trends. A bridge of about 30\% of the old window stops false change; detecting real change needs about half. Not every registered test held: the distilled successor fails only at larger windows, quantization shifts no single skill, one switch also changes discrimination, the panel test on the second task had too few swaps, and detection of planted change holds only in part; several secondary predictions failed (Table~\ref{tab:secondary}). Because the direction of a criterion shift depends on corpus, prompt and annotator, a bridge, not a fixed correction, is needed. In practice, hold the annotator fixed, record all of it and prefer local weights \citep{palmer2024}; when it must change, audit and bridge the switch, and archive the per-label scores of the old annotator so that thresholds can be matched (Appendix~\ref{app:checklist}).
 
 \section*{Limitations}
 
 \paragraph{One main corpus.} The main results come from one Chinese corpus, one country and one period. The replications cover one hosted same-vendor upgrade (three English datasets, the Chinese test set and GoEmotions), one open-weight upgrade (three English datasets and GoEmotions), one quantization (GoEmotions and NYC Jobs) and one silent same-name update (the 300 Chinese test postings).
 
-\paragraph{Few instruments.} The independent pair is one vendor switch, and the pipeline arm compares one pair of pipeline versions without attributing the shift to its parts. The newest open model, Qwen3.5-9B, ran only after a logged amendment and is exploratory; the pre-set rule had stopped it after a pilot whose run time was dominated by a single runaway generation.
+\paragraph{Few annotators.} The independent pair is one vendor switch, and the pipeline arm compares one pair of pipeline versions without attributing the shift to its parts. The newest open model, Qwen3.5-9B, ran only after a logged amendment and is exploratory; the pre-set rule had stopped it after a pilot whose run time was dominated by a single runaway generation.
 
-\paragraph{No gold standard by design.} We establish comparability and its failure, not accuracy. Human agreement in Chinese rests on 67 doubly annotated postings, so the analyses relating human agreement to instrument agreement on skills are descriptive; only the GoEmotions version (A3) is registered. The human-rater comparison of \S\ref{sec:shifts} is post hoc and uses small samples per pair.
+\paragraph{No gold standard by design.} We establish comparability and its failure, not accuracy. Human agreement in Chinese rests on 67 doubly annotated postings, so the analyses relating human agreement to annotator agreement on skills are descriptive; only the GoEmotions version is registered. The comparison of human raters in \S\ref{sec:res-switch} is post hoc and uses small samples per pair.
 
-\paragraph{Hosted instruments are not reproducible byte for byte.} GLM-5.3 ran at its lowest available reasoning effort and needed a validation-guided second reply for nearly every Chinese posting. We archive all raw replies and treat the pipeline as part of the instrument. On GoEmotions its two runs differ in 3,696 of 139,972 comment labels yet shift no category.
+\paragraph{Hosted annotators are not reproducible byte for byte.} GLM-5.3 ran at its lowest available reasoning effort and needed a validation-guided second reply for nearly every Chinese posting. We archive all raw replies and treat the pipeline as part of the annotator. On GoEmotions its two runs differ in 3,696 of 139,972 comment labels yet shift no category.
 
 \paragraph{Frozen vocabulary.} The pool analyses cover the 200 most frequent skills; rare skills rely on exact tests, whose power is low.
 
-\paragraph{Post hoc elements.} The judgment explanation was read off the pool results, and the dispute types of Table~\ref{tab:prompts} were named after T54, T57 and T60. The four prompt arms and the quantization arm were registered after the switches they modify had been seen. The GoEmotions replication was added after external reviewers asked for a general task, although it was registered before any model read the comments. T66 was planned after exploratory analyses of existing runs had suggested the criterion account; it was registered before any model read its new sample. T69's degeneracy rule was corrected after its registered analysis had returned no verdict; that analysis showed no test quantity, but the reported verdicts come from the second analysis.
+\paragraph{Post hoc elements.} The judgment explanation was read off the pool results, and the dispute types of Table~\ref{tab:prompts} were named only once the two definition arms and the seniority-rule arm had been analyzed (T54, T57, T60; Appendix~\ref{app:registration}). The four prompt arms and the quantization arm were registered after the switches they modify had been seen. The GoEmotions replication was added after external reviewers asked for a general task, although it was registered before any model read the comments. The diagnosis runs on GoEmotions (T66) were planned after exploratory analyses of existing runs had suggested the criterion account; they were registered before any model read their new sample. The degeneracy rule of the hosted upgrade on GoEmotions (T69) was corrected after its registered analysis had returned no verdict; that analysis showed no test quantity, but the reported verdicts come from the second analysis.
 
-\paragraph{The mechanism test is narrower than the switch evidence.} T66 and T68 cover two tasks (the same pattern on SkillSpan is exploratory) and open models of 1.5--4B parameters read by slot scores; the one hosted upgrade (T69) is read from generated labels, where hit and false-alarm rates are available but a criterion-free AUC is not. The decomposition assumes equal-variance Gaussian evidence, which LLMs can violate \citep{cacioli2026}; the criterion-free AUC check guards against this but does not replace an unequal-variance fit. The 8-bit run (Q1) depends on how a batch is computed: on eight check comments its cached and one-at-a-time scores differ by up to 7.2 logits and flip 2 of 224 slot labels, against at most 0.25 and none for the other 18 runs (in T68, SmolLM3: up to 1.5 and one flip). The planted changes are label shifts; under covariate shift, matched thresholds can drift.
+\paragraph{The diagnosis is narrower than the switch evidence.} The diagnosis runs (T66, T68; Appendix~\ref{app:t66}) cover two tasks (the same pattern on SkillSpan is exploratory) and open models of 1.5--4B parameters read by slot scores; the one hosted upgrade is read from generated labels, where hit and false-alarm rates are available but a criterion-free AUC is not. The decomposition assumes equal-variance Gaussian evidence, which LLMs can violate \citep{cacioli2026}; the criterion-free AUC check guards against this but does not replace an unequal-variance fit. The 8-bit run depends on how a batch is computed: on eight check comments its cached and one-at-a-time scores differ by up to 7.2 logits and flip 2 of 224 slot labels, against at most 0.25 and none for the other 18 runs (SmolLM3 on the second task: up to 1.5 and one flip). The planted changes are label shifts; under covariate shift, matched thresholds can drift.
 
-\paragraph{The bridge assumes the new instrument's error rates are the same in both windows,} as any same-instrument comparison does. It cannot repair drift within the new instrument itself.
+\paragraph{The bridge assumes that the error rates of the new annotator are the same in both windows,} as any comparison with one annotator does. It cannot repair drift within the new annotator itself.
 
 \section*{Ethics Statement}
 
-Job postings are public advertisements; we analyze stated requirements, not applicants. The GoEmotions comments come from Reddit and may contain offensive language, and the Measuring Hate Speech comments contain hate speech; we use both public releases as distributed, only to measure annotation switches. The Chinese annotations were made by trained annotators following a written protocol. All models were used through their official APIs or official open weights under their licenses. A possible misreading of this work is that LLM-based indicators cannot be trusted at all. Our claim is narrower: comparisons are sound when the instrument is held constant or bridged, and unsound when it changes silently.
+Job postings are public advertisements; we analyze stated requirements, not applicants. The GoEmotions comments come from Reddit and may contain offensive language, and the Measuring Hate Speech comments contain hate speech; we use both public releases as distributed, only to measure annotation switches. The Chinese reference labels were made by trained human raters following a written protocol. All models were used through their official APIs or official open weights under their licenses. A possible misreading of this work is that LLM-based indicators cannot be trusted at all. Our claim is narrower: comparisons are sound when the annotator is held constant or bridged, and unsound when it changes silently.
 
 \bibliography{references}
 
 \appendix
 
-\section{Registration log}
-\label{app:registration}
+\section{Method details}
+\label{app:method}
 
-Every plan, script and launch file was hashed into an append-only log (\texttt{data/t33/plan\_sha256.txt}) before the instrument it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. The Chinese validation pool of 4,774 postings is in a fixed random order and reserved for the registered tests, and the analysis scripts refuse incomplete data. Table~\ref{tab:timeline} lists each plan with the time it was logged, the window in which the instruments read the texts, and the time of its single analysis; in every row the plan precedes the first reading. Analysis code crashed three times before computing anything (E3 on NYC Jobs and twice the data step of Figure~\ref{fig:categories}); each fix was logged and the analysis run once. The registered T69 analysis ran to the end but returned no verdict, because its degeneracy rule excluded any run with a failed comment; a logged amendment corrected the rule and the analysis was run once more (Appendix~\ref{app:t69}). Mistyped times are corrected in appended lines, never edited. Table~\ref{tab:tests} lists the registered tests of the primary claims and Table~\ref{tab:secondary} every secondary prediction and manipulation check.
+This appendix gives the propositions behind \S\ref{sec:method} with their proofs, a checklist that turns the method into practice, the cost of a bridge, and the reasons why corrections that target the truth do not fit our setting.
 
-\begin{table*}[t]
+\subsection{Propositions}
+\label{app:props}
+
+For one label in window $w$, let $p_w$ be the true prevalence and let annotator $m$ mark a present label with probability $H_m$ and an absent one with probability $F_m$, so its expected reading is $q_m(p) = F_m + J_m\,p$ with $J_m = H_m - F_m$. Under equal-variance Gaussian evidence with means $\pm d'/2$, $H = \Phi(d'/2-c)$ and $F = \Phi(-d'/2-c)$.
+
+\begin{proposition}\label{prop:shift}
+Let $A$ and $B$ have equal $d'$ and criteria $c$ and $c+\Delta c$. Their AUCs are equal, and $q_B(p)-q_A(p) = -[p\,\phi(d'/2-c)+(1-p)\,\phi(-d'/2-c)]\,\Delta c + O(\Delta c^2)$. If both threshold the same evidence, every text on which they disagree is marked only by the more lenient one.
+\end{proposition}
+\begin{proof}
+The AUC of an equal-variance Gaussian detector is $\Phi(d'/\sqrt{2})$, which does not depend on $c$. Differentiating $q(p) = p\,\Phi(d'/2-c)+(1-p)\,\Phi(-d'/2-c)$ in $c$ gives the first-order term. With common evidence $x$, $B$ marks $x>c+\Delta c$ and $A$ marks $x>c$; for $\Delta c>0$ the texts $B$ marks are a subset of those $A$ marks, so $b=0$ and the prevalence shift equals the disagreement $a$.
+\end{proof}
+
+\begin{proposition}\label{prop:match}
+Let the windows differ only in true prevalence, $p_1$ and $p_2$, with $H$ and $F$ of each annotator fixed (label shift). Threshold matching sets the threshold $\tau$ of $B$ so that $q_{B,\tau}(p_1)=q_A(p_1)$; its estimate $q_{B,\tau}(p_2)-q_A(p_1)$ of the change on the scale of $A$ has error $(p_2-p_1)(J_{B,\tau}-J_A)$, which is zero if $d'_B=d'_A$. Ratio equating, $[q_A(p_1)/q_B(p_1)]\,q_B(p_2)-q_A(p_1)$, has error $(p_2-p_1)(F_AJ_B-F_BJ_A)/q_B(p_1)$.
+\end{proposition}
+\begin{proof}
+Since $q_m(p_2)=q_m(p_1)+(p_2-p_1)J_m$, the matched estimate is $(p_2-p_1)J_{B,\tau}$ and the target is $(p_2-p_1)J_A$. If $d'_B=d'_A$, $q_{B,\tau}(p_1)$ is strictly decreasing in $\tau$ and equals $q_A(p_1)$ at $\tau=c_A$, so $J_{B,\tau}=J_A$. For ratio equating with $k=q_A(p_1)/q_B(p_1)$, the error is $k\,q_B(p_2)-q_A(p_2)=(p_2-p_1)(kJ_B-J_A)$, and substituting $q_m(p_1)=F_m+p_1J_m$ gives $kJ_B-J_A=(F_AJ_B-F_BJ_A)/q_B(p_1)$.
+\end{proof}
+
+The ratio error vanishes when $F_A/J_A=F_B/J_B$ or when the true prevalence does not change, which is why ratio equating can pass a placebo test yet misstate real change. Both statements are about population quantities; with a bridge sample, $\hat\tau$ adds the sampling term in the variance of \S\ref{sec:method}.
+
+\subsection{Checklist for LLM-based monitoring}
+\label{app:checklist}
+
+Algorithm~\ref{alg:method} translates into five rules for teams that monitor indicators with LLM annotators.
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Hold the annotator fixed and record all of it}: model and version string, quantization, the model name the API reports in every reply, whether the model reasons by default, prompt and schema version, decoding settings, the validation-and-retry pipeline with the commit of the annotation code, and dates. Archive raw replies. A pipeline upgrade or a change of quantization is a switch.
+\item \textbf{If the annotator must change, bridge it}: re-annotate a random subsample of the old window; about 30\% stops false change and about half detects real change. Use the regression estimator for common labels and an exact test for sparse and emerging ones. Never compare readings of different annotators directly, however large the samples.
+\item \textbf{Screen for fragile labels in advance}: rank labels by the verbatim rate of the old annotator (the share of its mentions copied verbatim from the text) and use a small double annotation to find constructs people cannot agree on. Write definitions of what counts into the prompt from the start, and check that every annotator follows them; do not expect them, or a demand for quoted evidence, to settle disputes about naming or inference.
+\item \textbf{Do not validate a new annotator} by its agreement with a related model, by per-text agreement, by accuracy alone, by the stability of anchored indicators or on a few hundred texts.
+\item \textbf{Report the switch effect}: publish per-label prevalence differences on a shared calibration set (as in Table~\ref{tab:shifts}).
+\end{enumerate}
+
+\subsection{Cost}
+\label{app:cost}
+
+Per 1,000 Chinese postings: GLM-5.3 about CNY 12 at list price (CNY 6 at the current promotion), the same-name successor of DeepSeek about CNY 21 off-peak (CNY 41 at peak; a lower bound because the archive records only the usage of the final reply), the free GLM-4.7 nothing, the local 4B model about 14 hours on a laptop graphics processing unit (GPU; electricity about CNY 1), and human annotation about 57 hours (official prices checked 2026-10-29 and 2026-10-30). The open-weight runs used a free cloud GPU (NVIDIA A10, 24\,GB).
+
+\subsection{Corrections that target the truth}
+\label{app:truth}
+
+Prediction-powered inference with human labels \citep{angelopoulos2023ppi} targets the truth but needs gold labels in both windows, and \S\ref{sec:nogold} shows that the available labels are not gold; with 150 perfect labels per window its power stays at 0.10--0.22 in simulation. Gold-free latent-class corrections \citep{egami2026} require conditionally independent errors; coupling two of three annotators the way distillation does biases the estimated prevalence by $-10\%$ to $-20\%$ in simulation, the failure \citet{said2026} report for consensus among LLMs in emotion annotation.
+
+\section{Data and annotators}
+\label{app:data}
+
+This appendix details the samples and runs that \S\ref{sec:setup} summarizes: the first GoEmotions sample, the diagnosis runs on two tasks, and the hosted upgrade on GoEmotions.
+
+\subsection{GoEmotions sample and runs}
+\label{app:goemotions}
+
+\paragraph{Sample and runs.} We drew 10,000 comments with at least two valid ratings from the raw training release, ordered by a salted hash. Qwen2.5-7B-Instruct read every comment once under each of three prompts; Qwen3-8B read them twice under the base prompt and once under each variant, and its 4-bit AWQ release twice under the base prompt. Two attempts failed for at most 120 comments in any run; 9,883 comments were read by both models under the base prompt. On average Qwen2.5-7B assigns 1.85 categories per comment and Qwen3-8B 1.77; with quoted evidence 1.53 and 1.48. Both models label far more emotion than the raters do: neutral covers 4--8\% of comments under every prompt, against 31\% of the rater gold.
+
+\begin{table}[!ht]
 \centering\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\textwidth}{@{}P{0.12\textwidth}P{0.22\textwidth}P{0.17\textwidth}LP{0.12\textwidth}@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
-Plan & Tests & Logged & Runs & One look \\
+Category & Qwen2.5-7B & Qwen3-8B & Shift & PSA \\
 \midrule
-T33 & H1, H2, H4 (DeepSeek \ra{} 4B) & 10-29 01:34 & 10-29 03:14 -- 11-01 08:20 (bounds) & 11-01 08:23 \\
-T33 am.\ 1, 4, 6, 8 & H1, H2, H4 (DeepSeek \ra{} GLM-5.3); H8a--c; H9 & 10-29 02:57; H8 09:14; H8c 10:06; H9 16:52 & 10-29 21:21 -- 23:14 (bounds) & 10-29 23:14 \\
-T33 am.\ 11, 12 & Mechanism table, field DIF (descriptive) & 10-30 10:06, 13:23 & pool readings above & 10-30 10:08, 13:25 \\
-T36 & H5--H7 (planted change) & 10-29 03:07; GLM arm 09:54 & GLM-5.3 10-29 21:09 -- 23:16; 4B 10-29 04:31 -- 11-01 08:23 (bounds) & 10-29 23:16; 11-01 08:23 \\
-T43 part A & U1; SkillSpan E1, E2 & 10-29 13:19 & GLM-4.7 on the test set 10-29 23:18 -- 10-30 20:56 (GLM-5.3 rerun 10-29 15:18 -- 18:50); SkillSpan 10-29 21:14 -- 10-30 04:41 & SkillSpan 10-30 08:39; U1 10-30 20:58 \\
-T43 part B & NYC Jobs, USAJOBS E2$'$, E3 & 10-29 13:31 & NYC Jobs 10-29 22:26 -- 10-31 02:47; USAJOBS 10-29 22:33 -- 10-31 17:43 & 10-31 02:51; 10-31 17:47 \\
-T43 am.\ 2 & U2 (same-name update) & 10-29 17:47 & 11-02 23:38 -- 23:41 & 11-02 23:43 \\
-T45 & Distillation checkpoints (descriptive) & 10-29 21:11 & 11-01 08:21 -- 18:20 & 11-01 18:22 \\
-T54 & D1--D3 (character definition) & 10-31 01:10 & 10-31 01:12 -- 22:20 & 10-31 22:23 \\
-T55 & Q1--Q3 (Qwen2.5-7B \ra{} Qwen3-8B) & 10-31 13:20 & 10-31 18:39 -- 23:26 & 10-31 23:32 \\
-T57 & L1--L3 (seniority rules) & 11-03 00:33 & 11-03 00:39 -- 07:35 & 11-03 07:36 \\
-T58 & P1 (pipeline upgrade) & 11-03 05:13 & 11-03 07:12 -- 07:18 & 11-03 07:19 \\
-T59 & A1--A3 (GoEmotions) & 11-03 07:58 & 11-03 09:13 -- 10:58 & 11-03 16:08 \\
-T60 & D1--D3 (English definition) & 11-03 07:58 & 11-03 11:53 -- 15:56 & 11-03 16:08 \\
-T61 & Qwen3.5-9B (exploratory) & 11-03 07:58; am.\ 1 17:26 & pilot 11-03 11:13 -- 11:30 (infeasible); am.\ 1 11-03 23:07 -- 11-04 13:51 & 11-04 15:31 \\
-T62 & Q1--Q3 (quantization) & 11-03 17:26 & 11-03 20:47 -- 22:18 & 11-04 15:30 \\
-T63 & E1--E4 (boundary rules) & 11-03 17:26 & 11-03 20:46 -- 22:21 & 11-04 15:31 \\
-T64 & F1--F4 (quoted evidence) & 11-03 22:09 & 11-03 22:37 -- 11-04 00:19 & 11-04 15:31 \\
-T65 & Switch ladder, Figure~\ref{fig:ladder} (descriptive) & 11-04 14:03 & runs above & 11-04 15:33 \\
-T66 & K1--K4 (criterion, threshold matching, panels) & 11-22 22:53 & 11-23 04:00 -- 10:06 & 11-23 10:15 \\
-T67 & L1--L3 (uncertainty-weighted bridge) & 11-23 11:31 & T66 runs & 11-23 11:31 \\
-T68 & K1--K4 on a second task & 11-23 12:18 & 11-23 12:21 -- 16:16 & 11-23 17:08 \\
-T69 & H1--H3 (hosted upgrade, GoEmotions) & 11-23 12:27; am.\ 3 (rule) 11-24 14:20 & 11-23 12:28 -- 11-24 10:39 & 11-24 10:42 (no verdict); 14:20 \\
+disappointment & 0.315 & 0.062 & $-0.253$ & 0.158 \\
+annoyance & 0.031 & 0.230 & $+0.199$ & 0.181 \\
+disapproval & 0.078 & 0.171 & $+0.093$ & 0.197 \\
+approval & 0.087 & 0.174 & $+0.087$ & 0.191 \\
+disgust & 0.097 & 0.013 & $-0.084$ & 0.202 \\
+desire & 0.036 & 0.101 & $+0.065$ & 0.204 \\
+amusement & 0.176 & 0.113 & $-0.063$ & 0.414 \\
+gratitude & 0.104 & 0.042 & $-0.062$ & 0.689 \\
+anger & 0.151 & 0.090 & $-0.061$ & 0.259 \\
+curiosity & 0.080 & 0.120 & $+0.040$ & 0.308 \\
 \bottomrule
-\end{tabularx}
-\caption{Registration timeline (2026, UTC+8). Logged: when the plan, or the amendment that adds the test, was hashed into the log. Runs: first and last completed reading in the run files, including reruns and pilots; the archived readings (DeepSeek, July; GLM-5.3 r1 on the test set, 10-29 00:39--03:19) were made before the plans that use them. For the Chinese pool and the planted postings, whose run files stay on our machines, the window is bounded by the log entries stating that no posting had been read and by the analysis. Am.: amendment.}
-\label{tab:timeline}
-\end{table*}
+\end{tabular}
+\caption{Share of comments assigned each category by the two models (9,883 comments read by both), the ten largest shifts; all significant. PSA: positive specific agreement between raters.}
+\label{tab:goemotions}
+\end{table}
 
-\begin{table*}[t]
-\centering\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\textwidth}{@{}P{0.19\textwidth}P{0.29\textwidth}P{0.12\textwidth}Lc@{}}
-\toprule
-Claim & Test (plan) & Data & Result & Holds \\
-\midrule
-\textbf{Secondary: where the change concentrates, and alternatives} & Verbatim rate predicts stability (H9; U2c) & Chinese pool; test set & $\rho = 0.32$, $p = 0.0003$; same-name update 0.53, $p = 0.0064$ & \yes{} / \yes \\
- & Rater and model agreement align (A3) & GoEmotions & $\rho = 0.64$, $p = 0.0004$ & \yes \\
- & Soft skills correlate less (H8a) / shift more often (H8b) & Chinese pool & $p = 1.5\times10^{-6}$ / not significant & \yes{} / \no \\
- & The same on the test set, same-vendor upgrade (U1b H8a / H8b) & Chinese test set & $p = 0.015$ / $p = 0.41$ & \yes{} / \no \\
- & The same on the test set, same-name update (U2b H8a / H8b) & Chinese test set & $p = 0.005$ / $p = 0.10$ & \yes{} / \no \\
- & Category selectivity (H8c, English rule) & 9 comparisons & holds: SkillSpan, NYC Jobs (GLM); 3 English sets (Qwen). Fails: pool, U1, U2, USAJOBS (GLM) & \partly \\
- & Ratio equating loses control (H4: GLM-5.3 / 4B) & Chinese pool & 2 of 12 cells / 1 of 12 & \no{} / \no \\
- & Student misses unseen planted skills (H6) & Chinese pool & 91.6\% vs.\ 99.1\% extracted & \yes \\
-\textbf{Secondary, post hoc: prompts} & Character definition: gap / fewer shifted skills / check (T54 D1 / D2 / D3) & Chinese test set & gap $-14.0$ \ra{} $-1.3$ points / 3/44 vs.\ 10/36 / both models list more traits & \yes{} / \yes{} / \yes \\
- & Seniority rules: distribution / agreement / check (T57 L1 / L2 / L3) & Chinese test set & TVD 0.275 \ra{} 0.215 (n.s.) / $\kappa$ 0.42 \ra{} 0.54 / only GLM-5.3 follows the rules & \no{} / \yes{} / \no \\
- & English definition: soft gap / shifted skills / check (T60 D1 / D2 / D3) & 3 English sets & 0.146 \ra{} 0.047 / 200 \ra{} 231 shifted / both models list more traits & \yes{} / \no{} / \yes \\
- & Boundary rules: target gap / only targets / fewer shifted / agreement (T63 E1--E4) & GoEmotions & 0.83 \ra{} 0.66 / $-0.26$ / 22/27 vs.\ 26/28 / 0.36 \ra{} 0.45 & \yes{} / \yes{} / \no{} / \yes \\
- & Quoted evidence: target gap / vs.\ rules / all emotions / accuracy kept (T64 F1--F4) & GoEmotions & 0.98 \ra{} 1.04 / 1.04 vs.\ 0.75 / 0.69 \ra{} 0.73 / F1 unchanged & \no{} / \no{} / \no{} / \yes \\
-\bottomrule
-\end{tabularx}
-\caption{Every registered secondary prediction and manipulation check with a pre-set decision rule, each analyzed once (the primary tests are in Table~\ref{tab:tests}). Secondary predictions test the mechanism; checks test whether an instrument followed a prompt arm (T54's is descriptive by plan). Post hoc: registered after related results had been seen, before the new runs. \yes{} holds; \no{} fails; \partly{} partly. Of the 30 verdicts, 17 hold, 12 fail and 1 holds in part (category selectivity, in 5 of 9 comparisons).}
-\label{tab:secondary}
-\end{table*}
+\paragraph{Largest shifts and placebo.} Table~\ref{tab:goemotions} lists the ten largest shifts. For window sizes of 400, 1,000, 2,000, 5,000 and 9,883 comments in total and 200 random splits each, the naive comparison across the upgrade reports at least one false change in every split. The regression bridge reports false change in at most 6.0\% of splits at re-annotation shares of 10\%, 30\% and 50\%, and a full re-annotation of window 1 in at most 5.0\%. Ratio equating exceeds the 8.1\% bar in 9 of 15 cells. Across quantization the naive comparison reports false change in 8.5\%, 42.0\%, 81.5\% and 100\% of splits as windows grow, the bridge in at most 5.5\%.
 
-\section{Shifts on identical texts}
+\paragraph{Prompt variants.} Under the boundary rules the largest remaining shifts are ``disappointment'' ($-18.8$ points), ``annoyance'' ($+16.6$) and ``anger'' ($-10.4$). Under quoted evidence the median quote has 23--28 characters, and 93--96\% of replies pass the verbatim check at the first attempt.
+
+\subsection{Diagnosis runs on two tasks (T66, T68)}
+\label{app:t66}
+
+\paragraph{Sample.} 10,000 GoEmotions comments with at least two valid ratings and none in the first sample, ordered by a salted hash; the plan logs the hashes of the three official files, of the pool and of the sample. Gold labels are categories chosen by at least two raters.
+
+\paragraph{Models.} Qwen2-1.5B, Qwen2.5-1.5B, Qwen2.5-3B, Qwen3-4B-2507, Phi-3-mini-4k, Phi-3.5-mini, Phi-4-mini, Granite-3.1-2B, Granite-3.3-2B, SmolLM2-1.7B and SmolLM3-3B, all instruction-tuned releases at pinned Hugging Face revisions, in 16-bit floating point (fp16), with thinking off where a model has it; 8-bit LLM.int8 and 4-bit NF4 (fp16 compute) through bitsandbytes.
+
+\paragraph{Prompt and reading.} The prompt is the first GoEmotions prompt with its last line changed to request a JSON object with one boolean per category in a fixed order; the paraphrase says the same in other words. The answer is forced slot by slot and the score $s$ is read in 32-bit floating point from the final hidden state at each value slot, with a shared-prefix key--value cache. Every run checks that slot-by-slot tokens equal the tokenization of the whole answer, that cached, uncached and one-at-a-time scores agree on eight comments, and that the score read from the hidden state equals the full logits (largest difference 0.023 over runs). Cached and one-at-a-time scores differ by at most 0.25 with no label flipped in 18 runs; the 8-bit run is the exception noted in the Limitations.
+
+\paragraph{Execution.} All 19 runs ran in one session on two T4 GPUs (6.1 hours); no batch was split for memory, no score was missing, and the job that ran is byte-identical to the logged launcher. Macro-F1 against the gold labels is 0.13--0.32.
+
+\paragraph{Analyses.} The plan registers four tests. K1 uses the paired exact McNemar test with BH at 5\% within each switch and compares the share of shifted categories with the largest rerun share (one-sided Fisher). K2 uses the categories with at least 30 gold positives among comments with at least one; a switch enters if its mean $|\Delta q|$ is at least 0.5 points (all eleven did). K3a repeats the placebo design of T59 A2 on the new sample; K3b plants changes by resampling window 2 with weights on the comments whose gold labels include the category (100 draws per category and direction). K4 compares the majority vote of the panel with the own shift of each member.
+
+\paragraph{The second task (T68).} 10,000 comments from the Measuring Hate Speech release \citep{kennedy2020} with at least two raters, ordered by a salted hash; the labels are the 28 most frequent specific target groups (``other'' groups skipped), and gold is a group chosen by at least two raters. Models, revisions, reading and checks are those of T66, with a prompt that asks which groups a comment is directed at or talks about; the six upgrades and reruns of Qwen3-4B and Phi-4-mini took 3.9 hours in one session. Because T68 has six switches, K2 requires at least four judged switches instead of six; the other rules are those of T66.
+
+\paragraph{Voting panels.} When one member of a three-model majority vote from different families is upgraded, the panel moves by a median 0.43 of what the member moves alone (six swaps, range 0.09--0.55; K4 holds): a panel buffers a switch but does not remove it. On the second task only three swaps are computable, because the excluded run sits in a panel; their ratios are 0.23--0.28, but the minimum of four swaps that K4 requires is not met.
+
+\subsection{The hosted upgrade on GoEmotions (T69)}
+\label{app:t69}
+
+\paragraph{Design.} The first 5,000 comments of the T66 sample, the T66 prompt with its JSON object of 28 booleans, and the settings of the hosted upgrade on skills: GLM-4.7-Flash with thinking disabled, GLM-5.3-Flash at its lowest reasoning effort (it cannot be disabled), temperature 0. Each comment has at most two attempts; rate limits, overload and server errors are retried without counting. H1 and H2 apply the K1 and K2 computations of T66 to the labels, with the two GLM-5.3 runs as the rerun reference; H3 repeats the placebo of T59 A2 (windows of 400 comments to all, 200 splits, bridges of 10--50\%). The AUC computable from labels is balanced accuracy and is reported, not judged; threshold matching needs scores and is not tested.
+
+\paragraph{Execution.} GLM-5.3 read both runs in 50 minutes. The free GLM-4.7-Flash read 50--400 comments per hour per account, so after 418 comments the rest were read in parallel through three accounts in separate sessions; the position ranges were reassigned four times as speeds changed. Each part, each reassignment and the merge rule (the earliest completed reading of a comment) were logged before the merge, and no comment has readings in two parts. Every parsed reply reports the requested model. One comment failed twice in GLM-4.7 (blocked by the content filter of the provider) and one in the first GLM-5.3 run (unparseable); GLM-5.3 used a median of 16 reasoning tokens per comment.
+
+\paragraph{The correction.} The registered analysis reused the degeneracy rule of T66, whose clause on missing scores guards against technical failures of slot scores. T69 codes a failed comment as missing, so a single failure excluded a run, and the own clause of the plan (more than 10\% failed or missing) could never apply; the registered analysis therefore returned no verdict and showed only the profile of the one complete run. A logged amendment dropped the missing-score clause and kept the others, and the analysis was run once more; on data without failures the corrected code reproduces the registered one exactly. The tests use only comments with labels from both runs.
+
+\paragraph{Results.} The upgrade shifts 20 of 28 categories (one-sided Fisher $p = 4\times10^{-9}$ against the 0 of 28 of the rerun), most strongly amusement (7.4\% \ra{} 23.0\% of comments), neutral (26.5\% \ra{} 9.1\%) and disapproval (10.9\% \ra{} 23.3\%); GLM-5.3 marks 1.85 categories per comment against 1.43, at a macro-F1 of 0.354--0.356 against 0.349. Over the 24 categories with at least 30 gold positives the mean shift is 3.57 points; the criterion alone reproduces 98\% of the squared shifts and $d'$ alone $-6$\%, hit and false-alarm rates move in the same direction in 19 of the 23 categories where both change, and the criterion moves by a median $|\Delta c|$ of 0.31, on average towards marking more (mean $\Delta c = -0.22$), against a median $|\Delta d'|$ of 0.11 (label-based balanced accuracy changes by a median of 0.05). In the placebo, the naive comparison reports false change in every split at every size, the regression bridge in at most 4.5\% (bar 8.1\%), and ratio equating exceeds the bar in 5 of 12 cells (up to 11.0\%).
+
+\section{Additional results}
+\label{app:results}
+
+This appendix extends \S\ref{sec:results} in its order. The first six subsections extend \S\ref{sec:res-switch}: every comparison on identical texts, the agreement ladder, the distillation checkpoints, critical windows and anchoring, the English replications and the swap of one human rater. The prompt arms extend \S\ref{sec:res-where}, and the last two subsections extend \S\ref{sec:res-switch} and \S\ref{sec:res-bridge}.
+
+\subsection{Shifts on identical texts}
 \label{app:shifts}
 
-\begin{table}[t]
+Table~\ref{tab:shifts} lists every comparison in which two annotators, or one annotator twice, read the same texts; Figure~\ref{fig:ladder} and \S\ref{sec:res-switch} draw on it. Reruns shift no label in any dataset, whereas switches shift up to 173 of 200 skills (the vendor switch on the pool); the distilled student on the test set and quantization on NYC Jobs shift none.
+
+\begin{table}[!ht]
 \centering\footnotesize
 \setlength{\tabcolsep}{3pt}
 \begin{tabularx}{\columnwidth}{@{}Lrrr@{}}
 \toprule
 Same texts & Texts & Tested & Shifted \\
 \midrule
-\multicolumn{4}{@{}l}{\emph{Same instrument twice}} \\
+\multicolumn{4}{@{}l}{\emph{Same annotator twice}} \\
 GLM-5.3, July pipeline (Chinese test set) & 300 & 30 & 0 \\
 Distilled 4B (test set; byte-identical) & 300 & 31 & 0 \\
 Qwen3-8B / Qwen3.5-9B (NYC Jobs) & 1,315 & 146 / 240 & 0 / 0 \\
@@ -392,12 +434,14 @@ Qwen3-8B \ra{} 4-bit AWQ (NYC Jobs) & 1,315 & 158 & 0 \\
 GLM-4.7 \ra{} GLM-5.3 (GoEmotions, T69) & 5,000 & 28 & 20 \\
 \bottomrule
 \end{tabularx}
-\caption{Labels whose prevalence differs significantly when two instruments read the same texts (exact McNemar test, BH at 5\% within each row). Texts: dataset size; texts whose reading failed twice are excluded (e.g., 9,883 of 10,000 GoEmotions comments are read by both Qwen models).}
+\caption{Labels whose prevalence differs significantly when two annotators read the same texts (exact McNemar test, BH at 5\% within each row). Texts: dataset size; texts whose reading failed twice are excluded (e.g., 9,883 of 10,000 GoEmotions comments are read by both Qwen models).}
 \label{tab:shifts}
 \end{table}
 
-\section{Agreement ladder}
+\subsection{Agreement ladder}
 \label{app:ladder}
+
+Humans agree with each other no more than two independent models do, and significantly less once matching is relaxed (Table~\ref{tab:ladder}). The distilled pair agrees more than the independent pair, by 0.28 at L0 shrinking to 0.06 at L5. On categorical fields the models agree with each other more than the human raters do (occupational field $\kappa$ 0.76--0.79 vs.\ 0.65; seniority 0.63--0.70 vs.\ 0.49).
 
 \begin{table*}[t]
 \centering\footnotesize
@@ -412,82 +456,19 @@ L4 semantic $\ge$ 0.70 & 0.526 & 0.423 & 0.636 & 0.710 & $-0.110$ [$-0.169$, $-0
 L5 category & 0.820 & 0.805 & 0.882 & 0.908 & $-0.062$ [$-0.125$, 0.000] \\
 \bottomrule
 \end{tabularx}
-\caption{Mean per-posting Jaccard similarity of skill sets on the 67 doubly annotated postings. The semantic level (bge-m3 embeddings, threshold calibrated on 100 human-judged pairs) merges some distinct skills and is an upper bound.}
+\caption{Mean per-posting Jaccard similarity of skill sets on the 67 doubly annotated postings, at five levels of matching. The semantic level (bge-m3 embeddings, cutoff calibrated on 100 human-judged pairs) merges some distinct skills and is an upper bound. CI: confidence interval.}
 \label{tab:ladder}
 \end{table*}
 
-Humans agree with each other no more than two independent models do, and significantly less once matching is relaxed (Table~\ref{tab:ladder}). The distilled pair agrees more than the independent pair, by 0.28 at L0 shrinking to 0.06 at L5. On categorical fields the models agree with each other more than the annotators do (occupational field $\kappa$ 0.76--0.79 vs.\ 0.65; seniority 0.63--0.70 vs.\ 0.49).
-
-\section{Checklist for LLM-based monitoring}
-\label{app:checklist}
-
-\begin{algorithm}[t]
-\footnotesize
-\hrule\vspace{3pt}
-\noindent\textit{Input:} $A$'s archived readings of $W_1$; the new instrument $B$; optionally a small doubly annotated sample.
-\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt,parsep=0pt]
-\item \textit{Rerun baseline.} Annotate a calibration set twice with $B$ and test every label for a rate difference (exact McNemar, BH): the noise floor, zero labels in all our data.
-\item \textit{Switch effect.} Compare $B$'s readings of the calibration set with $A$'s archived readings of the same texts, and the number of shifted labels with the rerun baseline (one-sided Fisher). The bridge sample $S$ can serve as the calibration set.
-\item \textit{Placebo split.} Split $W_1$ at random into two pseudo-windows, read one with $A$ and the other with $B$, and count the changes the production test reports; every one is false.
-\item \textit{Fragility screens.} Rank labels by their verbatim rate under $A$ (the share of $A$'s mentions copied verbatim from the text) and, where a doubly annotated sample exists, by human agreement.
-\item \textit{Bridge.} Size $f$ by the rule above for the fragile labels and compare the windows on $B$'s scale.
-\end{enumerate}
-\noindent\textit{Output:} per-label switch effects, a list of fragile labels, and a bridged comparison.\vspace{3pt}
-\hrule
-\caption{Switch audit.}
-\label{alg:audit}
-\end{algorithm}
-
-
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
-\item \textbf{Hold the instrument fixed and record all of it}: model and version string, quantization, the model name the API reports in every reply, whether the model reasons by default, prompt and schema version, decoding settings, the validation-and-retry pipeline with the commit of the extraction code, and dates. Archive raw replies. A pipeline upgrade or a change of quantization is a switch.
-\item \textbf{If the instrument must change, bridge it}: re-annotate a random subsample of the old window; about 30\% stops false change and about half detects real change. Use the regression estimator for common labels and an exact test for sparse and emerging ones. Never compare readings of different instruments directly, however large the samples.
-\item \textbf{Screen for fragile labels in advance}: rank labels by the old instrument's verbatim rate and use a small double annotation to find constructs people cannot agree on. Write definitions of what counts into the prompt from the start, and check that every instrument follows them; do not expect them, or a demand for quoted evidence, to settle disputes about naming or inference.
-\item \textbf{Do not validate a new instrument} by its agreement with a related model, by per-text agreement, by accuracy alone, by the stability of anchored indicators or on a few hundred texts.
-\item \textbf{Report the switch effect}: publish per-label prevalence differences on a shared calibration set (as in Table~\ref{tab:shifts}).
-\end{enumerate}
-
-\section{GoEmotions details}
-\label{app:goemotions}
-
-\paragraph{Sample and runs.} We drew 10,000 comments with at least two valid ratings from the raw training release, ordered by a salted hash. Qwen2.5-7B-Instruct read every comment once under each of three prompts; Qwen3-8B read them twice under the base prompt and once under each variant, and its 4-bit AWQ release twice under the base prompt. Two attempts failed for at most 120 comments in any run; 9,883 comments were read by both models under the base prompt. On average Qwen2.5-7B assigns 1.85 categories per comment and Qwen3-8B 1.77; with quoted evidence 1.53 and 1.48. Both models label far more emotion than the raters do: neutral covers 4--8\% of comments under every prompt, against 31\% of the rater gold.
-
-\begin{table}[t]
-\centering\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lrrrr@{}}
-\toprule
-Category & Qwen2.5-7B & Qwen3-8B & Shift & PSA \\
-\midrule
-disappointment & 0.315 & 0.062 & $-0.253$ & 0.158 \\
-annoyance & 0.031 & 0.230 & $+0.199$ & 0.181 \\
-disapproval & 0.078 & 0.171 & $+0.093$ & 0.197 \\
-approval & 0.087 & 0.174 & $+0.087$ & 0.191 \\
-disgust & 0.097 & 0.013 & $-0.084$ & 0.202 \\
-desire & 0.036 & 0.101 & $+0.065$ & 0.204 \\
-amusement & 0.176 & 0.113 & $-0.063$ & 0.414 \\
-gratitude & 0.104 & 0.042 & $-0.062$ & 0.689 \\
-anger & 0.151 & 0.090 & $-0.061$ & 0.259 \\
-curiosity & 0.080 & 0.120 & $+0.040$ & 0.308 \\
-\bottomrule
-\end{tabular}
-\caption{Share of comments assigned each category by the two models (9,883 comments read by both), the ten largest shifts; all significant. PSA: positive specific agreement between raters.}
-\label{tab:goemotions}
-\end{table}
-
-\paragraph{Largest shifts and placebo.} Table~\ref{tab:goemotions} lists the ten largest shifts. For window sizes of 400, 1,000, 2,000, 5,000 and 9,883 comments in total and 200 random splits each, the naive comparison across the upgrade reports at least one false change in every split. The regression bridge reports false change in at most 6.0\% of splits at re-annotation shares of 10\%, 30\% and 50\%, and a full re-annotation of window 1 in at most 5.0\%. Ratio equating exceeds the 8.1\% threshold in 9 of 15 cells. Across quantization the naive comparison reports false change in 8.5\%, 42.0\%, 81.5\% and 100\% of splits as windows grow, the bridge in at most 5.5\%.
-
-\paragraph{Prompt variants.} Under the boundary rules the largest remaining shifts are ``disappointment'' ($-18.8$ points), ``annoyance'' ($+16.6$) and ``anger'' ($-10.4$). Under quoted evidence the median quote has 23--28 characters, and 93--96\% of replies pass the verbatim check at the first attempt.
-
-\section{Distillation checkpoints}
+\subsection{Distillation checkpoints}
 \label{app:checkpoints}
 
-A registered descriptive comparison of three checkpoints of the student on the test set shows how much training the preserved scale needs. After 0.8 epochs (step 600), 3 of 34 skills still differ from the teacher, among them a naming pair moving in opposite directions (``data analysis'' 47.2\% \ra{} 38.1\%, ``data analysis ability'' 5.7\% \ra{} 10.7\%). After 2.9 and 3.0 epochs none do. Step 600 has the lowest validation loss of the three (0.066 vs.\ 0.072), so a loss-based choice would have picked the checkpoint that has not yet frozen the teacher's scale. Agreement with the human answers is the same at every checkpoint and the same as the teacher's (skill F1 0.34--0.35 vs.\ 0.34).
+A registered descriptive comparison of three checkpoints of the student on the test set shows how much training the preserved scale needs. After 0.8 epochs (step 600), 3 of 34 skills still differ from the teacher, among them a naming pair moving in opposite directions (``data analysis'' 47.2\% \ra{} 38.1\%, ``data analysis ability'' 5.7\% \ra{} 10.7\%). After 2.9 and 3.0 epochs none do. Step 600 has the lowest validation loss of the three (0.066 vs.\ 0.072), so a loss-based choice would have picked the checkpoint that has not yet frozen the scale of the teacher. Agreement with the human answers is the same at every checkpoint and the same as that of the teacher (skill F1 0.34--0.35 vs.\ 0.34).
 
-\section{Critical windows and anchoring}
+\subsection{Critical windows and anchoring}
 \label{app:windows}
 
-For each skill, the window size at which a two-sided test flags its switch-induced shift $\delta$ with probability one half is $n^* = 2\bar p(1-\bar p)(1.96/\delta)^2$. For the vendor switch the median $n^*$ is 911 postings per window, at 1,000 postings per window 54\% of skills would be flagged, and ``sense of responsibility'' needs only 26 (Figure~\ref{fig:windows}). The share of postings with a social requirement moves by up to 15.7 points (USAJOBS). For the distilled pair the median critical window is 36,670 postings per window; at 1,000 postings per window 2\% of skills would be flagged, at 5,000 12\%. Its most fragile skills are a naming pair (``data analysis ability'' $-4.0$ points, $n^* = 444$; ``data analysis'' $+5.6$, $n^* = 619$). Figure~\ref{fig:anchoring} shows the verbatim screen of \S\ref{sec:where}.
+For each skill, the window size at which a two-sided test flags its switch-induced shift $\delta$ with probability one half is $n^* = 2\bar p(1-\bar p)(1.96/\delta)^2$. For the vendor switch the median $n^*$ is 911 postings per window, at 1,000 postings per window 54\% of skills would be flagged, and ``sense of responsibility'' needs only 26 (Figure~\ref{fig:windows}). The share of postings with a social requirement moves by up to 15.7 points (USAJOBS). For the distilled pair the median critical window is 36,670 postings per window; at 1,000 postings per window 2\% of skills would be flagged, at 5,000 12\%. Its most fragile skills are a naming pair (``data analysis ability'' $-4.0$ points, $n^* = 444$; ``data analysis'' $+5.6$, $n^* = 619$). Figure~\ref{fig:anchoring} shows the verbatim screen of \S\ref{sec:res-where}.
 
 \begin{figure*}[t]
 \centering
@@ -499,11 +480,11 @@ For each skill, the window size at which a two-sided test flags its switch-induc
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.9\textwidth]{fig6_anchoring.pdf}
-\caption{Verbatim rate under the old instrument ($x$) against the posting-level correlation between old and new instruments' readings ($y$), one point per frozen skill with enough mentions, colored by group. Left: DeepSeek \ra{} GLM-5.3 (128 skills); right: DeepSeek \ra{} 4B (200 skills).}
+\caption{Verbatim rate under the old annotator ($x$) against the posting-level correlation between the readings of the old and new annotators ($y$), one point per frozen skill with enough mentions, colored by group. Left: DeepSeek \ra{} GLM-5.3 (128 skills); right: DeepSeek \ra{} 4B (200 skills).}
 \label{fig:anchoring}
 \end{figure*}
 
-\section{English replications}
+\subsection{English replications}
 \label{app:english}
 
 \paragraph{SkillSpan.} Per posting, experts mark 34 spans, GLM-4.7 lists 25.7 skills and GLM-5.3 18.0. Agreement with the experts follows the Chinese ladder (expert vs.\ GLM-4.7: 0.19 identical \ra{} 0.35 containment \ra{} 0.46 semantic \ra{} 0.74 category). The upgrade shifts 14 of 64 skills, many of them naming changes; social skills move by $+10.6$ points and character skills by $+7.2$, computer skills by $-4.2$ and software by 0.
@@ -514,38 +495,28 @@ For each skill, the window size at which a two-sided test flags its switch-induc
 
 \paragraph{Open-weight upgrade.} Social skills move by $+14.6$, $+6.3$ and $+12.6$ points and character skills by $+8.1$, $+4.0$ and $+5.6$ (SkillSpan, NYC Jobs, USAJOBS), all significant, while software moves by at most 1.1 points and computer skills by 2.7--3.5. In NYC Jobs, 68\% of postings receive identical skill lists in two runs of Qwen3-8B.
 
-\paragraph{Newest open generation (exploratory).} Qwen3-8B \ra{} Qwen3.5-9B shifts 16 of 42 skills on SkillSpan, 152 of 270 on NYC Jobs and 62 of 129 on USAJOBS. Qwen3.5-9B lists more skills in every category (NYC Jobs: character $+9.4$ points, computer $+8.2$, social $+7.4$, software $+4.8$), so the category criterion fails on all three datasets. On NYC Jobs and USAJOBS the naive comparison reports false change in 99--100\% of placebo splits and the 30\% bridge in at most 4.5\%. On the 260 SkillSpan postings both models read, Qwen3.5-9B lists nearly twice as many skills as Qwen3-8B (23.8 vs.\ 12.4 per posting; experts mark 33.9 spans). Mean Jaccard with the experts rises at every level (Qwen3-8B: 0.084 identical \ra{} 0.207 containment \ra{} 0.306 semantic at 0.70 \ra{} 0.681 category; Qwen3.5-9B: 0.105 \ra{} 0.286 \ra{} 0.469 \ra{} 0.720); between the two models it is 0.130 \ra{} 0.263 \ra{} 0.398 \ra{} 0.747. At the containment level Qwen3.5-9B is closer to the experts than to its predecessor (0.286 vs.\ 0.263), the reverse of the GLM pair (0.25 vs.\ 0.35). Jaccard rewards similar list lengths, so this does not show that it reads postings better. It matches the experts' knowledge spans far more often than their skill spans (55\% vs.\ 22\% at the containment level).
+\paragraph{Newest open generation (exploratory).} Qwen3-8B \ra{} Qwen3.5-9B shifts 16 of 42 skills on SkillSpan, 152 of 270 on NYC Jobs and 62 of 129 on USAJOBS. Qwen3.5-9B lists more skills in every category (NYC Jobs: character $+9.4$ points, computer $+8.2$, social $+7.4$, software $+4.8$), so the category criterion fails on all three datasets. On NYC Jobs and USAJOBS the naive comparison reports false change in 99--100\% of placebo splits and the 30\% bridge in at most 4.5\%. On the 260 SkillSpan postings both models read, Qwen3.5-9B lists nearly twice as many skills as Qwen3-8B (23.8 vs.\ 12.4 per posting; experts mark 33.9 spans). Mean Jaccard with the experts rises at every level (Qwen3-8B: 0.084 identical \ra{} 0.207 containment \ra{} 0.306 semantic at 0.70 \ra{} 0.681 category; Qwen3.5-9B: 0.105 \ra{} 0.286 \ra{} 0.469 \ra{} 0.720); between the two models it is 0.130 \ra{} 0.263 \ra{} 0.398 \ra{} 0.747. At the containment level Qwen3.5-9B is closer to the experts than to its predecessor (0.286 vs.\ 0.263), the reverse of the GLM pair (0.25 vs.\ 0.35). Jaccard rewards similar list lengths, so this does not show that it reads postings better. It matches the knowledge spans of the experts far more often than their skill spans (55\% vs.\ 22\% at the containment level).
 
 \paragraph{Quantization on NYC Jobs.} The 4-bit release shifts no single skill (0 of 158) but four categories: social $-4.4$ points, people management $-3.9$, writing $-2.9$ and cognitive $-2.7$; software and computer skills move by at most 0.1.
 
-\paragraph{English definition arm (T60).} Both Qwen models re-read the three datasets with the definition sentence of \S\ref{sec:where}. The soft gap shrinks on every dataset (SkillSpan 0.225 \ra{} 0.089, NYC Jobs 0.104 \ra{} 0.013, USAJOBS 0.182 \ra{} 0.089). The share of postings with a character trait rises for both models (Qwen2.5-7B 28.3\% \ra{} 33.5\%, Qwen3-8B 33.3\% \ra{} 34.9\%), while the number of shifted skills rises on NYC Jobs (125/218 \ra{} 162/230) and falls slightly on USAJOBS (69/128 \ra{} 63/114). Figure~\ref{fig:categories} collects the category-level shifts of every comparison.
+\paragraph{English definition arm (T60).} Both Qwen models re-annotated the three datasets with the definition sentence of \S\ref{sec:res-where}. The soft gap shrinks on every dataset (SkillSpan 0.225 \ra{} 0.089, NYC Jobs 0.104 \ra{} 0.013, USAJOBS 0.182 \ra{} 0.089). The share of postings with a character trait rises for both models (Qwen2.5-7B 28.3\% \ra{} 33.5\%, Qwen3-8B 33.3\% \ra{} 34.9\%), while the number of shifted skills rises on NYC Jobs (125/218 \ra{} 162/230) and falls slightly on USAJOBS (69/128 \ra{} 63/114). Figure~\ref{fig:categories} collects the category-level shifts of every comparison.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{fig7_category_shifts.pdf}
-\caption{Category-level shifts caused by the instrument alone (new minus old share of postings with at least one skill in the category, percentage points) for every skill comparison on shared postings: the Chinese pool and test set, and English SkillSpan, NYC Jobs and USAJOBS, including the arms with definitions stated, 4-bit quantization and the newest Qwen generation (exploratory). Filled: significant (paired McNemar test, BH within the row); hollow: not significant; grey rows: the same model run twice.}
+\caption{Category-level shifts caused by the annotator alone (new minus old share of postings with at least one skill in the category, percentage points) for every skill comparison on shared postings: the Chinese pool and test set, and English SkillSpan, NYC Jobs and USAJOBS, including the arms with definitions stated, 4-bit quantization and the newest Qwen generation (exploratory). Filled: significant (paired McNemar test, BH within the row); hollow: not significant; grey rows: the same model run twice.}
 \label{fig:categories}
 \end{figure*}
 
-\section{Cost}
-\label{app:cost}
-
-Per 1,000 Chinese postings: GLM-5.3 about CNY 12 at list price (CNY 6 at the current promotion), DeepSeek's same-name successor about CNY 21 off-peak (CNY 41 at peak; a lower bound because the archive records only the final reply's usage), the free GLM-4.7 nothing, the local 4B model about 14 GPU-hours on a laptop GPU (electricity about CNY 1), and human annotation about 57 hours (official prices checked 2026-10-29 and 2026-10-30). The open-weight runs used a free cloud GPU (NVIDIA A10, 24\,GB).
-
-\section{Corrections that target the truth}
-\label{app:truth}
-
-Prediction-powered inference with human labels \citep{angelopoulos2023ppi} targets the truth but needs gold labels in both windows, and \S\ref{sec:nogold} shows that the available labels are not gold; with 150 perfect labels per window its power stays at 0.10--0.22 in simulation. Gold-free latent-class corrections \citep{egami2026} require conditionally independent errors; coupling two of three instruments the way distillation does biases the estimated prevalence by $-10\%$ to $-20\%$ in simulation, the failure \citet{said2026} report for consensus among LLMs in emotion annotation.
-
-\section{Swapping one human coder (post hoc)}
+\subsection{Swapping one human rater (post hoc)}
 \label{app:humans}
 
 On GoEmotions, for the 12 rater pairs with the most comments both labeled (135--656 comments, all also read by the three base-prompt Qwen runs), we ran the same paired test as in Table~\ref{tab:shifts}. Swapping one rater for the other shifts 0 to 12 categories (median 7; at least two in 10 of 12 pairs), with mean shifts of 0.3 to 11.1 points (median 4.3). On the same comments the Qwen upgrade shifts 7 to 17 categories per pair and a rerun of Qwen3-8B none. Raters differ most on neutral, realization, approval and disapproval; the models on neighboring negative emotions. The comparison was designed after the T59 results had been seen and is descriptive.
 
-\section{Prompt arms}
+\subsection{Prompt arms}
 \label{app:prompts}
 
-All five arms were registered after the switches they modify had been seen and before any instrument read the texts with the new prompt (Table~\ref{tab:prompts}).
+All five arms were registered after the switches they modify had been seen and before any annotator read the texts with the new prompt (Table~\ref{tab:prompts}).
 
 \begin{table*}[t]
 \centering\footnotesize
@@ -556,76 +527,137 @@ Dispute & Example & Prompt change & Effect on the switch \\
 \midrule
 What counts & character traits as skills & one-sentence definition & Chinese character gap $-14.0$ \ra{} $-1.3$ points (T54); English soft gap 0.146 \ra{} 0.047 (T60) \\
 What it is called & ``communication'' vs.\ ``communication skills'' & the same definition & shifted English skills 200 \ra{} 231 (T60) \\
-What is implied & seniority from cues & the annotation guideline's level rules & distribution gap 0.275 \ra{} 0.215, n.s.; only GLM-5.3 follows the rules (T57) \\
+What is implied & seniority from cues & the level rules of the annotation guideline & distribution gap 0.275 \ra{} 0.215, n.s.; only GLM-5.3 follows the rules (T57) \\
 What is implied & disappointment or annoyance & boundary rules for the 9 lowest-agreement emotions & gap on those 9: 0.83 \ra{} 0.66; 22 of 27 categories still shift (T63) \\
 What is implied & the same & quote the words that express each emotion & relative gap 0.98 \ra{} 1.04 (T64) \\
 \bottomrule
 \end{tabularx}
-\caption{Prompt changes registered to narrow a switch effect. Gaps are summed absolute differences in prevalence between the old and new instrument (T64: divided by their mean prevalence).}
+\caption{Prompt changes registered to narrow a switch effect. Gaps are summed absolute differences in prevalence between the old and new annotator (T64: divided by their mean prevalence). n.s.: not significant.}
 \label{tab:prompts}
 \end{table*}
 
-A definition of what counts removes most of a dispute about scope. Boundary rules for confusable emotions narrow their summed gap by a fifth (T63: one-sided 95\% bound $-0.15$) and only on the categories they define: the other categories' gap does not narrow, and the two models then agree more on individual comments (positive specific agreement 0.36 \ra{} 0.45); yet the largest shifts remain (``disappointment'' $-18.8$ points, ``annoyance'' $+16.6$). Requiring a verbatim quote for every emotion does not help (T64): both models assign fewer labels (1.8 \ra{} 1.5 per comment) and keep their accuracy, so the absolute gap shrinks with the labels, but the gap relative to prevalence does not; the models find a quote for whatever emotion they choose, so the judgment lies in mapping the words to a category, not in finding them. Definitions do not touch naming, and they work only for an instrument that follows them: on postings decided by an internship or a stated experience requirement, GLM-5.3 follows the level rules far more often (63\% \ra{} 84\% agreement with the rule) while GLM-4.7 does not (67\% \ra{} 65\%). Prompts remove part of a switch effect and a bridge must handle the rest; adding a definition partway through a series is itself a switch (Figure~\ref{fig:ladder}).
+A definition of what counts removes most of a dispute about scope. Boundary rules for confusable emotions narrow their summed gap by a fifth (T63: one-sided 95\% bound $-0.15$) and only on the categories they define: the gap of the other categories does not narrow, and the two models then agree more on individual comments (positive specific agreement 0.36 \ra{} 0.45); yet the largest shifts remain (``disappointment'' $-18.8$ points, ``annoyance'' $+16.6$). Requiring a verbatim quote for every emotion does not help (T64): both models assign fewer labels (1.8 \ra{} 1.5 per comment) and keep their accuracy, so the absolute gap shrinks with the labels, but the gap relative to prevalence does not; the models find a quote for whatever emotion they choose, so the judgment lies in mapping the words to a category, not in finding them. Definitions do not touch naming, and they work only for an annotator that follows them: on postings decided by an internship or a stated experience requirement, GLM-5.3 follows the level rules far more often (63\% \ra{} 84\% agreement with the rule) while GLM-4.7 does not (67\% \ra{} 65\%). Prompts remove part of a switch effect and a bridge must handle the rest; adding a definition partway through a series is itself a switch (Figure~\ref{fig:ladder}).
 
-\section{Further details of the switch experiments}
+\subsection{Further details of the switch and bridge experiments}
 \label{app:details}
 
-\paragraph{Same-name update (\S\ref{sec:shifts}).} A descriptive arm with thinking switched off separates the parts of the silent update: the new weights alone shift 5 of 37 skills, thinking alone 3 of 36.
+\paragraph{Same-name update (\S\ref{sec:res-switch}).} A descriptive arm with thinking switched off separates the parts of the silent update: the new weights alone shift 5 of 37 skills, thinking alone 3 of 36.
 
-\paragraph{Production gate (\S\ref{sec:naive}).} The same holds within each of nine industries, and for the full production gate, whose 10-point materiality threshold still lets about three false changes per split through (registered secondary analyses).
+\paragraph{Production gate (\S\ref{sec:res-switch}).} The same holds within each of nine industries, and for the full production gate, whose 10-point materiality cutoff still lets about three false changes per split through (registered secondary analyses).
 
-\paragraph{Real months (\S\ref{sec:bridge}).} In NYC Jobs, September (560 postings) and October (726), both read by GLM-5.3, differ in no category and in 6 skills. A naive comparison across the hosted upgrade reports 3 changed categories and 79 changed skills, 75 of which the reference does not find; a 30\% bridge matches the reference at the category level in 93\% of draws. Across the newest Qwen generation the naive comparison reports 10 changed categories where the reference finds none, and the bridge matches the reference's categories (mean Jaccard 0.91). Between March 2025 and March 2026 in USAJOBS the naive comparison across the hosted upgrade adds 54 skills, among them the conditions of employment above, which it reports as dropped from federal postings within a year; the bridge is closer to the reference at both levels (mean Jaccard 0.60 vs.\ 0.33 for categories, 0.31 vs.\ 0.035 for skills).
+\paragraph{Real months (\S\ref{sec:res-bridge}).} In NYC Jobs, September (560 postings) and October (726), both read by GLM-5.3, differ in no category and in 6 skills. A naive comparison across the hosted upgrade reports 3 changed categories and 79 changed skills, 75 of which the reference does not find; a 30\% bridge matches the reference at the category level in 93\% of draws. Across the newest Qwen generation the naive comparison reports 10 changed categories where the reference finds none, and the bridge matches the categories of the reference (mean Jaccard 0.91). Between March 2025 and March 2026 in USAJOBS the naive comparison across the hosted upgrade adds 54 skills, among them the conditions of employment above, which it reports as dropped from federal postings within a year; the bridge is closer to the reference at both levels (mean Jaccard 0.60 vs.\ 0.33 for categories, 0.31 vs.\ 0.035 for skills).
 
-\section{Propositions}
-\label{app:props}
-
-For one label in window $w$, let $p_w$ be the true prevalence and let instrument $m$ mark a present label with probability $H_m$ and an absent one with probability $F_m$, so its expected reading is $q_m(p) = F_m + J_m\,p$ with $J_m = H_m - F_m$. Under equal-variance Gaussian evidence with means $\pm d'/2$, $H = \Phi(d'/2-c)$ and $F = \Phi(-d'/2-c)$.
-
-\begin{proposition}\label{prop:shift}
-Let $A$ and $B$ have equal $d'$ and criteria $c$ and $c+\Delta c$. Their AUCs are equal, and $q_B(p)-q_A(p) = -[p\,\phi(d'/2-c)+(1-p)\,\phi(-d'/2-c)]\,\Delta c + O(\Delta c^2)$. If both threshold the same evidence, every text on which they disagree is marked only by the more lenient one.
-\end{proposition}
-\begin{proof}
-The AUC of an equal-variance Gaussian detector is $\Phi(d'/\sqrt{2})$, which does not depend on $c$. Differentiating $q(p) = p\,\Phi(d'/2-c)+(1-p)\,\Phi(-d'/2-c)$ in $c$ gives the first-order term. With common evidence $x$, $B$ marks $x>c+\Delta c$ and $A$ marks $x>c$; for $\Delta c>0$ the texts $B$ marks are a subset of those $A$ marks, so $u=0$ and the prevalence shift equals the disagreement $d$.
-\end{proof}
-
-\begin{proposition}\label{prop:match}
-Let the windows differ only in true prevalence, $p_1$ and $p_2$, with each instrument's $H$ and $F$ fixed (label shift). Threshold matching sets $B$'s criterion $\tau$ so that $q_{B,\tau}(p_1)=q_A(p_1)$; its estimate $q_{B,\tau}(p_2)-q_A(p_1)$ of the change on $A$'s scale has error $(p_2-p_1)(J_{B,\tau}-J_A)$, which is zero if $d'_B=d'_A$. Ratio equating, $[q_A(p_1)/q_B(p_1)]\,q_B(p_2)-q_A(p_1)$, has error $(p_2-p_1)(F_AJ_B-F_BJ_A)/q_B(p_1)$.
-\end{proposition}
-\begin{proof}
-Since $q_m(p_2)=q_m(p_1)+(p_2-p_1)J_m$, the matched estimate is $(p_2-p_1)J_{B,\tau}$ and the target is $(p_2-p_1)J_A$. If $d'_B=d'_A$, $q_{B,\tau}(p_1)$ is strictly decreasing in $\tau$ and equals $q_A(p_1)$ at $\tau=c_A$, so $J_{B,\tau}=J_A$. For ratio equating with $k=q_A(p_1)/q_B(p_1)$, the error is $k\,q_B(p_2)-q_A(p_2)=(p_2-p_1)(kJ_B-J_A)$, and substituting $q_m(p_1)=F_m+p_1J_m$ gives $kJ_B-J_A=(F_AJ_B-F_BJ_A)/q_B(p_1)$.
-\end{proof}
-
-The ratio error vanishes when $F_A/J_A=F_B/J_B$ or when the true prevalence does not change, which is why ratio equating can pass a placebo test yet misstate real change. Both statements are about population quantities; with a bridge sample, $\hat\tau$ adds the sampling term in the variance of \S\ref{sec:method}.
-
-\section{The T66 runs}
-\label{app:t66}
-
-\paragraph{Sample.} 10,000 GoEmotions comments with at least two valid ratings and none in the first sample, ordered by a salted hash; the plan logs the hashes of the three official files, of the pool and of the sample. Gold labels are categories chosen by at least two raters.
-
-\paragraph{Models.} Qwen2-1.5B, Qwen2.5-1.5B, Qwen2.5-3B, Qwen3-4B-2507, Phi-3-mini-4k, Phi-3.5-mini, Phi-4-mini, Granite-3.1-2B, Granite-3.3-2B, SmolLM2-1.7B and SmolLM3-3B, all instruction-tuned releases at pinned Hugging Face revisions, in fp16, with thinking off where a model has it; 8-bit LLM.int8 and 4-bit NF4 (fp16 compute) through bitsandbytes.
-
-\paragraph{Prompt and reading.} The prompt is the first GoEmotions prompt with its last line changed to request a JSON object with one boolean per category in a fixed order; the paraphrase says the same in other words. The answer is forced slot by slot and $d$ is read in fp32 from the final hidden state at each value slot, with a shared-prefix KV cache. Every run checks that slot-by-slot tokens equal the tokenization of the whole answer, that cached, uncached and one-at-a-time scores agree on eight comments, and that the score read from the hidden state equals the full logits (largest difference 0.023 over runs). Cached and one-at-a-time scores differ by at most 0.25 with no label flipped in 18 runs; the 8-bit run is the exception noted in the Limitations.
-
-\paragraph{Execution.} All 19 runs ran in one session on two T4 GPUs (6.1 hours); no batch was split for memory, no score was missing, and the job that ran is byte-identical to the logged launcher. Macro-F1 against the gold labels is 0.13--0.32.
-
-\paragraph{The second task (T68).} 10,000 comments from the Measuring Hate Speech release \citep{kennedy2020} with at least two annotators, ordered by a salted hash; the labels are the 28 most frequent specific target groups (``other'' groups skipped), and gold is a group chosen by at least two annotators. Models, revisions, reading and checks are those of T66, with a prompt that asks which groups a comment is directed at or talks about; the six upgrades and reruns of Qwen3-4B and Phi-4-mini took 3.9 hours in one session. Because T68 has six switches, K2 requires at least four judged switches instead of six; the other rules are those of T66.
-
-\paragraph{Analyses.} K1 uses the paired exact McNemar test with BH at 5\% within each switch and compares the share of shifted categories with the largest rerun share (one-sided Fisher). K2 uses the categories with at least 30 gold positives among comments with at least one; a switch enters if its mean $|\Delta q|$ is at least 0.5 points (all eleven did). K3a repeats the placebo design of A2 on the new sample; K3b plants changes by resampling window 2 with weights on the comments whose gold labels include the category (100 draws per category and direction). K4 compares the panel's majority vote with each member's own shift.
-
-\section{Sampling the bridge where the old instrument is uncertain}
+\subsection{Uncertainty-weighted bridge sampling (T67)}
 \label{app:t67}
 
-Disagreements between instruments should concentrate on texts the old instrument is unsure about, so sampling those texts more often, with inverse-probability weights, could shrink the bridge's share of the error \citep{zrnic2024}. T67, registered after T66, sampled each comment of window 1 independently with probability proportional to $0.8\,u_i/\bar u+0.2$, where $u_i=(\sum_l p_{il}(1-p_{il}))^{1/2}$ and $p_{il}$ is the old instrument's own probability, and used Hájek weights in threshold matching and in a PPI bridge; with equal weights both reduce to the estimators of \S\ref{sec:method}. In placebo splits the weighted designs report false change in at most 4.0\% of splits on average for all eleven switches (L1 holds). With planted changes, the bridge's contribution to the error (the estimate minus a full re-annotation of the same windows) falls by a median of only 6\% at a 10\% budget (L2 fails; the registered bar was a median ratio of at most 0.8), and a weighted 10\% bridge has 1.6--2.0 times the error of a uniform 30\% one (L3 fails). Disagreements are only mildly concentrated: 24--50\% of them fall in the fifth of comments the old instrument is least sure about. With one bridge serving 28 labels, uncertainty summed over labels is a weak guide to any one of them.
+Disagreements between annotators should concentrate on texts the old annotator is unsure about, so sampling those texts more often, with inverse-probability weights, could shrink the share of the error that the bridge contributes \citep{zrnic2024}. T67, registered after T66, sampled each comment of window 1 independently with probability proportional to $0.8\,v_i/\bar v+0.2$, where $v_i=(\sum_l p_{il}(1-p_{il}))^{1/2}$ and $p_{il}$ is the probability that the old annotator itself assigns, and used Hájek weights in threshold matching and in a bridge of prediction-powered inference; with equal weights both reduce to the estimators of \S\ref{sec:method}. In placebo splits the weighted designs report false change in at most 4.0\% of splits on average for all eleven switches (L1 holds). With planted changes, the contribution of the bridge to the error (the estimate minus a full re-annotation of the same windows) falls by a median of only 6\% at a 10\% budget (L2 fails; the registered bar was a median ratio of at most 0.8), and a weighted 10\% bridge has 1.6--2.0 times the error of a uniform 30\% one (L3 fails). Disagreements are only mildly concentrated: 24--50\% of them fall in the fifth of comments the old annotator is least sure about. With one bridge serving 28 labels, uncertainty summed over labels is a weak guide to any one of them.
 
-\section{The hosted upgrade (T69)}
-\label{app:t69}
+\section{Registration log}
+\label{app:registration}
 
-\paragraph{Design.} The first 5,000 comments of the T66 sample, the T66 prompt with its JSON object of 28 booleans, and the settings of the hosted upgrade on skills: GLM-4.7-Flash with thinking disabled, GLM-5.3-Flash at its lowest reasoning effort (it cannot be disabled), temperature 0. Each comment has at most two attempts; rate limits, overload and server errors are retried without counting. H1 and H2 apply the K1 and K2 computations of T66 to the labels, with the two GLM-5.3 runs as the rerun reference; H3 repeats the placebo of A2 (windows of 400 comments to all, 200 splits, bridges of 10--50\%). The AUC computable from labels is balanced accuracy and is reported, not judged; threshold matching needs scores and is not tested.
+Every plan, script and launch file was hashed into an append-only log (\texttt{data/t33/plan\_sha256.txt}) before the annotator it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. The Chinese validation pool of 4,774 postings is in a fixed random order and reserved for the registered tests, and the analysis scripts refuse incomplete data. Table~\ref{tab:timeline} lists each plan with the time it was logged, the window in which the annotators read the texts, and the time of its single analysis; in every row the plan precedes the first reading. Analysis code crashed three times before computing anything (E3 on NYC Jobs and twice the data step of Figure~\ref{fig:categories}); each fix was logged and the analysis run once. The registered T69 analysis ran to the end but returned no verdict, because its degeneracy rule excluded any run with a failed comment; a logged amendment corrected the rule and the analysis was run once more (Appendix~\ref{app:t69}). Mistyped times are corrected in appended lines, never edited. Table~\ref{tab:tests} lists the registered tests of the primary claims and Table~\ref{tab:secondary} every secondary prediction and manipulation check.
 
-\paragraph{Execution.} GLM-5.3 read both runs in 50 minutes. The free GLM-4.7-Flash read 50--400 comments per hour per account, so after 418 comments the rest were read in parallel through three accounts in separate sessions; the position ranges were reassigned four times as speeds changed. Each part, each reassignment and the merge rule (the earliest completed reading of a comment) were logged before the merge, and no comment has readings in two parts. Every parsed reply reports the requested model. One comment failed twice in GLM-4.7 (blocked by the provider's content filter) and one in the first GLM-5.3 run (unparseable); GLM-5.3 used a median of 16 reasoning tokens per comment.
+\begin{table}[!ht]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}LP{0.40\columnwidth}c@{}}
+\toprule
+Registered test & Result & Holds \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Primary: switches manufacture change, reruns do not}} \\
+Vendor switch placebo, pool (H1) & false change in 100\% of splits & \yes \\
+Distilled successor placebo, pool (H1) & fails from 2,000 postings only & \no \\
+Upgrade, same-name update, pipeline; test set (U1, U2, P1) & 10/36, 13/39, 20/44 vs.\ rerun 0/30 & \yes \\
+Open-weight upgrade, NYC / GoEmotions (T55 / A1) & 125/218 vs.\ 0/146 / 26/28 vs.\ 0/28 & \yes \\
+Planted change: naive vs.\ full re-annotation (H7) & GLM-5.3: 36 vs.\ 0 false; 4B: 1 vs.\ 1 & \yes{} / \no \\
+\multicolumn{3}{@{}l}{\textbf{Primary: the bridge contains it}} \\
+Bridge placebo, pool / NYC, USAJOBS (H2 / E3a) & $\le$ 2.0\% / $\le$ 7.0\% & \yes \\
+Bridge nearer the reference, real months (E3b) & both levels, both upgrades & \yes \\
+Naive fails and worsens; bridge controls, GoEmotions (A2) & naive 100\%; bridge $\le$ 6.0\% & \yes \\
+Bridge detects planted change at 30\% (H5) & GLM-5.3 only at 50\%; 4B at 30\% & \partly{} / \yes \\
+\multicolumn{3}{@{}l}{\textbf{Post hoc: quantization (T62)}} \\
+Labels shift: GoEmotions / NYC (Q1 / Q2) & 23/28 vs.\ 0/28 / 0/158 vs.\ 0/146 & \yes{} / \no \\
+Naive fails; bridge controls, GoEmotions (Q3) & naive 42\% at 1,000; bridge $\le$ 5.5\% & \yes \\
+\multicolumn{3}{@{}l}{\textbf{Post hoc: criterion and threshold matching (T66)}} \\
+Upgrades exceed rerun noise (K1) & 6 of 6 & \yes \\
+Criterion beats discrimination (K2) & 10 of 11; median 0.96 & \yes \\
+Threshold matching: placebo / planted (K3a / K3b) & $\le$ 4.8\% / beats ratio in 11 of 11 & \yes{} / \yes \\
+Voting panels buffer a swap (K4) & median ratio 0.43 & \yes \\
+\multicolumn{3}{@{}l}{\textbf{Post hoc: uncertainty-weighted bridge (T67)}} \\
+Placebo control (L1) & $\le$ 4.0\% in 11 of 11 & \yes \\
+Smaller bridge error: equal budget / a third (L2 / L3) & median ratio 0.94 / 0 of 11 & \no{} / \no \\
+\multicolumn{3}{@{}l}{\textbf{Post hoc: second task (T68)}} \\
+Upgrades exceed noise / criterion (K1 / K2) & 5 of 5 / 5 of 5, median 0.96 & \yes{} / \yes \\
+Threshold matching (K3a / K3b) & $\le$ 4.4\% / 5 of 5 & \yes{} / \yes \\
+Voting panels (K4) & 3 swaps computable (needs 4) & \no \\
+\midrule
+\multicolumn{3}{@{}p{\columnwidth}@{}}{Secondary predictions and manipulation checks (Table~\ref{tab:secondary}): 17 of 30 verdicts hold, 12 fail, 1 holds in part.} \\
+\bottomrule
+\end{tabularx}
+\caption{The registered tests of the primary claims, each analyzed once. Test codes are those of the registration log, where Table~\ref{tab:timeline} gives the plan of each (Appendix~\ref{app:registration}). Post hoc: registered after related results had been seen, before the new runs; T67 reuses the T66 runs and was registered before any computation. \yes{} holds; \no{} fails; \partly{} partly.}
+\label{tab:tests}
+\end{table}
 
-\paragraph{The correction.} The registered analysis reused T66's degeneracy rule, whose clause on missing scores guards against technical failures of slot scores. T69 codes a failed comment as missing, so a single failure excluded a run, and the plan's own clause (more than 10\% failed or missing) could never apply; the registered analysis therefore returned no verdict and showed only the profile of the one complete run. A logged amendment dropped the missing-score clause and kept the others, and the analysis was run once more; on data without failures the corrected code reproduces the registered one exactly. The tests use only comments with labels from both runs.
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}P{0.12\textwidth}P{0.22\textwidth}P{0.17\textwidth}LP{0.12\textwidth}@{}}
+\toprule
+Plan & Tests & Logged & Runs & One look \\
+\midrule
+T33 & H1, H2, H4 (DeepSeek \ra{} 4B) & 10-29 01:34 & 10-29 03:14 -- 11-01 08:20 (bounds) & 11-01 08:23 \\
+T33 am.\ 1, 4, 6, 8 & H1, H2, H4 (DeepSeek \ra{} GLM-5.3); H8a--c; H9 & 10-29 02:57; H8 09:14; H8c 10:06; H9 16:52 & 10-29 21:21 -- 23:14 (bounds) & 10-29 23:14 \\
+T33 am.\ 11, 12 & Explanation table, field DIF (descriptive) & 10-30 10:06, 13:23 & pool readings above & 10-30 10:08, 13:25 \\
+T36 & H5--H7 (planted change) & 10-29 03:07; GLM arm 09:54 & GLM-5.3 10-29 21:09 -- 23:16; 4B 10-29 04:31 -- 11-01 08:23 (bounds) & 10-29 23:16; 11-01 08:23 \\
+T43 part A & U1; SkillSpan E1, E2 & 10-29 13:19 & GLM-4.7 on the test set 10-29 23:18 -- 10-30 20:56 (GLM-5.3 rerun 10-29 15:18 -- 18:50); SkillSpan 10-29 21:14 -- 10-30 04:41 & SkillSpan 10-30 08:39; U1 10-30 20:58 \\
+T43 part B & NYC Jobs, USAJOBS E2$'$, E3 & 10-29 13:31 & NYC Jobs 10-29 22:26 -- 10-31 02:47; USAJOBS 10-29 22:33 -- 10-31 17:43 & 10-31 02:51; 10-31 17:47 \\
+T43 am.\ 2 & U2 (same-name update) & 10-29 17:47 & 11-02 23:38 -- 23:41 & 11-02 23:43 \\
+T45 & Distillation checkpoints (descriptive) & 10-29 21:11 & 11-01 08:21 -- 18:20 & 11-01 18:22 \\
+T54 & D1--D3 (character definition) & 10-31 01:10 & 10-31 01:12 -- 22:20 & 10-31 22:23 \\
+T55 & Q1--Q3 (Qwen2.5-7B \ra{} Qwen3-8B) & 10-31 13:20 & 10-31 18:39 -- 23:26 & 10-31 23:32 \\
+T57 & L1--L3 (seniority rules) & 11-03 00:33 & 11-03 00:39 -- 07:35 & 11-03 07:36 \\
+T58 & P1 (pipeline upgrade) & 11-03 05:13 & 11-03 07:12 -- 07:18 & 11-03 07:19 \\
+T59 & A1--A3 (GoEmotions) & 11-03 07:58 & 11-03 09:13 -- 10:58 & 11-03 16:08 \\
+T60 & D1--D3 (English definition) & 11-03 07:58 & 11-03 11:53 -- 15:56 & 11-03 16:08 \\
+T61 & Qwen3.5-9B (exploratory) & 11-03 07:58; am.\ 1 17:26 & pilot 11-03 11:13 -- 11:30 (infeasible); am.\ 1 11-03 23:07 -- 11-04 13:51 & 11-04 15:31 \\
+T62 & Q1--Q3 (quantization) & 11-03 17:26 & 11-03 20:47 -- 22:18 & 11-04 15:30 \\
+T63 & E1--E4 (boundary rules) & 11-03 17:26 & 11-03 20:46 -- 22:21 & 11-04 15:31 \\
+T64 & F1--F4 (quoted evidence) & 11-03 22:09 & 11-03 22:37 -- 11-04 00:19 & 11-04 15:31 \\
+T65 & Switch ladder, Figure~\ref{fig:ladder} (descriptive) & 11-04 14:03 & runs above & 11-04 15:33 \\
+T66 & K1--K4 (criterion, threshold matching, panels) & 11-22 22:53 & 11-23 04:00 -- 10:06 & 11-23 10:15 \\
+T67 & L1--L3 (uncertainty-weighted bridge) & 11-23 11:31 & T66 runs & 11-23 11:31 \\
+T68 & K1--K4 on a second task & 11-23 12:18 & 11-23 12:21 -- 16:16 & 11-23 17:08 \\
+T69 & H1--H3 (hosted upgrade, GoEmotions) & 11-23 12:27; am.\ 3 (rule) 11-24 14:20 & 11-23 12:28 -- 11-24 10:39 & 11-24 10:42 (no verdict); 14:20 \\
+\bottomrule
+\end{tabularx}
+\caption{Registration timeline (2026, UTC+8). Logged: when the plan, or the amendment that adds the test, was hashed into the log. Runs: first and last completed reading in the run files, including reruns and pilots; the archived readings (DeepSeek, July; GLM-5.3 r1 on the test set, 10-29 00:39--03:19) were made before the plans that use them. For the Chinese pool and the planted postings, whose run files stay on our machines, the window is bounded by the log entries stating that no posting had been read and by the analysis. Am.: amendment. DIF: differential item functioning. Test codes restart in each plan.}
+\label{tab:timeline}
+\end{table*}
 
-\paragraph{Results.} The upgrade shifts 20 of 28 categories (one-sided Fisher $p = 4\times10^{-9}$ against the rerun's 0 of 28), most strongly amusement (7.4\% \ra{} 23.0\% of comments), neutral (26.5\% \ra{} 9.1\%) and disapproval (10.9\% \ra{} 23.3\%); GLM-5.3 marks 1.85 categories per comment against 1.43, at a macro-F1 of 0.354--0.356 against 0.349. Over the 24 categories with at least 30 gold positives the mean shift is 3.57 points; the criterion alone reproduces 98\% of the squared shifts and $d'$ alone $-6$\%, hit and false-alarm rates move in the same direction in 19 of the 23 categories where both change, and the criterion moves by a median $|\Delta c|$ of 0.31, on average towards marking more (mean $\Delta c = -0.22$), against a median $|\Delta d'|$ of 0.11 (label-based balanced accuracy changes by a median of 0.05). In the placebo, the naive comparison reports false change in every split at every size, the regression bridge in at most 4.5\% (threshold 8.1\%), and ratio equating exceeds the threshold in 5 of 12 cells (up to 11.0\%).
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}P{0.19\textwidth}P{0.29\textwidth}P{0.12\textwidth}Lc@{}}
+\toprule
+Claim & Test (plan) & Data & Result & Holds \\
+\midrule
+\textbf{Secondary: where the change concentrates, and alternatives} & Verbatim rate predicts stability (H9; U2c) & Chinese pool; test set & $\rho = 0.32$, $p = 0.0003$; same-name update 0.53, $p = 0.0064$ & \yes{} / \yes \\
+ & Rater and model agreement align (A3) & GoEmotions & $\rho = 0.64$, $p = 0.0004$ & \yes \\
+ & Soft skills correlate less (H8a) / shift more often (H8b) & Chinese pool & $p = 1.5\times10^{-6}$ / not significant & \yes{} / \no \\
+ & The same on the test set, same-vendor upgrade (U1b H8a / H8b) & Chinese test set & $p = 0.015$ / $p = 0.41$ & \yes{} / \no \\
+ & The same on the test set, same-name update (U2b H8a / H8b) & Chinese test set & $p = 0.005$ / $p = 0.10$ & \yes{} / \no \\
+ & Category selectivity (H8c, English rule) & 9 comparisons & holds: SkillSpan, NYC Jobs (GLM); 3 English sets (Qwen). Fails: pool, U1, U2, USAJOBS (GLM) & \partly \\
+ & Ratio equating loses control (H4: GLM-5.3 / 4B) & Chinese pool & 2 of 12 cells / 1 of 12 & \no{} / \no \\
+ & Student misses unseen planted skills (H6) & Chinese pool & 91.6\% vs.\ 99.1\% extracted & \yes \\
+\textbf{Secondary, post hoc: prompts} & Character definition: gap / fewer shifted skills / check (T54 D1 / D2 / D3) & Chinese test set & gap $-14.0$ \ra{} $-1.3$ points / 3/44 vs.\ 10/36 / both models list more traits & \yes{} / \yes{} / \yes \\
+ & Seniority rules: distribution / agreement / check (T57 L1 / L2 / L3) & Chinese test set & TVD 0.275 \ra{} 0.215 (n.s.) / $\kappa$ 0.42 \ra{} 0.54 / only GLM-5.3 follows the rules & \no{} / \yes{} / \no \\
+ & English definition: soft gap / shifted skills / check (T60 D1 / D2 / D3) & 3 English sets & 0.146 \ra{} 0.047 / 200 \ra{} 231 shifted / both models list more traits & \yes{} / \no{} / \yes \\
+ & Boundary rules: target gap / only targets / fewer shifted / agreement (T63 E1--E4) & GoEmotions & 0.83 \ra{} 0.66 / $-0.26$ / 22/27 vs.\ 26/28 / 0.36 \ra{} 0.45 & \yes{} / \yes{} / \no{} / \yes \\
+ & Quoted evidence: target gap / vs.\ rules / all emotions / accuracy kept (T64 F1--F4) & GoEmotions & 0.98 \ra{} 1.04 / 1.04 vs.\ 0.75 / 0.69 \ra{} 0.73 / F1 unchanged & \no{} / \no{} / \no{} / \yes \\
+\bottomrule
+\end{tabularx}
+\caption{Every registered secondary prediction and manipulation check with a pre-set decision rule, each analyzed once (the primary tests are in Table~\ref{tab:tests}). Secondary predictions test the explanation; checks test whether an annotator followed a prompt arm (the check of T54 is descriptive by plan). Post hoc: registered after related results had been seen, before the new runs. TVD: total variation distance; n.s.: not significant. \yes{} holds; \no{} fails; \partly{} partly. Of the 30 verdicts, 17 hold, 12 fail and 1 holds in part (category selectivity, in 5 of 9 comparisons).}
+\label{tab:secondary}
+\end{table*}
 
 \end{document}
