@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-12-16T11:57:47Z",
+  "java_job_detail": {
+    "total_requests": 2000,
+    "concurrency": 100,
+    "elapsed_seconds": 0.601,
+    "qps": 3328.5,
+    "ok": 2000,
+    "errors": 0,
+    "p50_ms": 23.17,
+    "p95_ms": 75.76,
+    "p99_ms": 112.44,
+    "avg_ms": 29.25
+  },
+  "java_mixed_read": {
+    "total_requests": 2000,
+    "concurrency": 100,
+    "elapsed_seconds": 3.44,
+    "qps": 581.3,
+    "ok": 2000,
+    "errors": 0,
+    "p50_ms": 110.92,
+    "p95_ms": 475.71,
+    "p99_ms": 634.98,
+    "avg_ms": 163.81
+  },
+  "python_job_detail": {
+    "total_requests": 600,
+    "concurrency": 100,
+    "elapsed_seconds": 2.79,
+    "qps": 215.1,
+    "ok": 600,
+    "errors": 0,
+    "p50_ms": 446.61,
+    "p95_ms": 620.85,
+    "p99_ms": 660.14,
+    "avg_ms": 441.56
+  },
+  "explain_jobs_list": {
+    "node_type": "Limit",
+    "index_name": null,
+    "execution_time_ms": 0.078,
+    "planning_time_ms": 1.331,
+    "shared_hit_blocks": 13,
+    "shared_read_blocks": 0
+  },
+  "explain_job_skills": {
+    "node_type": "Index Only Scan",
+    "index_name": "ix_job_version_skills_ws_jv_req_weight",
+    "execution_time_ms": 0.118,
+    "planning_time_ms": 0.82,
+    "shared_hit_blocks": 3,
+    "shared_read_blocks": 0
+  },
+  "scenario_c": {
+    "burst_total": 50,
+    "burst_elapsed_ms": 44.13,
+    "accepted_within_semaphore": 4,
+    "rate_limited_429": 46,
+    "other_errors": 0,
+    "cancelled_count": 4,
+    "cancel_release_ms": 5.17,
+    "idempotency_concurrent_calls": 10,
+    "idempotency_unique_runs_created": 1
+  },
+  "scenario_b_outbox_1000": {
+    "events_written": 1000,
+    "insert_1000_ms": 42.69,
+    "relay_and_dedup_1000_ms": 167.52,
+    "throughput_events_per_sec": 5969.4,
+    "batch_100_latencies_ms": [
+      20.36,
+      16.59,
+      15.01,
+      18.32,
+      18.12,
+      17.17,
+      16.3,
+      15.45,
+      14.96,
+      15.02
+    ],
+    "batch_100_p95_ms": 20.36,
+    "consumed_verified_count": 1000,
+    "zero_loss": true
+  }
+}

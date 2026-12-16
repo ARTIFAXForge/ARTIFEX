@@ -360,6 +360,7 @@ class Settings(BaseSettings):
     recommendation_rag_top_k: int = Field(default=5, ge=1, le=12)
     job_semantic_search_mode: Literal["off", "shadow", "active"] = "active"
     job_semantic_search_candidate_k: int = Field(default=50, ge=5, le=200)
+    graph_sync_worker_enabled: bool = True
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_lease_seconds: float = Field(default=300.0, gt=0)
     graph_sync_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)

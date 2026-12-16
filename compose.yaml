@@ -23,6 +23,10 @@ x-backend-environment: &backend-environment
   ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE: ${ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE:-}
   ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE: ${ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE:-}
   ARTIFEX_EMBEDDED_WORKERS_ENABLED: ${ARTIFEX_EMBEDDED_WORKERS_ENABLED:-true}
+  # 当 backend-java 接管 Outbox Relay + Kafka 投影消费时，关闭 Python 侧 GraphSyncWorker 避免双消费者竞争。
+  ARTIFEX_GRAPH_SYNC_WORKER_ENABLED: ${ARTIFEX_GRAPH_SYNC_WORKER_ENABLED:-false}
+  ARTIFEX_REDIS_HOST: redis
+  ARTIFEX_REDIS_PORT: "6379"
   ARTIFEX_RESUME_WORKER_CONCURRENCY: ${ARTIFEX_RESUME_WORKER_CONCURRENCY:-4}
   # 「Agent 工作台」是前端的置顶导航项；Worker 关掉时它的所有写请求都是 503，
   # 按部署说明起来的系统里点开就报错。本栈的 migration 服务已经跑过
@@ -123,6 +127,44 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.8.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
+      CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
     restart: unless-stopped
 
   embedding:
@@ -258,6 +300,46 @@ services:
     shm_size: 1gb
     restart: unless-stopped
 
+  backend-java:
+    image: artifex-backend-java:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend-java/Dockerfile
+    environment:
+      SERVER_PORT: "8081"
+      ARTIFEX_AUTH_MODE: ${ARTIFEX_AUTH_MODE:-dev_auto_login}
+      ARTIFEX_POSTGRES_HOST: postgres
+      ARTIFEX_POSTGRES_PORT: "5432"
+      ARTIFEX_POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
+      ARTIFEX_POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
+      ARTIFEX_POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+      ARTIFEX_REDIS_ENABLED: "true"
+      ARTIFEX_REDIS_HOST: redis
+      ARTIFEX_REDIS_PORT: "6379"
+      ARTIFEX_KAFKA_ENABLED: "true"
+      ARTIFEX_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ARTIFEX_OUTBOX_RELAY_ENABLED: "true"
+      ARTIFEX_NEO4J_ENABLED: "true"
+      ARTIFEX_NEO4J_URI: bolt://neo4j:7687
+      ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
+      ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set ARTIFEX_NEO4J_PASSWORD in deployments/docker/.env}
+      ARTIFEX_NEO4J_DB: ${ARTIFEX_NEO4J_DB:-neo4j}
+      ARTIFEX_NEO4J_CYPHER_DIR: /opt/artifex/cypher
+      ARTIFEX_PYTHON_BACKEND_URL: http://backend:8000
+      ARTIFEX_EVAL_GLOBAL_MAX_CONCURRENCY: ${ARTIFEX_EVAL_GLOBAL_MAX_CONCURRENCY:-12}
+      ARTIFEX_EVAL_WORKSPACE_MAX_CONCURRENCY: ${ARTIFEX_EVAL_WORKSPACE_MAX_CONCURRENCY:-4}
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+
   frontend:
     image: artifex-frontend:${ARTIFEX_IMAGE_TAG:-local}
     build:
@@ -269,6 +351,8 @@ services:
       - ${ARTIFEX_HTTP_BIND:-127.0.0.1}:${ARTIFEX_HTTP_PORT:-8080}:80
     depends_on:
       backend:
+        condition: service_healthy
+      backend-java:
         condition: service_healthy
     restart: unless-stopped
 
@@ -282,5 +366,7 @@ volumes:
   neo4j-logs:
   postgres-data:
   qdrant-data:
+  redis-data:
+  kafka-data:
   embedding-models:
   reranker-models:
