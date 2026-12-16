@@ -226,7 +226,12 @@ async def lifespan(
             import_worker = await container.get(ImportWorker)
             job_quality_scoring_worker = await container.get(JobQualityScoringWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
-            graph_sync_worker = await container.get(GraphSyncWorker)
+            if getattr(settings, "graph_sync_worker_enabled", True):
+                graph_sync_worker = await container.get(GraphSyncWorker)
+            else:
+                logger.info(
+                    "Python GraphSyncWorker disabled (delegated to backend-java Outbox Relay)"
+                )
             graph_projection_worker = await container.get(GraphProjectionWorker)
             if getattr(settings, "embedding_enabled", False):
                 evidence_projection_worker = await container.get(
@@ -265,10 +270,6 @@ async def lifespan(
                         name="artifex-skill-resolution-worker",
                     ),
                     asyncio.create_task(
-                        graph_sync_worker.run(),
-                        name="artifex-graph-sync-worker",
-                    ),
-                    asyncio.create_task(
                         graph_projection_worker.run(),
                         name="artifex-graph-projection-worker",
                     ),
@@ -290,6 +291,13 @@ async def lifespan(
                     ),
                 )
             )
+            if graph_sync_worker is not None:
+                worker_tasks.append(
+                    asyncio.create_task(
+                        graph_sync_worker.run(),
+                        name="artifex-graph-sync-worker",
+                    )
+                )
             if evidence_projection_worker is not None:
                 worker_tasks.append(
                     asyncio.create_task(

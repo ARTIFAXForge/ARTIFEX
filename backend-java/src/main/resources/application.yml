@@ -1,0 +1,112 @@
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+
+spring:
+  application:
+    name: artifex-backend-java
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  datasource:
+    url: jdbc:postgresql://${ARTIFEX_POSTGRES_HOST:127.0.0.1}:${ARTIFEX_POSTGRES_PORT:5432}/${ARTIFEX_POSTGRES_DB:artifex}
+    username: ${ARTIFEX_POSTGRES_USER:artifex_local}
+    password: ${ARTIFEX_POSTGRES_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: artifex-hikari
+      maximum-pool-size: ${ARTIFEX_DB_POOL_MAX:20}
+      minimum-idle: ${ARTIFEX_DB_POOL_MIN:5}
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+  data:
+    redis:
+      host: ${ARTIFEX_REDIS_HOST:127.0.0.1}
+      port: ${ARTIFEX_REDIS_PORT:6379}
+      password: ${ARTIFEX_REDIS_PASSWORD:}
+      timeout: 3s
+  kafka:
+    bootstrap-servers: ${ARTIFEX_KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-graph-projector}
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual_immediate
+      auto-startup: ${ARTIFEX_KAFKA_ENABLED:false}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    default-fetch-size: 100
+    default-statement-timeout: 30
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: artifex-backend-java
+
+artifex:
+  auth:
+    mode: ${ARTIFEX_AUTH_MODE:dev_auto_login}
+    session-cookie-name: ${ARTIFEX_AUTH_SESSION_COOKIE_NAME:artifex_session}
+    dev-workspace-id: ${ARTIFEX_AUTH_DEV_WORKSPACE_ID:ws_default}
+    dev-organization-id: ${ARTIFEX_AUTH_DEV_ORGANIZATION_ID:org_default}
+    session-cache-ttl-seconds: ${ARTIFEX_AUTH_SESSION_CACHE_TTL:60}
+    allow-proxied-dev-login: ${ARTIFEX_AUTH_ALLOW_PROXIED_DEV_LOGIN:true}
+  redis:
+    enabled: ${ARTIFEX_REDIS_ENABLED:false}
+    host: ${ARTIFEX_REDIS_HOST:127.0.0.1}
+    port: ${ARTIFEX_REDIS_PORT:6379}
+    password: ${ARTIFEX_REDIS_PASSWORD:}
+    default-ttl-seconds: 300
+    null-ttl-seconds: 60
+  neo4j:
+    enabled: ${ARTIFEX_NEO4J_ENABLED:false}
+    uri: ${ARTIFEX_NEO4J_URI:bolt://127.0.0.1:7687}
+    username: ${ARTIFEX_NEO4J_USER:neo4j}
+    password: ${ARTIFEX_NEO4J_PASSWORD:neo4j}
+    database: ${ARTIFEX_NEO4J_DB:neo4j}
+    cypher-dir: ${ARTIFEX_NEO4J_CYPHER_DIR:../database/neo4j/queries}
+  kafka:
+    enabled: ${ARTIFEX_KAFKA_ENABLED:false}
+    graph-events-topic: ${ARTIFEX_KAFKA_GRAPH_TOPIC:artifex.graph.events}
+    retrieval-events-topic: ${ARTIFEX_KAFKA_RETRIEVAL_TOPIC:artifex.retrieval.events}
+    dlq-topic: ${ARTIFEX_KAFKA_DLQ_TOPIC:artifex.graph.events.DLQ}
+    consumer-group: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-graph-projector}
+  outbox:
+    relay-enabled: ${ARTIFEX_OUTBOX_RELAY_ENABLED:false}
+    poll-interval-ms: ${ARTIFEX_OUTBOX_POLL_INTERVAL_MS:500}
+    batch-size: ${ARTIFEX_OUTBOX_BATCH_SIZE:100}
+    lease-seconds: ${ARTIFEX_OUTBOX_LEASE_SECONDS:120}
+  evaluation:
+    global-max-concurrency: ${ARTIFEX_EVAL_GLOBAL_MAX_CONCURRENCY:12}
+    workspace-max-concurrency: ${ARTIFEX_EVAL_WORKSPACE_MAX_CONCURRENCY:4}
+    idempotency-ttl-seconds: ${ARTIFEX_EVAL_IDEMPOTENCY_TTL:600}
+  python-backend:
+    base-url: ${ARTIFEX_PYTHON_BACKEND_URL:http://backend:8000}
+    connect-timeout-ms: 5000
+    read-timeout-ms: 120000
