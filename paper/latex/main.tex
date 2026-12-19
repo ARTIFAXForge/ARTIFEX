@@ -7,7 +7,7 @@
 % one term, "annotator"; appendix regrouped). No number was changed.
 \documentclass[11pt]{article}
 
-\usepackage[preprint]{acl}
+\ifdefined\SUBMISSION\usepackage[review]{acl}\else\usepackage[preprint]{acl}\fi % submission.tex sets \SUBMISSION
 
 \usepackage{times}
 \usepackage{latexsym}
