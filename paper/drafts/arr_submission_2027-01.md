@@ -24,8 +24,8 @@ Large language models (LLMs) are used as annotators whose labels are compared ac
 |---|---|---|
 | A1 局限 | Yes | Limitations 一节 |
 | A2 风险 | Yes | Ethics Statement（被误读为"LLM 指标都不可信"的风险） |
-| B1 引用数据和模型的创建者 | Yes，有缺口 | §4、附录 B。Phi、Granite、SmolLM、GLM、DeepSeek 的技术报告，以及 NYC Jobs、USAJOBS 的数据来源还没引用，建议补到附录 B |
-| B2 许可 | Yes（概括） | Ethics Statement；可补各数据集的具体许可 [确认] |
+| B1 引用数据和模型的创建者 | Yes | §4；附录 B 开头的 Sources of models and data 一段（全部模型、量化方法、LoRA，以及 NYC Jobs、USAJOBS 的来源） |
+| B2 许可 | Yes（概括） | Ethics Statement；USAJOBS 档案为 MIT（附录 B 已写明）。已查到 Qwen3.5、Granite、SmolLM3 为 Apache-2.0，其余数据集的具体许可可补 [确认] |
 | B3 与预期用途一致 | Yes | Ethics Statement |
 | B4 个人信息与冒犯内容 | 部分 | Ethics Statement 写了冒犯内容；中文招聘帖是否筛过姓名、电话等个人信息 [确认] |
 | B5 数据文档 | Yes | §4、附录 B |
