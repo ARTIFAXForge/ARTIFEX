@@ -70,7 +70,6 @@ def test_run_control_provider_exposes_every_enabled_same_provider_model() -> Non
 
     service = AppProvider().provide_run_control_service(
         MagicMock(),
-        MagicMock(),
         AgentRuntimeReadiness(),
         _settings(default, (default, fast)),
     )
@@ -112,7 +111,6 @@ def test_run_control_provider_refuses_catalog_without_configured_default() -> No
 
     with pytest.raises(ValueError, match="默认模型必须存在"):
         AppProvider().provide_run_control_service(
-            MagicMock(),
             MagicMock(),
             AgentRuntimeReadiness(),
             _settings(default, (only_other,)),

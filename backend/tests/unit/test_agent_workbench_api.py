@@ -141,7 +141,6 @@ def _rollup(
 def _service(repository: MagicMock) -> RunControlService:
     return RunControlService(
         repository,
-        MagicMock(),
         AgentRuntimeReadiness(),
     )
 
@@ -872,7 +871,6 @@ def test_receipt_index_covers_the_artifact_query_in_order() -> None:
 def _action_service(repository: MagicMock) -> AgentActionService:
     return AgentActionService(
         repository,
-        MagicMock(),
         MagicMock(),
         MagicMock(),
         AgentRuntimeReadiness(),

@@ -52,12 +52,11 @@ class _TrackedSource(WorkspaceScoped, _CacheTestBase):
     status: Mapped[str] = mapped_column(String)
 
 
-class _TrackedOutbox(WorkspaceScoped, _CacheTestBase):
-    __tablename__ = "outbox_events"
+class _TrackedGraphProjection(WorkspaceScoped, _CacheTestBase):
+    __tablename__ = "graph_projection_states"
 
-    event_id: Mapped[str] = mapped_column(String, primary_key=True)
+    state_id: Mapped[str] = mapped_column(String, primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String, primary_key=True)
-    event_type: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String)
 
 
@@ -395,7 +394,7 @@ def test_rollback_preserves_cache_and_bulk_update_invalidates_after_commit() -> 
         engine.dispose()
 
 
-def test_completed_graph_sync_event_invalidates_only_dashboard_graph() -> None:
+def test_graph_projection_state_change_invalidates_only_dashboard_graph() -> None:
     cache = DashboardCache()
     engine = create_engine("sqlite+pysqlite:///:memory:")
     _CacheTestBase.metadata.create_all(engine)
@@ -415,9 +414,8 @@ def test_completed_graph_sync_event_invalidates_only_dashboard_graph() -> None:
     try:
         with _session(engine, cache, "ws_a") as session:
             session.add(
-                _TrackedOutbox(
-                    event_id="event_a",
-                    event_type="job.published",
+                _TrackedGraphProjection(
+                    state_id="state_a",
                     status="pending",
                 )
             )
@@ -427,12 +425,12 @@ def test_completed_graph_sync_event_invalidates_only_dashboard_graph() -> None:
         assert asyncio.run(read(DashboardCacheBlock.PANORAMA_SCAN)) == 1
 
         with _session(engine, cache, "ws_a") as session:
-            event = session.get(
-                _TrackedOutbox,
-                {"event_id": "event_a", "workspace_id": "ws_a"},
+            state = session.get(
+                _TrackedGraphProjection,
+                {"state_id": "state_a", "workspace_id": "ws_a"},
             )
-            assert event is not None
-            event.status = "processed"
+            assert state is not None
+            state.status = "synced"
             session.commit()
 
         assert asyncio.run(read(DashboardCacheBlock.GRAPH)) == 2

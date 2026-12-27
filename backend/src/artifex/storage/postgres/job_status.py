@@ -9,6 +9,7 @@ from typing import Literal, Sequence
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from artifex.models.job_comprehensive_quality import (
     JobStatusRefreshState,
 )
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 
 DISCOVERY_LISTING_STATUS_POLICY_VERSION = "discovery-listing-status-v1"
@@ -202,16 +204,45 @@ class JobStatusRepository:
                     "observation_origin": "realtime",
                 }
             )
-        result = await self._session.execute(
-            postgres_insert(JobStatusObservation)
-            .values(values)
-            .on_conflict_do_nothing(
-                constraint="uq_job_status_observations_refresh_attempt"
+        inserted_rows: Sequence[object] = ()
+        if is_mysql(self._session):
+            attempt_ids = [str(item["refresh_attempt_id"]) for item in values]
+            existing_attempt_ids = set(
+                (
+                    await self._session.scalars(
+                        select(JobStatusObservation.refresh_attempt_id).where(
+                            JobStatusObservation.workspace_id == workspace_id,
+                            JobStatusObservation.refresh_attempt_id.in_(attempt_ids),
+                        )
+                    )
+                ).all()
             )
-            .returning(JobStatusObservation.raw_posting_id)
-        )
-        inserted_rows = result.scalars().all()
-        inserted_raw_posting_ids = set(inserted_rows)
+            await self._session.execute(
+                mysql_insert(JobStatusObservation)
+                .prefix_with("IGNORE")
+                .values(values)
+            )
+            inserted_attempt_ids = {
+                str(item["refresh_attempt_id"])
+                for item in values
+                if str(item["refresh_attempt_id"]) not in existing_attempt_ids
+            }
+            inserted_raw_posting_ids = {
+                str(item["raw_posting_id"])
+                for item in values
+                if str(item["refresh_attempt_id"]) in inserted_attempt_ids
+            }
+        else:
+            result = await self._session.execute(
+                postgres_insert(JobStatusObservation)
+                .values(values)
+                .on_conflict_do_nothing(
+                    constraint="uq_job_status_observations_refresh_attempt"
+                )
+                .returning(JobStatusObservation.raw_posting_id)
+            )
+            inserted_rows = result.scalars().all()
+            inserted_raw_posting_ids = set(inserted_rows)
         if inserted_raw_posting_ids:
             # The observation insert and this transition share one transaction.
             # An idempotent replay therefore cannot fence a newer refresh lease.
@@ -238,6 +269,8 @@ class JobStatusRepository:
                     updated_at=now,
                 )
             )
+        if is_mysql(self._session):
+            return len(inserted_attempt_ids)
         return len(inserted_rows)
 
     async def upsert_refresh_state(
@@ -340,8 +373,20 @@ class JobStatusRepository:
                 ),
             )
             .order_by(
-                JobStatusRefreshState.next_refresh_at.asc().nullsfirst(),
-                JobStatusRefreshState.raw_posting_id.asc(),
+                *(
+                    (
+                        *mysql_null_ordering(
+                            JobStatusRefreshState.next_refresh_at,
+                            descending=True,
+                        ),
+                        JobStatusRefreshState.raw_posting_id.asc(),
+                    )
+                    if is_mysql(self._session)
+                    else (
+                        JobStatusRefreshState.next_refresh_at.asc().nullsfirst(),
+                        JobStatusRefreshState.raw_posting_id.asc(),
+                    )
+                )
             )
             .with_for_update(skip_locked=True)
             .limit(1)
@@ -466,13 +511,20 @@ class JobStatusRepository:
             for column in JobStatusObservation.__table__.columns
             if column.name != "created_at"
         }
-        await self._session.execute(
-            postgres_insert(JobStatusObservation)
-            .values(**values)
-            .on_conflict_do_nothing(
-                constraint="uq_job_status_observations_refresh_attempt"
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(JobStatusObservation)
+                .prefix_with("IGNORE")
+                .values(**values)
             )
-        )
+        else:
+            await self._session.execute(
+                postgres_insert(JobStatusObservation)
+                .values(**values)
+                .on_conflict_do_nothing(
+                    constraint="uq_job_status_observations_refresh_attempt"
+                )
+            )
         state.status = "waiting"
         state.next_refresh_at = next_refresh_at
         state.last_success_at = observation.observed_at

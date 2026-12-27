@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import exists, func, or_, select, text, update
+from sqlalchemy import case, exists, func, literal_column, or_, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,7 +33,12 @@ from artifex.models.agent import (
     AgentWorkbenchPreference,
 )
 from artifex.models.agent_action import AgentActionRequest, AgentActionStatus
+from artifex.storage.postgres.sql_dialect import is_mysql
 
+
+# DATETIME(6) columns need microsecond database time; MySQL NOW() without
+# fractional precision truncates to seconds and would delay next_attempt_at.
+_DB_NOW = literal_column("CURRENT_TIMESTAMP(6)")
 
 _RUNNABLE_RUN_STATUSES = (
     AgentRunStatus.QUEUED.value,
@@ -686,13 +691,27 @@ class AgentControlRepository:
         if not session_ids:
             return ()
 
+        if is_mysql(self._session):
+            active_count = func.sum(
+                case(
+                    (
+                        AgentRun.status.not_in(terminal_statuses),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("active_run_count")
+        else:
+            active_count = (
+                func.count()
+                .filter(AgentRun.status.not_in(terminal_statuses))
+                .label("active_run_count")
+            )
         counts = await self._session.execute(
             select(
                 AgentRun.session_id,
                 func.count().label("run_count"),
-                func.count()
-                .filter(AgentRun.status.not_in(terminal_statuses))
-                .label("active_run_count"),
+                active_count,
             )
             .where(
                 AgentRun.workspace_id == workspace_id,
@@ -706,22 +725,51 @@ class AgentControlRepository:
         if not tallies:
             return ()
 
-        # DISTINCT ON keeps the first row of each Session group, so the ORDER BY
-        # has to lead with session_id and then repeat the newest-first tiebreak
-        # the previous full hydration relied on.
-        latest = await self._session.scalars(
-            select(AgentRun)
-            .where(
-                AgentRun.workspace_id == workspace_id,
-                AgentRun.session_id.in_(session_ids),
+        if is_mysql(self._session):
+            ranked = (
+                select(
+                    AgentRun.run_id.label("run_id"),
+                    func.row_number()
+                    .over(
+                        partition_by=AgentRun.session_id,
+                        order_by=(
+                            AgentRun.created_at.desc(),
+                            AgentRun.run_id.desc(),
+                        ),
+                    )
+                    .label("run_rank"),
+                )
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.session_id.in_(session_ids),
+                )
+                .subquery()
             )
-            .ext(distinct_on(AgentRun.session_id))
-            .order_by(
-                AgentRun.session_id,
-                AgentRun.created_at.desc(),
-                AgentRun.run_id.desc(),
+            latest = await self._session.scalars(
+                select(AgentRun)
+                .join(ranked, ranked.c.run_id == AgentRun.run_id)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    ranked.c.run_rank == 1,
+                )
             )
-        )
+        else:
+            # DISTINCT ON keeps the first row of each Session group, so the ORDER BY
+            # has to lead with session_id and then repeat the newest-first tiebreak
+            # the previous full hydration relied on.
+            latest = await self._session.scalars(
+                select(AgentRun)
+                .where(
+                    AgentRun.workspace_id == workspace_id,
+                    AgentRun.session_id.in_(session_ids),
+                )
+                .ext(distinct_on(AgentRun.session_id))
+                .order_by(
+                    AgentRun.session_id,
+                    AgentRun.created_at.desc(),
+                    AgentRun.run_id.desc(),
+                )
+            )
         newest = {run.session_id: run for run in latest}
 
         rollups: list[AgentSessionRunRollup] = []
@@ -959,7 +1007,7 @@ class AgentRunLeaseRepository:
         lease_duration: timedelta,
         max_recoveries: int = 10,
     ) -> RunLeaseClaim | None:
-        """Claim one exact due Run, as used by an Outbox handoff transaction."""
+        """Claim one exact due Run, under a fenced lease."""
 
         return await self._claim_candidate(
             workspace_id=workspace_id,
@@ -1041,7 +1089,7 @@ class AgentRunLeaseRepository:
         """Reconcile the oldest due expired Run that can no longer be recovered."""
 
         _validate_max_recoveries(max_recoveries)
-        database_clock = func.clock_timestamp()
+        database_clock = _DB_NOW
         run = await self._session.scalar(
             select(AgentRun)
             .join(
@@ -1090,7 +1138,7 @@ class AgentRunLeaseRepository:
                 AgentRun,
                 AgentSupervisionSession,
                 AgentRunLease,
-                func.clock_timestamp(),
+                _DB_NOW,
             )
             .outerjoin(
                 AgentSupervisionSession,
@@ -1127,7 +1175,7 @@ class AgentRunLeaseRepository:
         if not isinstance(lease, AgentRunLease):
             raise AgentRunLeaseIntegrityError(f"Run {run_id} has no durable lease row")
         if not isinstance(database_now, datetime):
-            raise AgentRunLeaseIntegrityError("PostgreSQL did not return its clock")
+            raise AgentRunLeaseIntegrityError("Database did not return its clock")
         _validate_lease_shape(lease)
         return _classify_wakeup_snapshot(
             run=run,
@@ -1638,7 +1686,7 @@ class AgentRunLeaseRepository:
             lease_duration=lease_duration,
         )
         _validate_max_recoveries(max_recoveries)
-        database_clock = func.clock_timestamp()
+        database_clock = _DB_NOW
         filters = [
             AgentRun.status.in_(_RUNNABLE_RUN_STATUSES),
             AgentRun.next_attempt_at.is_not(None),
@@ -1807,9 +1855,9 @@ class AgentRunLeaseRepository:
         return lease
 
     async def _database_now(self) -> datetime:
-        database_now = await self._session.scalar(select(func.clock_timestamp()))
+        database_now = await self._session.scalar(select(_DB_NOW))
         if not isinstance(database_now, datetime):
-            raise AgentRunLeaseIntegrityError("PostgreSQL did not return its clock")
+            raise AgentRunLeaseIntegrityError("Database did not return its clock")
         return database_now
 
     async def _project_attempt_boundary(

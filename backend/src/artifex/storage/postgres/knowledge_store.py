@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import uuid4
 
@@ -23,6 +24,7 @@ from artifex.models.knowledge_store import (
     KnowledgeRelation,
     KnowledgeVersion,
 )
+from artifex.storage.postgres.sql_dialect import is_mysql
 class KnowledgeStoreRepository:
     """Short database operations; transaction ownership remains with caller."""
 
@@ -158,16 +160,27 @@ class KnowledgeStoreRepository:
     ) -> tuple[KnowledgeDocument, bool]:
         """Atomically claim a canonical URL and lock the resulting row."""
 
-        statement = (
-            postgres_insert(KnowledgeDocument)
-            .values(workspace_id=workspace_id, **values)
-            .on_conflict_do_nothing(
-                index_elements=[KnowledgeDocument.workspace_id, KnowledgeDocument.canonical_url]
+        if is_mysql(self._session):
+            result = await self._session.execute(
+                mysql_insert(KnowledgeDocument)
+                .prefix_with("IGNORE")
+                .values(workspace_id=workspace_id, **values)
             )
-            .returning(KnowledgeDocument.document_id)
-        )
-        result = await self._session.execute(statement)
-        inserted_document_id = result.scalar_one_or_none()
+            inserted = int(result.rowcount or 0) > 0
+        else:
+            statement = (
+                postgres_insert(KnowledgeDocument)
+                .values(workspace_id=workspace_id, **values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        KnowledgeDocument.workspace_id,
+                        KnowledgeDocument.canonical_url,
+                    ]
+                )
+                .returning(KnowledgeDocument.document_id)
+            )
+            result = await self._session.execute(statement)
+            inserted = result.scalar_one_or_none() is not None
         document = await self.get_document_by_url(
             workspace_id=workspace_id,
             canonical_url=str(values["canonical_url"]),
@@ -175,7 +188,7 @@ class KnowledgeStoreRepository:
         )
         if document is None:
             raise RuntimeError("document upsert did not produce a row")
-        return document, inserted_document_id is not None
+        return document, inserted
 
     async def get_current_version(
         self,
@@ -344,28 +357,36 @@ class KnowledgeStoreRepository:
         extraction_payload: dict,
     ) -> ExtractionCache:
         cache_id = f"kcache_{uuid4().hex}"
-        statement = (
-            postgres_insert(ExtractionCache)
-            .values(
-                cache_id=cache_id,
-                workspace_id=workspace_id,
-                content_hash=content_hash,
-                model=model,
-                prompt_version=prompt_version,
-                schema_version=schema_version,
-                extraction_payload=extraction_payload,
+        cache_values = {
+            "cache_id": cache_id,
+            "workspace_id": workspace_id,
+            "content_hash": content_hash,
+            "model": model,
+            "prompt_version": prompt_version,
+            "schema_version": schema_version,
+            "extraction_payload": extraction_payload,
+        }
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(ExtractionCache)
+                .prefix_with("IGNORE")
+                .values(**cache_values)
             )
-            .on_conflict_do_nothing(
-                index_elements=[
-                    ExtractionCache.workspace_id,
-                    ExtractionCache.content_hash,
-                    ExtractionCache.model,
-                    ExtractionCache.prompt_version,
-                    ExtractionCache.schema_version,
-                ]
+        else:
+            statement = (
+                postgres_insert(ExtractionCache)
+                .values(**cache_values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        ExtractionCache.workspace_id,
+                        ExtractionCache.content_hash,
+                        ExtractionCache.model,
+                        ExtractionCache.prompt_version,
+                        ExtractionCache.schema_version,
+                    ]
+                )
             )
-        )
-        await self._session.execute(statement)
+            await self._session.execute(statement)
         await self._session.flush()
         cached = await self.get_extraction_cache(
             workspace_id=workspace_id,

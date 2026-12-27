@@ -43,7 +43,6 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
 )
 from artifex.storage.postgres.agent import AgentControlRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
@@ -76,13 +75,9 @@ def _repository() -> MagicMock:
     return repository
 
 
-def _outbox() -> MagicMock:
-    return MagicMock(spec=OutboxRepository)
-
 
 def _service(
     repository: MagicMock,
-    outbox: MagicMock,
     *,
     readiness: AgentRuntimeReadiness = READY,
     default_model: str = "agent-planner",
@@ -92,7 +87,6 @@ def _service(
 ) -> RunControlService:
     return RunControlService(
         repository,
-        outbox,
         readiness,
         default_model=default_model,
         available_models=available_models,
@@ -277,8 +271,7 @@ def _capture_bundle(repository: MagicMock) -> tuple[object, object, object, obje
 
 def test_f1a_readiness_fails_closed_after_idempotency_read_before_writes() -> None:
     repository = _repository()
-    outbox = _outbox()
-    service = _service(repository, outbox, readiness=F1A_RUNTIME_NOT_READY)
+    service = _service(repository, readiness=F1A_RUNTIME_NOT_READY)
 
     with pytest.raises(
         AgentRunsUnavailableError,
@@ -295,7 +288,6 @@ def test_f1a_readiness_fails_closed_after_idempotency_read_before_writes() -> No
     )
     repository.get_session_for_owner.assert_not_awaited()
     repository.add_run_bundle.assert_not_called()
-    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_readiness_requires_all_three_durable_runtime_components() -> None:
@@ -326,7 +318,7 @@ def test_runtime_readiness_can_only_publish_all_components_together() -> None:
 def test_create_session_uses_server_owned_actor_and_never_commits() -> None:
     repository = _repository()
     result = asyncio.run(
-        _service(repository, _outbox()).create_session(
+        _service(repository).create_session(
             CreateAgentSessionCommand(
                 workspace_id="ws_001",
                 actor_type="user",
@@ -346,7 +338,6 @@ def test_create_session_uses_server_owned_actor_and_never_commits() -> None:
 
 def test_session_configuration_is_persisted_and_applies_to_the_next_run() -> None:
     repository = _repository()
-    outbox = _outbox()
     session = _session()
     repository.get_session_for_owner.return_value = session
     models = (
@@ -366,7 +357,6 @@ def test_session_configuration_is_persisted_and_applies_to_the_next_run() -> Non
     )
     service = _service(
         repository,
-        outbox,
         default_model="deepseek-chat",
         available_models=models,
         default_reasoning_effort=ReasoningEffort.LOW,
@@ -424,7 +414,6 @@ def test_session_configuration_is_persisted_and_applies_to_the_next_run() -> Non
 
 def test_session_configuration_revision_conflict_and_same_target_retry() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
     models = (
         AgentModelOption(
@@ -440,7 +429,6 @@ def test_session_configuration_revision_conflict_and_same_target_retry() -> None
     )
     service = _service(
         repository,
-        outbox,
         default_model="deepseek-chat",
         available_models=models,
         default_reasoning_effort=ReasoningEffort.LOW,
@@ -506,11 +494,9 @@ def test_session_configuration_revision_conflict_and_same_target_retry() -> None
 
 def test_empty_model_effort_catalog_is_authoritative() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
     service = _service(
         repository,
-        outbox,
         default_model="deepseek-chat",
         available_models=(
             AgentModelOption(
@@ -532,7 +518,6 @@ def test_empty_model_effort_catalog_is_authoritative() -> None:
 
 def test_persisted_configuration_and_run_snapshot_reject_wrong_model_types() -> None:
     repository = _repository()
-    outbox = _outbox()
     session = _session()
     repository.get_session_for_owner.return_value = session
     invalid_configuration = {
@@ -563,7 +548,7 @@ def test_persisted_configuration_and_run_snapshot_reject_wrong_model_types() -> 
         idempotency_key="config-invalid",
         created_at=NOW,
     )
-    service = _service(repository, outbox)
+    service = _service(repository)
 
     with pytest.raises(AgentControlIntegrityError, match="配置载荷无效"):
         asyncio.run(
@@ -616,7 +601,6 @@ def test_same_session_rejects_interleaved_run_then_allows_terminal_continuation(
     None
 ):
     repository = _repository()
-    outbox = _outbox()
     session = _session()
     repository.get_session_for_owner.return_value = session
     created_runs: list[AgentRun] = []
@@ -642,7 +626,7 @@ def test_same_session_rejects_interleaved_run_then_allows_terminal_continuation(
 
     repository.add_run_bundle.side_effect = capture_bundle
     repository.get_nonterminal_run_for_session.side_effect = current_nonterminal
-    service = _service(repository, outbox)
+    service = _service(repository)
 
     first = asyncio.run(service.create_run(_run_command()))
     with pytest.raises(AgentRunConflictError, match="已有进行中的 Run"):
@@ -675,11 +659,10 @@ def test_same_session_rejects_interleaved_run_then_allows_terminal_continuation(
 
 def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
     repository = _repository()
-    outbox = _outbox()
     agent_session = _session()
     repository.get_session_for_owner.return_value = agent_session
 
-    result = asyncio.run(_service(repository, outbox).create_run(_run_command()))
+    result = asyncio.run(_service(repository).create_run(_run_command()))
 
     run, supervision, message, event = _capture_bundle(repository)
     assert isinstance(run, AgentRun)
@@ -700,7 +683,6 @@ def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
     assert len(run.request_digest) == 64
     assert result.run_id == run.run_id
     assert agent_session.message_sequence == 1
-    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
     repository.flush.assert_awaited_once()
     repository.get_session_for_owner.assert_awaited_once_with(
         workspace_id="ws_001",
@@ -713,10 +695,9 @@ def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
 
 def test_create_run_uses_system_owned_default_budget() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
 
-    asyncio.run(_service(repository, outbox).create_run(_run_command()))
+    asyncio.run(_service(repository).create_run(_run_command()))
 
     run, _, _, _ = _capture_bundle(repository)
     assert run.budget_limits == AgentBudget().model_dump(mode="json")
@@ -724,11 +705,9 @@ def test_create_run_uses_system_owned_default_budget() -> None:
 
 def test_create_run_persists_requested_and_effective_reasoning_effort() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
     service = _service(
         repository,
-        outbox,
         default_reasoning_effort=ReasoningEffort.HIGH,
         supported_reasoning_efforts=(
             ReasoningEffort.OFF,
@@ -754,11 +733,9 @@ def test_create_run_uses_profile_reasoning_default_without_changing_request_dige
     None
 ):
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
     service = _service(
         repository,
-        outbox,
         default_reasoning_effort=ReasoningEffort.HIGH,
         supported_reasoning_efforts=(ReasoningEffort.HIGH,),
     )
@@ -772,11 +749,9 @@ def test_create_run_uses_profile_reasoning_default_without_changing_request_dige
 
 def test_create_run_rejects_unsupported_reasoning_effort_before_writes() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
     service = _service(
         repository,
-        outbox,
         supported_reasoning_efforts=(
             ReasoningEffort.OFF,
             ReasoningEffort.HIGH,
@@ -790,14 +765,12 @@ def test_create_run_rejects_unsupported_reasoning_effort_before_writes() -> None
         )
 
     repository.add_run_bundle.assert_not_called()
-    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_create_run_idempotent_replay_returns_existing_without_new_writes() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
-    service = _service(repository, outbox)
+    service = _service(repository)
 
     first = asyncio.run(service.create_run(_run_command()))
     run, supervision, _, _ = _capture_bundle(repository)
@@ -805,21 +778,19 @@ def test_create_run_idempotent_replay_returns_existing_without_new_writes() -> N
     repository.get_supervision_for_run.return_value = supervision
 
     replay = asyncio.run(
-        _service(repository, outbox, readiness=AgentRuntimeReadiness()).create_run(
+        _service(repository, readiness=AgentRuntimeReadiness()).create_run(
             _run_command()
         )
     )
 
     assert replay.run_id == first.run_id
     assert repository.add_run_bundle.call_count == 1
-    outbox.enqueue_agent_run_wakeup.assert_called_once()
 
 
 def test_create_run_rejects_idempotency_key_rebound_to_different_payload() -> None:
     repository = _repository()
-    outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
-    service = _service(repository, outbox)
+    service = _service(repository)
     asyncio.run(service.create_run(_run_command()))
     run, _, _, _ = _capture_bundle(repository)
     repository.get_idempotent_run.return_value = run
@@ -828,18 +799,16 @@ def test_create_run_rejects_idempotency_key_rebound_to_different_payload() -> No
         asyncio.run(service.create_run(_run_command(user_message="不同请求")))
 
     assert repository.add_run_bundle.call_count == 1
-    outbox.enqueue_agent_run_wakeup.assert_called_once()
 
 
 def test_pause_queued_appends_hashed_event_without_plaintext_reason() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run()
     supervision = _supervision()
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    result = asyncio.run(_service(repository, outbox).pause(_control_command()))
+    result = asyncio.run(_service(repository).pause(_control_command()))
 
     event = repository.add_event.call_args.args[0]
     assert run.status == AgentRunStatus.PAUSED.value
@@ -851,7 +820,6 @@ def test_pause_queued_appends_hashed_event_without_plaintext_reason() -> None:
     assert event.event_hash == run.last_event_hash
     assert "reason" not in event.payload
     assert event.payload["reason_digest"] != "用户请求"
-    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_pause_waiting_input_fails_closed_without_mutating_pending_state() -> None:
@@ -864,7 +832,7 @@ def test_pause_waiting_input_fails_closed_without_mutating_pending_state() -> No
     repository.get_supervision_for_run.return_value = supervision
 
     with pytest.raises(AgentRunConflictError, match="不会改写 waiting_input"):
-        asyncio.run(_service(repository, _outbox()).pause(_control_command()))
+        asyncio.run(_service(repository).pause(_control_command()))
 
     assert run.status == AgentRunStatus.WAITING_INPUT.value
     assert supervision.pending_input_id == "input_001"
@@ -873,18 +841,16 @@ def test_pause_waiting_input_fails_closed_without_mutating_pending_state() -> No
 
 def test_resume_paused_requeues_and_enqueues_wakeup() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.PAUSED)
     supervision = _supervision(status=AgentSupervisionStatus.PAUSED)
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    result = asyncio.run(_service(repository, outbox).resume(_control_command()))
+    result = asyncio.run(_service(repository).resume(_control_command()))
 
     assert result.status is AgentRunStatus.QUEUED
     assert run.next_attempt_at is not None
     assert supervision.status == AgentSupervisionStatus.ACTIVE.value
-    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
     repository.flush.assert_awaited()
 
 
@@ -893,13 +859,12 @@ def test_pause_and_resume_do_not_move_the_decision_boundary() -> None:
     # decision_sequence 不动，已批准但尚未执行的 Action 恢复后照常执行
     # （执行前的活体校验比对的是 decision_sequence）。
     repository = _repository()
-    outbox = _outbox()
     run = _run()
     supervision = _supervision()
     supervision.decision_sequence = 4
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
-    service = _service(repository, outbox)
+    service = _service(repository)
 
     asyncio.run(service.pause(_control_command(idempotency_key="control-pause")))
     assert supervision.command_sequence == 1
@@ -914,7 +879,6 @@ def test_cancel_closes_the_decision_boundary_so_approved_actions_expire() -> Non
     # F061 的另一半：取消运行必须让已批准但尚未执行的 Action 失效，
     # 所以 cancel 是唯一前移 decision_sequence 的运行控制命令。
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_DECISION)
     supervision = _supervision(status=AgentSupervisionStatus.WAITING_DECISION)
     supervision.pending_action_id = "action_001"
@@ -924,7 +888,7 @@ def test_cancel_closes_the_decision_boundary_so_approved_actions_expire() -> Non
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    asyncio.run(_service(repository, outbox).cancel(_control_command()))
+    asyncio.run(_service(repository).cancel(_control_command()))
 
     assert supervision.command_sequence == 1
     assert supervision.decision_sequence == 5
@@ -935,7 +899,7 @@ def test_new_supervision_session_starts_both_sequences_at_zero() -> None:
     repository = _repository()
     repository.get_session_for_owner.return_value = _session()
 
-    asyncio.run(_service(repository, _outbox()).create_run(_run_command()))
+    asyncio.run(_service(repository).create_run(_run_command()))
 
     _, supervision, _, _ = _capture_bundle(repository)
     assert supervision.command_sequence == 0
@@ -944,24 +908,22 @@ def test_new_supervision_session_starts_both_sequences_at_zero() -> None:
 
 def test_control_idempotency_replays_before_runtime_readiness_check() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.PAUSED)
     supervision = _supervision(status=AgentSupervisionStatus.PAUSED)
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    first = asyncio.run(_service(repository, outbox).resume(_control_command()))
+    first = asyncio.run(_service(repository).resume(_control_command()))
     receipt = repository.add_control_receipt.call_args.args[0]
     repository.get_control_receipt.return_value = receipt
     unavailable = AgentRuntimeReadiness()
     replay = asyncio.run(
-        _service(repository, outbox, readiness=unavailable).resume(_control_command())
+        _service(repository, readiness=unavailable).resume(_control_command())
     )
 
     assert replay == first
     assert repository.add_event.call_count == 1
     assert repository.add_control_receipt.call_count == 1
-    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
 
 
 def test_control_idempotency_rejects_key_rebound_to_different_payload() -> None:
@@ -970,7 +932,7 @@ def test_control_idempotency_rejects_key_rebound_to_different_payload() -> None:
     supervision = _supervision()
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
-    service = _service(repository, _outbox())
+    service = _service(repository)
 
     asyncio.run(service.pause(_control_command(reason="第一次")))
     receipt = repository.add_control_receipt.call_args.args[0]
@@ -985,14 +947,13 @@ def test_control_idempotency_rejects_key_rebound_to_different_payload() -> None:
 
 def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_INPUT)
     supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
     supervision.pending_input_id = "input_001"
     supervision.pending_input_version = 1
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
-    service = _service(repository, outbox)
+    service = _service(repository)
 
     first = asyncio.run(service.cancel(_control_command()))
     receipt = repository.add_control_receipt.call_args.args[0]
@@ -1006,12 +967,10 @@ def test_cancel_waiting_input_clears_pending_tuple_and_is_idempotent() -> None:
     assert run.next_attempt_at is None
     assert repository.add_event.call_count == 1
     assert repository.add_control_receipt.call_count == 1
-    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_cancel_waiting_decision_invalidates_pending_action_atomically() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_DECISION)
     supervision = _supervision(status=AgentSupervisionStatus.WAITING_DECISION)
     supervision.pending_action_id = "action_001"
@@ -1020,7 +979,7 @@ def test_cancel_waiting_decision_invalidates_pending_action_atomically() -> None
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    result = asyncio.run(_service(repository, outbox).cancel(_control_command()))
+    result = asyncio.run(_service(repository).cancel(_control_command()))
 
     assert result.status is AgentRunStatus.CANCELLED
     assert supervision.pending_action_id is None
@@ -1037,14 +996,13 @@ def test_cancel_waiting_decision_invalidates_pending_action_atomically() -> None
 
 def test_cancel_running_invalidates_action_before_worker_wakeup() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.RUNNING)
     supervision = _supervision()
     repository.invalidate_waiting_actions_for_run.return_value = ("action_001",)
     repository.get_run_for_owner.return_value = run
     repository.get_supervision_for_run.return_value = supervision
 
-    result = asyncio.run(_service(repository, outbox).cancel(_control_command()))
+    result = asyncio.run(_service(repository).cancel(_control_command()))
 
     assert result.status is AgentRunStatus.CANCELLING
     repository.invalidate_waiting_actions_for_run.assert_awaited_once_with(
@@ -1055,7 +1013,6 @@ def test_cancel_running_invalidates_action_before_worker_wakeup() -> None:
     event = repository.add_event.call_args.args[0]
     assert event.event_type == "run.cancel_requested"
     assert event.payload["invalidated_action_ids"] == ["action_001"]
-    outbox.enqueue_agent_run_wakeup.assert_called_once_with(run.run_id)
 
 
 def test_event_hash_binds_previous_hash_payload_and_time() -> None:
@@ -1140,7 +1097,7 @@ def test_event_page_uses_owner_scope_and_stable_cursor() -> None:
     )
 
     page = asyncio.run(
-        _service(repository, _outbox()).list_events(
+        _service(repository).list_events(
             workspace_id="ws_001",
             actor_type="user",
             actor_id="user_001",
@@ -1186,7 +1143,7 @@ def test_message_page_is_owner_scoped_and_uses_stable_cursor() -> None:
     )
 
     page = asyncio.run(
-        _service(repository, _outbox()).list_messages(
+        _service(repository).list_messages(
             workspace_id="ws_001",
             actor_type="user",
             actor_id="user_001",
@@ -1209,7 +1166,6 @@ def test_message_page_is_owner_scoped_and_uses_stable_cursor() -> None:
 
 def test_submit_message_atomically_requeues_exact_pending_checkpoint() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_INPUT)
     run.checkpoint_head_namespace = "run:agrun_001:attempt:1"
     run.checkpoint_head_id = "checkpoint_004"
@@ -1226,7 +1182,7 @@ def test_submit_message_atomically_requeues_exact_pending_checkpoint() -> None:
     repository.get_session.return_value = session
 
     result = asyncio.run(
-        _service(repository, outbox).submit_message(_submit_message_command())
+        _service(repository).submit_message(_submit_message_command())
     )
 
     message = repository.add_message.call_args.args[0]
@@ -1249,7 +1205,6 @@ def test_submit_message_atomically_requeues_exact_pending_checkpoint() -> None:
     assert "answers" not in event.payload
     assert event.payload["content_hash"] == message.content_hash
     assert run.last_event_hash == event.event_hash
-    outbox.enqueue_agent_run_wakeup.assert_called_once_with("agrun_001")
     repository.flush.assert_awaited_once()
 
 
@@ -1300,7 +1255,7 @@ def test_submit_message_idempotent_replay_cannot_rebind_answer() -> None:
     repository.get_supervision_for_run.return_value = supervision
     repository.get_session.side_effect = lock_session
     repository.get_message_by_idempotency_key.side_effect = find_idempotent_message
-    service = _service(repository, _outbox())
+    service = _service(repository)
 
     replay = asyncio.run(service.submit_message(command))
 
@@ -1312,7 +1267,6 @@ def test_submit_message_idempotent_replay_cannot_rebind_answer() -> None:
     replay_while_unavailable = asyncio.run(
         _service(
             repository,
-            _outbox(),
             readiness=AgentRuntimeReadiness(),
         ).submit_message(command)
     )
@@ -1330,7 +1284,6 @@ def test_submit_message_idempotent_replay_cannot_rebind_answer() -> None:
 
 def test_submit_message_rejects_stale_checkpoint_without_wakeup() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_INPUT)
     run.checkpoint_head_version = 5
     supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
@@ -1341,17 +1294,15 @@ def test_submit_message_rejects_stale_checkpoint_without_wakeup() -> None:
 
     with pytest.raises(AgentRunConflictError, match="checkpoint 已变化"):
         asyncio.run(
-            _service(repository, outbox).submit_message(_submit_message_command())
+            _service(repository).submit_message(_submit_message_command())
         )
 
     repository.add_message.assert_not_called()
     repository.add_event.assert_not_called()
-    outbox.enqueue_agent_run_wakeup.assert_not_called()
 
 
 def test_submit_message_rejects_answers_outside_current_question_set() -> None:
     repository = _repository()
-    outbox = _outbox()
     run = _run(status=AgentRunStatus.WAITING_INPUT)
     run.checkpoint_head_version = 4
     supervision = _supervision(status=AgentSupervisionStatus.WAITING_INPUT)
@@ -1363,7 +1314,7 @@ def test_submit_message_rejects_answers_outside_current_question_set() -> None:
 
     with pytest.raises(AgentRunConflictError, match="问题集合完全一致"):
         asyncio.run(
-            _service(repository, outbox).submit_message(
+            _service(repository).submit_message(
                 _submit_message_command(
                     answers={"different_question": "后端开发工程师"},
                 )
@@ -1372,4 +1323,3 @@ def test_submit_message_rejects_answers_outside_current_question_set() -> None:
 
     repository.add_message.assert_not_called()
     repository.add_event.assert_not_called()
-    outbox.enqueue_agent_run_wakeup.assert_not_called()

@@ -152,7 +152,7 @@ from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.resumes import ResumeRepository
-from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -1272,13 +1272,19 @@ class PostgresToolActionPort:
         action.updated_at = locked.now
         try:
             async with session.begin_nested():
-                event = OutboxRepository(session).enqueue_job_published(
-                    job_id=value.job_id,
-                    job_version_id=resources.job_version_id,
+                job = detail.job
+                if not job.current_extraction_revision_id or not job.extraction_revision_no:
+                    raise ValueError("Missing graph projection revision")
+                state = await ExtractionRepository(session).upsert_graph_projection_state(
+                    job_id=value.job_id, revision_no=job.extraction_revision_no,
+                    revision_id=job.current_extraction_revision_id,
                 )
+                state.status = "pending"
+                state.next_retry_at = None
+                state.retry_count = 0
                 await session.flush()
                 output = GenerateJobGraphToolOutput(
-                    event_id=event.event_id,
+                    event_id=state.state_id,
                     job_id=value.job_id,
                     job_version_id=resources.job_version_id,
                 ).model_dump(mode="json")
@@ -1450,7 +1456,7 @@ class PostgresToolActionPort:
             )
             .with_for_update()
         )
-        now = await session.scalar(select(func.clock_timestamp()))
+        now = await session.scalar(select(func.now()))
         if supervision is None or lease is None or not isinstance(now, datetime):
             raise RuntimeError("Agent Tool execution fence is incomplete")
         if (

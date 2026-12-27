@@ -46,9 +46,8 @@ from artifex.ontology.resume_skill import normalize_resume_skill_name
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.jobs import JobRepository
-from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.models.resume import ResumeFileDeletion
 from artifex.storage.postgres.post_commit import (
-    add_post_commit_callback,
     add_rollback_callback,
 )
 from artifex.storage.postgres.resumes import ResumeRepository, ResumeSummaryRow
@@ -329,14 +328,12 @@ class ResumeService:
         file_storage: ResumeFileStorage,
         extractor: ResumeExtractor,
         max_file_size_bytes: int,
-        outbox_repository: OutboxRepository | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._file_storage = file_storage
         self._extractor = extractor
         self.max_file_size_bytes = max_file_size_bytes
-        self._outbox_repository = outbox_repository or OutboxRepository(session)
 
     @staticmethod
     def _summary_result(row: ResumeSummaryRow) -> ResumeSummaryResult:
@@ -2752,17 +2749,11 @@ class ResumeService:
                         resume_id, str(parse_run_id), page_no
                     )
                 )
-        sorted_source_keys = tuple(sorted(source_keys))
-        self._outbox_repository.enqueue_resume_file_deletion_requested(
-            resume_id=resume_id,
-            object_keys=sorted_source_keys,
-        )
+        # Keep the ownership snapshot in the same transaction as the hard delete.
+        for key in sorted(source_keys):
+            self._session.add(ResumeFileDeletion(deletion_id=uuid4().hex,
+                workspace_id=resume.workspace_id, resume_id=resume.resume_id, object_key=key))
         await self._repository.hard_delete(resume)
-        for object_key in sorted_source_keys:
-            add_post_commit_callback(
-                self._session,
-                lambda key=object_key: self._file_storage.delete(key),
-            )
 
     async def archive(self, resume_id: str) -> ResumeArchiveResult:
         resume = await self._repository.get_for_update(resume_id)

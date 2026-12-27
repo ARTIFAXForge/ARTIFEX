@@ -360,7 +360,6 @@ class Settings(BaseSettings):
     recommendation_rag_top_k: int = Field(default=5, ge=1, le=12)
     job_semantic_search_mode: Literal["off", "shadow", "active"] = "active"
     job_semantic_search_candidate_k: int = Field(default=50, ge=5, le=200)
-    graph_sync_worker_enabled: bool = True
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_lease_seconds: float = Field(default=300.0, gt=0)
     graph_sync_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
@@ -413,7 +412,6 @@ class Settings(BaseSettings):
     agent_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     agent_run_lease_seconds: float = Field(default=120.0, gt=0)
     agent_run_lease_renew_interval_seconds: float = Field(default=30.0, gt=0)
-    agent_recovery_sweep_interval_seconds: float = Field(default=15.0, gt=0)
     agent_run_max_recoveries: int = Field(default=10, ge=1, le=100)
     agent_retry_base_seconds: float = Field(default=2.0, gt=0)
     agent_retry_max_seconds: float = Field(default=60.0, gt=0)
@@ -539,6 +537,18 @@ class Settings(BaseSettings):
     qdrant_https: bool = False
     qdrant_api_key: SecretStr | None = None
     qdrant_timeout_seconds: float = Field(default=10.0, gt=0)
+    qdrant_sparse_bm25_enabled: bool = True
+    qdrant_bm25_model: str = "Qdrant/bm25"
+    qdrant_bm25_vector_name: str = "bm25"
+    qdrant_dense_vector_name: str = "dense"
+
+    # Apache Kafka (KRaft) CDC & Async Task Event Bus
+    kafka_enabled: bool = True
+    kafka_bootstrap_servers: str = "localhost:9092"
+    kafka_binlog_topic: str = "artifex.canal.binlog"
+    kafka_qdrant_consumer_group: str = "artifex-qdrant-indexer"
+    kafka_qdrant_dlq_topic: str = "artifex.qdrant.indexer.DLQ"
+    kafka_qdrant_batch_size: int = Field(default=64, ge=1, le=512)
 
     # Embedding provider: OpenAI-compatible HTTP or local SentenceTransformer.
     embedding_enabled: bool = False
@@ -582,11 +592,23 @@ class Settings(BaseSettings):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
     )
 
+    db_dialect: Literal["mysql", "postgresql"] = "mysql"
+    mysql_host: str = "localhost"
+    mysql_port: int = 3306
+    mysql_user: str = "artifex"
+    mysql_password: SecretStr = SecretStr("")
+    mysql_db: str = "artifex"
+    mysql_pool_size: int = Field(default=30, ge=1)
+    mysql_max_overflow: int = Field(default=10, ge=0)
+    mysql_pool_timeout_seconds: float = Field(default=30.0, gt=0)
+    mysql_pool_recycle_seconds: int = Field(default=1800, ge=1)
+
+    # Legacy PostgreSQL fields retained as optional defaults for backward compatibility.
     postgres_host: str = "localhost"
     postgres_port: int = 5432
-    postgres_user: str
-    postgres_password: SecretStr
-    postgres_db: str
+    postgres_user: str = "artifex"
+    postgres_password: SecretStr = SecretStr("")
+    postgres_db: str = "artifex"
     # 常驻池 30 + 溢出 10 = 总容量 40。默认配置下内嵌 Worker 可同时占用的连接合计为
     # db_operation_concurrency 10 + resume_worker_concurrency 4
     # + role_capability_supplement_fetch_concurrency 8 = 22（见

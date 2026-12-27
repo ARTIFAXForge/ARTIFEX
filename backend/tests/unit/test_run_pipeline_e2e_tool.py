@@ -1322,28 +1322,30 @@ def _patch_skill_resolution_outbox_session(
     return dispose
 
 
-def test_wait_for_job_outboxes_uses_job_aggregate_contract(
+def test_wait_for_job_outboxes_uses_graph_projection_state_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool = load_tool()
-    event = SimpleNamespace(
-        event_id="evt_job_1",
-        event_type="job.published",
-        aggregate_type="job",
-        aggregate_id="job_1",
-        payload={"job_id": "job_1", "job_version_id": "jobv_1"},
-        status="processed",
+    now = datetime.now(UTC)
+    state = SimpleNamespace(
+        state_id="gproj_job_1",
+        resource_type="job",
+        resource_id="job_1",
+        desired_revision_no=2,
+        synced_revision_no=2,
+        desired_revision_id="exrev_2",
+        status="synced",
         retry_count=0,
-        available_at=datetime.now(UTC),
-        processed_at=datetime.now(UTC),
         last_error=None,
-        created_at=datetime.now(UTC),
+        updated_at=now,
+        last_synced_at=now,
+        created_at=now,
     )
 
     class FakeScalars:
         @staticmethod
         def all() -> list[object]:
-            return [event]
+            return [state]
 
     class FakeSession:
         async def __aenter__(self):
@@ -1354,9 +1356,8 @@ def test_wait_for_job_outboxes_uses_job_aggregate_contract(
 
         async def scalars(self, statement: object) -> FakeScalars:
             compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
-            assert "outbox_events.aggregate_type = 'job'" in compiled
-            assert "outbox_events.aggregate_id IN ('job_1')" in compiled
-            assert "job_version" not in compiled
+            assert "graph_projection_states.resource_type = 'job'" in compiled
+            assert "graph_projection_states.resource_id IN ('job_1')" in compiled
             return FakeScalars()
 
     dispose = AsyncMock()
@@ -1380,7 +1381,8 @@ def test_wait_for_job_outboxes_uses_job_aggregate_contract(
     assert set(result) == {"job_1"}
     assert result["job_1"]["aggregate_type"] == "job"
     assert result["job_1"]["aggregate_id"] == "job_1"
-    assert result["job_1"]["payload"]["job_version_id"] == "jobv_1"
+    assert result["job_1"]["payload"]["revision_id"] == "exrev_2"
+    assert result["job_1"]["payload"]["revision_no"] == 2
     dispose.assert_awaited_once_with()
 
 
@@ -1416,20 +1418,13 @@ def test_wait_for_skill_resolution_outbox_returns_processed_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool = load_tool()
-    event = SimpleNamespace(
-        event_id="evt_resolution_1",
-        event_type="skill.resolution.requested",
-        aggregate_type="import_task",
-        aggregate_id="task_1",
-        payload={"task_id": "task_1"},
-        status="processed",
-        retry_count=0,
-        available_at=datetime.now(UTC),
-        processed_at=datetime.now(UTC),
-        last_error=None,
-        created_at=datetime.now(UTC),
+    task = SimpleNamespace(
+        task_id="task_1",
+        resolution_status="succeeded",
+        resolution_retries=0,
+        resolution_error=None,
     )
-    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, event)
+    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, task)
 
     result = asyncio.run(
         tool.wait_for_skill_resolution_outbox(
@@ -1440,8 +1435,9 @@ def test_wait_for_skill_resolution_outbox_returns_processed_event(
         )
     )
 
-    assert result["event_id"] == "evt_resolution_1"
+    assert result["event_id"] == "resolution:task_1"
     assert result["status"] == "processed"
+    assert result["resolution_status"] == "succeeded"
     dispose.assert_awaited_once_with()
 
 
@@ -1449,17 +1445,13 @@ def test_wait_for_skill_resolution_outbox_rejects_failed_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tool = load_tool()
-    event = SimpleNamespace(
-        event_id="evt_resolution_failed",
-        event_type="skill.resolution.requested",
-        aggregate_type="import_task",
-        aggregate_id="task_failed",
-        payload={"task_id": "task_failed"},
-        status="failed",
-        retry_count=10,
-        last_error="resolution failed",
+    task = SimpleNamespace(
+        task_id="task_failed",
+        resolution_status="failed",
+        resolution_retries=10,
+        resolution_error="resolution failed",
     )
-    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, event)
+    dispose = _patch_skill_resolution_outbox_session(tool, monkeypatch, task)
 
     with pytest.raises(tool.PipelineE2EError, match="resolution failed"):
         asyncio.run(
@@ -1498,10 +1490,11 @@ def test_wait_for_graph_outbox_drain_waits_for_skill_merge(
 ) -> None:
     tool = load_tool()
     pending = SimpleNamespace(
-        event_id="evt_merge_1",
-        event_type="skill.merged",
+        state_id="gproj_merge_1",
         status="pending",
         last_error=None,
+        desired_revision_no=2,
+        synced_revision_no=1,
     )
     responses = [(pending,), ()]
 
@@ -1521,8 +1514,8 @@ def test_wait_for_graph_outbox_drain_waits_for_skill_merge(
 
         async def scalars(self, statement: object) -> FakeScalars:
             compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
-            assert "skill.merged" in compiled
-            assert "outbox_events.status IN ('pending', 'failed')" in compiled
+            assert "graph_projection_states" in compiled
+            assert "desired_revision_no > graph_projection_states.synced_revision_no" in compiled
             return FakeScalars(responses.pop(0))
 
     dispose = AsyncMock()

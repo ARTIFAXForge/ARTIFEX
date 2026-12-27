@@ -44,7 +44,6 @@ from artifex.models.agent import (
     AgentSupervisionStatus,
 )
 from artifex.storage.postgres.agent import AgentControlRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
@@ -494,15 +493,12 @@ class AgentMessagePageResult:
 class RunControlService:
     """Application service for the durable, non-executing F1a control plane.
 
-    The request-scoped SQLAlchemy transaction owns atomicity. This service and
-    ``OutboxRepository`` must therefore receive repositories backed by the same
-    session; neither repository commits independently.
+    The request transaction publishes the Run, its lease and control events atomically.
     """
 
     def __init__(
         self,
         repository: AgentControlRepository,
-        outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
         *,
         default_model: str = "agent-planner",
@@ -512,7 +508,6 @@ class RunControlService:
         supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None,
     ) -> None:
         self._repository = repository
-        self._outbox_repository = outbox_repository
         self._readiness = readiness
         self._available_models = available_models or (
             AgentModelOption(
@@ -1088,7 +1083,6 @@ class RunControlService:
             message=message,
             first_event=first_event,
         )
-        self._outbox_repository.enqueue_agent_run_wakeup(run_id)
         await self._repository.flush()
         return _build_run_result(
             run,
@@ -1203,7 +1197,7 @@ class RunControlService:
 
         The user response is not an approval decision. It is bound to the
         current pending-input identity and the authoritative checkpoint head,
-        then persisted with the Run/Event/Outbox transition in one request
+        then persisted with the Run/Event transition in one request
         transaction.
         """
 
@@ -1358,7 +1352,6 @@ class RunControlService:
             )
         )
         run.last_event_hash = event_hash
-        self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
         await self._repository.flush()
         return await self._run_result_with_supervision(run, supervision)
 
@@ -1458,7 +1451,6 @@ class RunControlService:
             event_type=AgentRunEventType.RUN_RESUMED,
             command_type=AgentControlCommand.RESUME,
         )
-        self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
         await self._repository.flush()
         return result
 
@@ -1519,7 +1511,6 @@ class RunControlService:
                 now=now,
                 invalidated_action_ids=invalidated_action_ids,
             )
-            self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
             await self._repository.flush()
             return result
 

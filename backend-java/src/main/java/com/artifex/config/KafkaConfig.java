@@ -1,6 +1,6 @@
 package com.artifex.config;
 
-import com.artifex.outbox.DlqHandler;
+import com.artifex.cdc.CdcDlqHandler;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,15 +25,16 @@ public class KafkaConfig {
     public DefaultErrorHandler kafkaErrorHandler(
             KafkaTemplate<String, String> kafkaTemplate,
             ArtifexProperties properties,
-            DlqHandler dlqHandler
+            CdcDlqHandler dlqHandler
     ) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,
                 (record, ex) -> {
                     log.error(
-                            "Kafka record exhausted retries, routing to DLQ: topic={}, key={}, error={}",
+                            "Canal CDC Kafka record exhausted retries, routing to DLQ: topic={}, key={}, offset={}, error={}",
                             record.topic(),
                             record.key(),
+                            record.offset(),
                             ex.getMessage()
                     );
                     dlqHandler.recordDeadLetter(
@@ -47,7 +48,8 @@ public class KafkaConfig {
                 }
         );
 
-        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(3);
+        int maxRetries = Math.max(1, properties.cdc().maxRetries());
+        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(maxRetries);
         backOff.setInitialInterval(1_000L);
         backOff.setMultiplier(2.0);
         backOff.setMaxInterval(10_000L);

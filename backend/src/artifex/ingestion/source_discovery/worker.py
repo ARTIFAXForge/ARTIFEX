@@ -36,7 +36,6 @@ from artifex.ingestion.source_discovery.profiler import (
     SourceProfiler,
 )
 from artifex.models.data_source import DataSourceStatus
-from artifex.models.outbox import OutboxEventType
 from artifex.models.source_discovery import CandidateStatus, CrawlRunType
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
@@ -44,7 +43,6 @@ from artifex.storage.postgres.job_status import (
     DiscoveryListingObservation,
     JobStatusRepository,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     CandidateClaim,
     CheckpointRecord,
@@ -364,17 +362,6 @@ class SourceDiscoveryWorker:
                 if not completed:
                     await session.rollback()
                     return
-                outbox = OutboxRepository(session)
-                outbox.enqueue(
-                    event_type=OutboxEventType.SOURCE_PROFILE_ACTIVATED,
-                    aggregate_type="data_source",
-                    aggregate_id=claim.source_id,
-                    payload={
-                        "source_id": claim.source_id,
-                        "profile_id": profile_id,
-                        "crawl_run_id": claim.run_id,
-                    },
-                )
                 await session.commit()
             except BaseException:
                 await session.rollback()
@@ -465,16 +452,6 @@ class SourceDiscoveryWorker:
                 if not completed:
                     await session.rollback()
                     return
-                OutboxRepository(session).enqueue(
-                    event_type=OutboxEventType.SOURCE_DISCOVERY_COMPLETED,
-                    aggregate_type="crawl_run",
-                    aggregate_id=claim.run_id,
-                    payload={
-                        "source_id": claim.source_id,
-                        "crawl_run_id": claim.run_id,
-                        "run_type": claim.run_type,
-                    },
-                )
                 await session.commit()
             except BaseException:
                 await session.rollback()
@@ -689,19 +666,6 @@ class SourceDiscoveryWorker:
                     boundary_job_key=boundary_job_key,
                     full_scan=full_scan,
                 )
-                outbox = OutboxRepository(session)
-                for candidate_id in result.new_candidate_ids:
-                    outbox.enqueue(
-                        event_type=OutboxEventType.JOB_CANDIDATE_DISCOVERED,
-                        aggregate_type="job_candidate",
-                        aggregate_id=candidate_id,
-                        payload={
-                            "candidate_id": candidate_id,
-                            "source_id": claim.source_id,
-                            "crawl_run_id": claim.run_id,
-                            "endpoint_id": endpoint.endpoint_id,
-                        },
-                    )
                 await session.commit()
                 return result
             except BaseException:
@@ -904,26 +868,11 @@ class SourceDiscoveryWorker:
                         check_after=self._import_check_after,
                     )
                 elif outcome.status == "succeeded" and outcome.job_id is not None:
-                    finalized = await repository.finalize_candidate(
+                    await repository.finalize_candidate(
                         claim,
                         job_id=outcome.job_id,
                         now=now,
                     )
-                    if finalized is not None:
-                        binding_id, locator_ids = finalized
-                        outbox = OutboxRepository(session)
-                        for locator_id in locator_ids:
-                            outbox.enqueue(
-                                event_type=OutboxEventType.JOB_LOCATOR_CREATED,
-                                aggregate_type="job_source_binding",
-                                aggregate_id=binding_id,
-                                payload={
-                                    "job_id": outcome.job_id,
-                                    "binding_id": binding_id,
-                                    "locator_id": locator_id,
-                                    "source_id": claim.source_id,
-                                },
-                            )
                 elif outcome.status == "failed":
                     raise CandidateProcessingError(
                         outcome.error_code or "CANDIDATE_IMPORT_FAILED",
@@ -968,18 +917,6 @@ class SourceDiscoveryWorker:
                     endpoint_reports=_safe_endpoint_reports(error),
                 )
                 if failed:
-                    OutboxRepository(session).enqueue(
-                        event_type=OutboxEventType.SOURCE_DEGRADED,
-                        aggregate_type="data_source",
-                        aggregate_id=claim.source_id,
-                        payload={
-                            "source_id": claim.source_id,
-                            "crawl_run_id": claim.run_id,
-                            "error_code": error_code,
-                            "error_type": type(error).__name__,
-                            "retryable": retryable,
-                        },
-                    )
                     await session.commit()
                 else:
                     await session.rollback()

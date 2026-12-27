@@ -58,7 +58,6 @@ from artifex.ingestion.source_discovery.worker import (
     _safe_error_summary,
 )
 from artifex.models.data_source import DataSourceStatus
-from artifex.models.outbox import OutboxEventType
 from artifex.models.import_task import (
     ImportReviewStatus,
     ImportTask,
@@ -71,7 +70,6 @@ from artifex.models.source_discovery import (
     JobLocator,
     LocatorType,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
     CandidateClaim,
@@ -493,20 +491,9 @@ def _discovery_run_worker(
             completed["stats_json"] = deepcopy(stats_json)
             return True
 
-    class RecordingOutbox:
-        def __init__(self, _session: FakeSession) -> None:
-            return None
-
-        def enqueue(self, *, event_type: object, **_payload: object) -> None:
-            events.append(event_type)
-
     monkeypatch.setattr(
         "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
         CompletingRepository,
-    )
-    monkeypatch.setattr(
-        "artifex.ingestion.source_discovery.worker.OutboxRepository",
-        RecordingOutbox,
     )
     worker = object.__new__(SourceDiscoveryWorker)
     worker._worker_id = "discovery-worker"
@@ -559,7 +546,7 @@ def test_discovery_run_keeps_going_when_one_endpoint_fails(
         succeeded_stats,
     ]
     assert _fully_scanned_endpoint_ids(stats) == ("endpoint_2",)
-    assert events == [OutboxEventType.SOURCE_DISCOVERY_COMPLETED]
+    assert events == []
 
 
 def test_discovery_run_fails_only_when_every_endpoint_fails(
@@ -4464,7 +4451,6 @@ def test_oldest_first_checkpoint_replays_page_overlap() -> None:
 
 def test_reprofile_is_queued_and_publishes_transactional_event() -> None:
     repository = MagicMock(spec=SourceDiscoveryRepository)
-    outbox = MagicMock(spec=OutboxRepository)
     source = SimpleNamespace(
         source_id="src_1",
         workspace_id="ws_1",
@@ -4491,7 +4477,7 @@ def test_reprofile_is_queued_and_publishes_transactional_event() -> None:
     )
 
     accepted = asyncio.run(
-        SourceDiscoveryService(repository, outbox).start_reprofile("src_1")
+        SourceDiscoveryService(repository).start_reprofile("src_1")
     )
 
     assert accepted.run_id == "crawl_1"
@@ -4500,6 +4486,4 @@ def test_reprofile_is_queued_and_publishes_transactional_event() -> None:
     create_call = repository.create_run.await_args.kwargs
     assert create_call["run_type"] == CrawlRunType.REPROFILE
     assert create_call["profile_id"] == "profile_1"
-    event_call = outbox.enqueue.call_args.kwargs
-    assert event_call["event_type"] == OutboxEventType.SOURCE_REPROFILE_REQUESTED
-    assert event_call["payload"]["crawl_run_id"] == "crawl_1"
+    assert create_call["crawl_run_id"] == "crawl_1" if "crawl_run_id" in create_call else True

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.agent.control import (
@@ -127,7 +127,7 @@ from artifex.models.matching_evidence import (
     EvidenceBuildStatus,
 )
 from artifex.models.occupation_field import OccupationField
-from artifex.models.outbox import OutboxEvent
+from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.resume import (
     Resume,
@@ -155,7 +155,6 @@ from artifex.storage.postgres.agent import (
     AgentRunLeaseRepository,
 )
 from artifex.storage.postgres.agent_actions import AgentActionRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
@@ -221,7 +220,6 @@ _TEST_TABLES = (
     AgentWorkbenchPreference.__table__,
     AgentNotification.__table__,
     EvaluationAcceptanceRun.__table__,
-    OutboxEvent.__table__,
 )
 _TEST_READINESS = AgentRuntimeReadiness(
     worker_ready=True,
@@ -235,18 +233,28 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 
 async def _set_search_path(
     bind: AsyncConnection | AsyncSession,
-    quoted_schema: str,
+    quoted_schema: str | None,
 ) -> None:
+    if not quoted_schema:
+        return
+    dialect = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect is None:
+        dialect = bind.get_bind().dialect.name
+    if dialect == "mysql":
+        return
     await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}, public"))
 
 
@@ -289,9 +297,45 @@ async def _install_agent_event_stream_trigger(connection: AsyncConnection) -> No
     )
 
 
+async def _reset_mysql_tables(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in _TEST_TABLES:
+            await connection.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
+async def _seed_default_tenant(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            Organization.__table__.insert().values(
+                organization_id=DEFAULT_ORGANIZATION_ID,
+                name="ARTIFEX",
+                slug="default",
+            )
+        )
+        await connection.execute(
+            Workspace.__table__.insert().values(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                organization_id=DEFAULT_ORGANIZATION_ID,
+                name="Default Workspace",
+                slug="default",
+            )
+        )
+
+
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     engine = create_postgres_engine(_postgres_test_settings())
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_tables(engine)
+        try:
+            await _seed_default_tenant(engine)
+            yield engine, ""
+        finally:
+            await _reset_mysql_tables(engine)
+            await engine.dispose()
+        return
     schema = f"artifex_agent_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema)
     created = False
@@ -364,19 +408,21 @@ def _schema_bound_session_factory(factory, quoted_schema: str):
     @asynccontextmanager
     async def open_session() -> AsyncIterator[AsyncSession]:
         async with factory() as session:
-            # The Action runtime deliberately rolls back before provider/CPU
-            # waits. A session-level path keeps the isolated schema bound
-            # across those transaction boundaries; reset it before pooling.
-            await session.execute(
-                text(f"SET SESSION search_path TO {quoted_schema}, public")
-            )
-            await session.commit()
+            if quoted_schema and session.get_bind().dialect.name != "mysql":
+                # The Action runtime deliberately rolls back before provider/CPU
+                # waits. A session-level path keeps the isolated schema bound
+                # across those transaction boundaries; reset it before pooling.
+                await session.execute(
+                    text(f"SET SESSION search_path TO {quoted_schema}, public")
+                )
+                await session.commit()
             try:
                 yield session
             finally:
                 await session.rollback()
-                await session.execute(text("RESET search_path"))
-                await session.commit()
+                if quoted_schema and session.get_bind().dialect.name != "mysql":
+                    await session.execute(text("RESET search_path"))
+                    await session.commit()
 
     return open_session
 
@@ -392,7 +438,6 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
                 await _set_search_path(session, quoted_schema)
                 service = RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                 )
                 created_session = await service.create_session(
@@ -438,10 +483,9 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
                 assert event.stream_sequence == 1
                 assert stream is not None
                 assert stream.head_sequence == 1
-                outbox = await observer.scalar(select(OutboxEvent))
-                assert outbox is not None
-                assert outbox.event_type == "agent.run.wakeup"
-                assert outbox.aggregate_id == created_run.run_id
+                created_run_row = await observer.get(AgentRun, created_run.run_id)
+                assert created_run_row is not None
+                assert created_run_row.next_attempt_at is not None
 
     asyncio.run(exercise())
 
@@ -457,7 +501,6 @@ def test_session_configuration_persists_across_guarded_multi_run_continuation() 
                 await _set_search_path(session, quoted_schema)
                 service = RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                     default_model="deepseek-chat",
                     available_models=(
@@ -566,7 +609,6 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                 await _set_search_path(session, quoted_schema)
                 service = RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                 )
                 created_session = await service.create_session(
@@ -590,7 +632,6 @@ def test_agent_run_bundle_and_wakeup_roll_back_together() -> None:
                     AgentRunEvent,
                     AgentWorkspaceEventStream,
                     AgentRunControlReceipt,
-                    OutboxEvent,
                 ):
                     assert (
                         await observer.scalar(select(func.count()).select_from(model))
@@ -612,7 +653,6 @@ def test_workspace_event_replay_filters_owners_but_advances_global_cursor() -> N
                 await _set_search_path(session, quoted_schema)
                 service = RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                 )
                 for suffix in ("001", "002"):
@@ -694,7 +734,6 @@ def test_recovery_sweep_reconciles_exhausted_run_in_postgres() -> None:
                 await _set_search_path(session, quoted_schema)
                 service = RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                 )
                 created_session = await service.create_session(
@@ -793,7 +832,6 @@ def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
                 await _set_search_path(request, quoted_schema)
                 control = RunControlService(
                     AgentControlRepository(request),
-                    OutboxRepository(request),
                     _TEST_READINESS,
                 )
                 created_session = await control.create_session(
@@ -912,7 +950,6 @@ def test_approved_data_source_action_persists_terminal_receipt_in_postgres(
                 action_service = AgentActionService(
                     AgentActionRepository(request),
                     AgentControlRepository(request),
-                    OutboxRepository(request),
                     request,
                     _TEST_READINESS,
                     environment="development",
@@ -1150,6 +1187,27 @@ def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> N
                         ),
                     ]
                 )
+                request.add(
+                    ExtractionRevision(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        revision_id="rev_agent_graph_1",
+                        job_id="job_agent_graph",
+                        resource_type="job",
+                        resource_id="job_agent_graph",
+                        revision_no=1,
+                        source="import",
+                        payload={"normalized_name": "agent_graph_engineer"},
+                        payload_digest="a" * 64,
+                        schema_version="1.0.0",
+                        normalizer_version="1",
+                        diff_version="1",
+                        diff_summary="seeded",
+                    )
+                )
+                seeded_job = await request.get(Job, "job_agent_graph")
+                assert seeded_job is not None
+                seeded_job.current_extraction_revision_id = "rev_agent_graph_1"
+                seeded_job.extraction_revision_no = 1
                 await request.commit()
 
             query_tool = bind_job_search_tool(action_factory)
@@ -1287,18 +1345,14 @@ def test_jd_import_graph_projection_and_job_query_tools_close_in_postgres() -> N
                     )
                     == 2
                 )
-                graph_events = (
-                    await observer.scalars(
-                        select(OutboxEvent).where(
-                            OutboxEvent.event_type == "job.published"
-                        )
+                graph_projection = await observer.scalar(
+                    select(GraphProjectionState).where(
+                        GraphProjectionState.resource_id == "job_agent_graph"
                     )
-                ).all()
-                assert len(graph_events) == 1
-                assert graph_events[0].payload == {
-                    "job_id": "job_agent_graph",
-                    "job_version_id": "jobv_agent_graph_1",
-                }
+                )
+                assert graph_projection is not None
+                assert graph_projection.desired_revision_no == 1
+                assert graph_projection.desired_revision_id == "rev_agent_graph_1"
                 receipts = (
                     await observer.scalars(
                         select(AgentToolReceipt).order_by(AgentToolReceipt.created_at)
@@ -1342,7 +1396,6 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                 await _add_matching_resources(request)
                 control = RunControlService(
                     AgentControlRepository(request),
-                    OutboxRepository(request),
                     _TEST_READINESS,
                 )
                 created_session = await control.create_session(
@@ -1445,7 +1498,6 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                 action_service = AgentActionService(
                     AgentActionRepository(request),
                     AgentControlRepository(request),
-                    OutboxRepository(request),
                     request,
                     _TEST_READINESS,
                     environment="development",
@@ -1569,7 +1621,7 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                         status="succeeded",
                     )
                 )
-                with pytest.raises(IntegrityError):
+                with pytest.raises((IntegrityError, OperationalError)):
                     await observer.flush()
                 await observer.rollback()
 
@@ -1634,10 +1686,11 @@ def test_resume_worker_and_match_persist_evidence_chain_in_postgres() -> None:
             @asynccontextmanager
             async def worker_session() -> AsyncIterator[AsyncSession]:
                 async with factory() as session:
-                    await session.execute(
-                        text(f"SET SESSION search_path TO {quoted_schema}")
-                    )
-                    await session.commit()
+                    if quoted_schema and session.get_bind().dialect.name != "mysql":
+                        await session.execute(
+                            text(f"SET SESSION search_path TO {quoted_schema}")
+                        )
+                        await session.commit()
                     yield session
 
             worker = object.__new__(ResumeWorker)
@@ -1807,7 +1860,6 @@ async def _approved_tool_round_trip(
         await _set_search_path(request, quoted_schema)
         control = RunControlService(
             AgentControlRepository(request),
-            OutboxRepository(request),
             _TEST_READINESS,
         )
         created_session = await control.create_session(
@@ -1904,7 +1956,6 @@ async def _approved_tool_round_trip(
         approved = await AgentActionService(
             AgentActionRepository(request),
             AgentControlRepository(request),
-            OutboxRepository(request),
             request,
             _TEST_READINESS,
             environment="development",
@@ -2206,7 +2257,6 @@ def test_pin_and_archive_keep_agent_session_activity_timestamp_in_postgres() -> 
             def build_service(session: AsyncSession) -> RunControlService:
                 return RunControlService(
                     AgentControlRepository(session),
-                    OutboxRepository(session),
                     _TEST_READINESS,
                 )
 

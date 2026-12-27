@@ -47,7 +47,6 @@ from artifex.core.settings import Settings
 from artifex.evaluation.acceptance.worker import EvaluationAcceptanceWorker
 from artifex.rag.reranker import RerankerProvider
 from artifex.graph.projection_worker import GraphProjectionWorker
-from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.evolution.ecosystem_worker import EcosystemTrendScanWorker
 from artifex.identity import (
@@ -73,7 +72,6 @@ async def lifespan(
     import_worker: ImportWorker | None = None
     job_quality_scoring_worker: JobQualityScoringWorker | None = None
     skill_resolution_worker: SkillResolutionWorker | None = None
-    graph_sync_worker: GraphSyncWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
     evidence_projection_worker: EvidenceProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
@@ -110,10 +108,10 @@ async def lifespan(
                 formatted_report,
             )
 
-        postgres_status = report["dependencies"]["postgres"]
+        mysql_status = report["dependencies"].get("mysql") or report["dependencies"].get("postgres")
 
-        if postgres_status["status"] != "ok":
-            raise RuntimeError("PostgreSQL is unavailable")
+        if mysql_status is None or mysql_status["status"] != "ok":
+            raise RuntimeError("MySQL is unavailable")
 
         owner_bootstrap = await container.get(OwnerBootstrapService)
         bootstrap_credentials = await owner_bootstrap.ensure_initial_owner()
@@ -226,12 +224,6 @@ async def lifespan(
             import_worker = await container.get(ImportWorker)
             job_quality_scoring_worker = await container.get(JobQualityScoringWorker)
             skill_resolution_worker = await container.get(SkillResolutionWorker)
-            if getattr(settings, "graph_sync_worker_enabled", True):
-                graph_sync_worker = await container.get(GraphSyncWorker)
-            else:
-                logger.info(
-                    "Python GraphSyncWorker disabled (delegated to backend-java Outbox Relay)"
-                )
             graph_projection_worker = await container.get(GraphProjectionWorker)
             if getattr(settings, "embedding_enabled", False):
                 evidence_projection_worker = await container.get(
@@ -291,13 +283,6 @@ async def lifespan(
                     ),
                 )
             )
-            if graph_sync_worker is not None:
-                worker_tasks.append(
-                    asyncio.create_task(
-                        graph_sync_worker.run(),
-                        name="artifex-graph-sync-worker",
-                    )
-                )
             if evidence_projection_worker is not None:
                 worker_tasks.append(
                     asyncio.create_task(
@@ -343,8 +328,6 @@ async def lifespan(
                 job_quality_scoring_worker.stop()
             if skill_resolution_worker is not None:
                 skill_resolution_worker.stop()
-            if graph_sync_worker is not None:
-                graph_sync_worker.stop()
             if graph_projection_worker is not None:
                 graph_projection_worker.stop()
             if evidence_projection_worker is not None:

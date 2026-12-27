@@ -24,19 +24,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
-      postgres:
-        image: postgres:17-alpine
+      mysql:
+        image: mysql:8.4
         env:
-          POSTGRES_USER: artifex_test
-          POSTGRES_PASSWORD: artifex_test
-          POSTGRES_DB: artifex_test
+          MYSQL_ROOT_PASSWORD: root_test
+          MYSQL_DATABASE: artifex_test
+          MYSQL_USER: artifex_test
+          MYSQL_PASSWORD: artifex_test
         ports:
-          - 5432:5432
+          - 3306:3306
         options: >-
-          --health-cmd "pg_isready -U artifex_test -d artifex_test"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uartifex_test -partifex_test --silent"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -61,82 +62,55 @@ jobs:
           uv run coverage report --format=total
           uv run coverage xml -o coverage.xml
 
-      # 集成测试分两类：一类在自己的 schema 里 create_all 建表；另一类（数据源生命周期、
-      # 定向岗位生成、来源发现、工作区作用域）直接跑在 alembic 升到 head 的库上。所以先在
-      # 空库上把整条迁移链升到 head，再跑 tests/integration 下的全部用例——此前这里只点名
-      # 两个文件，其余八个文件在任何环境都从未执行过。test_websearch_external 需要公网，
-      # 另由 ARTIFEX_RUN_EXTERNAL_WEBSEARCH_TESTS 门控，这里保持跳过。
-      # Settings 加载需要 LLM profile 变量，这里只指向示例配置，不会调用模型。
-      - name: Apply migrations on an empty database
-        env:
-          ARTIFEX_ENV: test
-          ARTIFEX_LOG_FILE_ENABLED: "false"
-          ARTIFEX_POSTGRES_HOST: 127.0.0.1
-          ARTIFEX_POSTGRES_PORT: "5432"
-          ARTIFEX_POSTGRES_USER: artifex_test
-          ARTIFEX_POSTGRES_PASSWORD: artifex_test
-          ARTIFEX_POSTGRES_DB: artifex_test
-          ARTIFEX_NEO4J_USER: test
-          ARTIFEX_NEO4J_PASSWORD: test
-          ARTIFEX_NEO4J_DB: test
-          ARTIFEX_LLM_CONFIG_FILE: ../configs/llm.example.json
-          ARTIFEX_LLM_JOB_EXTRACTION_PROFILE: job-extraction
-          ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE: job-field-relabel
-          ARTIFEX_LLM_JOB_QUALITY_PROFILE: job-quality
-          ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE: resume-extraction
-          ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE: skill-pair-review
-          ARTIFEX_LLM_AGENT_PLANNER_PROFILE: agent-planner
-          ARTIFEX_LLM_SOURCE_PROFILE_PROFILE: source-profile
-          ARTIFEX_LLM_JOB_STATUS_PROFILE: job-status
-          ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE: evolution-context
-          ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: agent-eval-judge
-          ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: offline-skill-evaluation
-          ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: offline-training-relabel
-        run: uv run alembic upgrade head
+      # MySQL 8.4 是唯一事实库：先在隔离 service 库上应用建表基线与可重复执行的
+      # 运行时迁移，再跑 tests/integration 下的全部用例。test_websearch_external 需要
+      # 公网，另由 ARTIFEX_RUN_EXTERNAL_WEBSEARCH_TESTS 门控；真实 LLM 用例由
+      # ARTIFEX_RUN_REAL_LLM 门控，这里保持跳过。
+      - name: Apply MySQL 8.4 schema and runtime migration
+        working-directory: .
+        run: |
+          docker run --rm --network host \
+            -e MYSQL_PWD=artifex_test \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            mysql:8.4 sh -ec '
+              sed "/^USE artifex;/d" /workspace/database/mysql/schema.sql \
+                | mysql -h127.0.0.1 -u artifex_test artifex_test
+              mysql -h127.0.0.1 -u artifex_test artifex_test \
+                < /workspace/database/mysql/02_async_tasks.sql
+            '
 
-      - name: Run PostgreSQL integration tests
+      - name: Run MySQL 8.4 integration tests
         env:
           ARTIFEX_RUN_POSTGRES_INTEGRATION: "1"
           ARTIFEX_ENV: test
+          ARTIFEX_LOG_FILE_ENABLED: "false"
+          ARTIFEX_MYSQL_HOST: 127.0.0.1
+          ARTIFEX_MYSQL_PORT: "3306"
+          ARTIFEX_MYSQL_USER: artifex_test
+          ARTIFEX_MYSQL_PASSWORD: artifex_test
+          ARTIFEX_MYSQL_DB: artifex_test
+          ARTIFEX_TEST_MYSQL_HOST: 127.0.0.1
+          ARTIFEX_TEST_MYSQL_PORT: "3306"
+          ARTIFEX_TEST_MYSQL_USER: artifex_test
+          ARTIFEX_TEST_MYSQL_PASSWORD: artifex_test
+          ARTIFEX_TEST_MYSQL_DB: artifex_test
           ARTIFEX_NEO4J_USER: test
           ARTIFEX_NEO4J_PASSWORD: test
           ARTIFEX_NEO4J_DB: test
-          ARTIFEX_POSTGRES_HOST: 127.0.0.1
-          ARTIFEX_POSTGRES_PORT: "5432"
-          ARTIFEX_POSTGRES_USER: artifex_test
-          ARTIFEX_POSTGRES_PASSWORD: artifex_test
-          ARTIFEX_POSTGRES_DB: artifex_test
-          ARTIFEX_LOG_FILE_ENABLED: "false"
         run: uv run pytest tests/integration
 
-      # 迁移审计：库里 revision 与本地 head 一致、ORM 元数据里的每张表都已由迁移建出，
-      # 并在临时库上做一次 upgrade → downgrade -1 → upgrade 往返。
-      - name: Audit migration drift
-        env:
-          ARTIFEX_ENV: test
-          ARTIFEX_LOG_FILE_ENABLED: "false"
-          ARTIFEX_POSTGRES_HOST: 127.0.0.1
-          ARTIFEX_POSTGRES_PORT: "5432"
-          ARTIFEX_POSTGRES_USER: artifex_test
-          ARTIFEX_POSTGRES_PASSWORD: artifex_test
-          ARTIFEX_POSTGRES_DB: artifex_test
-          ARTIFEX_NEO4J_USER: test
-          ARTIFEX_NEO4J_PASSWORD: test
-          ARTIFEX_NEO4J_DB: test
-          ARTIFEX_LLM_CONFIG_FILE: ../configs/llm.example.json
-          ARTIFEX_LLM_JOB_EXTRACTION_PROFILE: job-extraction
-          ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE: job-field-relabel
-          ARTIFEX_LLM_JOB_QUALITY_PROFILE: job-quality
-          ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE: resume-extraction
-          ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE: skill-pair-review
-          ARTIFEX_LLM_AGENT_PLANNER_PROFILE: agent-planner
-          ARTIFEX_LLM_SOURCE_PROFILE_PROFILE: source-profile
-          ARTIFEX_LLM_JOB_STATUS_PROFILE: job-status
-          ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE: evolution-context
-          ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: agent-eval-judge
-          ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: offline-skill-evaluation
-          ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: offline-training-relabel
-        run: uv run python tools/audit_postgres_migration_state.py --require-current --isolated-roundtrip
+      - name: Verify MySQL schema state
+        working-directory: .
+        run: |
+          docker run --rm --network host \
+            -e MYSQL_PWD=artifex_test \
+            mysql:8.4 mysql -h127.0.0.1 -u artifex_test artifex_test -N -e "
+              SELECT COUNT(*) FROM information_schema.tables
+              WHERE table_schema = 'artifex_test';
+              SELECT COUNT(*) FROM information_schema.tables
+              WHERE table_schema = 'artifex_test'
+                AND table_name IN ('outbox_events', 'outbox_dlq_events', 'agg_job_cdc_mirror');
+            " | awk 'NR==1 && $1 < 140 { print "unexpected MySQL table count: " $1; exit 1 } NR==2 && $1 != 0 { print "removed legacy tables still exist"; exit 1 }'
 
   frontend-check:
     name: Frontend quality

@@ -142,9 +142,9 @@ public class MatchingService {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 """
                 SELECT match_id, target_job_id, job_version_id, resume_id, candidate_name,
-                       status, overall_score, dimension_scores::text AS dimension_scores,
-                       matched_skills::text AS matched_skills, missing_skills::text AS missing_skills,
-                       advantage_skills::text AS advantage_skills, error_message,
+                       status, overall_score, dimension_scores,
+                       matched_skills, missing_skills,
+                       advantage_skills, error_message,
                        interview_recommendation, eligibility_status, created_at, updated_at, archived_at
                 FROM match_results
                 WHERE workspace_id = ? AND match_id = ?
@@ -324,7 +324,7 @@ public class MatchingService {
                     match_id, workspace_id, target_job_id, job_version_id, resume_id, candidate_name,
                     status, overall_score, dimension_scores, matched_skills, missing_skills, advantage_skills,
                     algorithm_version, interview_recommendation, eligibility_status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'succeeded', ?, CAST(? AS jsonb), CAST(? AS jsonb), CAST(? AS jsonb), '[]'::jsonb,
+                ) VALUES (?, ?, ?, ?, ?, ?, 'succeeded', ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST('[]' AS JSON),
                           'java-v1', ?, 'eligible', NOW(), NOW())
                 """,
                 matchId,

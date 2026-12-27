@@ -17,7 +17,6 @@ from artifex.ontology.skill_limits import (
     MAX_SKILL_NAME_CHARS,
 )
 from artifex.storage.postgres.audit import AuditLogRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skills import (
     SkillListPage,
     SkillMergeConflictError,
@@ -97,11 +96,9 @@ class SkillService:
         self,
         repository: SkillRepository,
         audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
     ) -> None:
         self._repository = repository
         self._audit_repository = audit_repository
-        self._outbox_repository = outbox_repository
 
     async def list_skills(self, command: ListSkillsCommand) -> SkillListPage:
         keyword = (
@@ -160,17 +157,13 @@ class SkillService:
         except IntegrityError as error:
             await self._repository.rollback()
             raise SkillConflictError("技能规范名称或别名已被占用") from error
-        self._outbox_repository.enqueue_skill_published(created.skill_id)
         return CreateSkillResult(skill_id=created.skill_id, status=created.status)
 
     async def archive_skill(self, skill_id: str) -> SkillArchiveResult:
         skill = await self._repository.get_skill_for_update(skill_id)
         if skill is None:
             raise SkillNotFoundError([skill_id])
-        already_archived = skill.status == ReviewStatus.ARCHIVED.value
         skill.status = ReviewStatus.ARCHIVED.value
-        if not already_archived and self._outbox_repository is not None:
-            self._outbox_repository.enqueue_skill_archived(skill.skill_id)
         await self._repository.flush()
         return SkillArchiveResult(skill_id=skill.skill_id, status=skill.status)
 
@@ -188,8 +181,6 @@ class SkillService:
             raise SkillTransitionError("已合并的来源技能不能取消归档")
 
         skill.status = ReviewStatus.PUBLISHED.value
-        if self._outbox_repository is not None:
-            self._outbox_repository.enqueue_skill_published(skill.skill_id)
         await self._repository.flush()
         return SkillArchiveResult(skill_id=skill.skill_id, status=skill.status)
 
@@ -227,11 +218,6 @@ class SkillService:
             request_id=command.request_id,
             actor_type=command.actor_type,
             actor_id=command.actor_id,
-        )
-        self._outbox_repository.enqueue_skill_merged(
-            target_skill_id=command.target_skill_id,
-            merged_skill_ids=command.merged_skill_ids,
-            reason=command.reason,
         )
         return MergeSkillsResult(
             target_skill_id=command.target_skill_id,

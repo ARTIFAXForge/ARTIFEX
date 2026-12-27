@@ -30,6 +30,7 @@ from artifex.models.identity import (
 )
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.identity import IdentityRepository
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 
 
 _BOOTSTRAP_ADVISORY_LOCK = 0x41525449464558
@@ -111,10 +112,16 @@ class OwnerBootstrapService:
         try:
             async with self._session_factory() as session:
                 async with session.begin():
-                    await session.execute(
-                        text("SELECT pg_advisory_xact_lock(:lock_id)"),
-                        {"lock_id": _BOOTSTRAP_ADVISORY_LOCK},
-                    )
+                    if is_mysql(session):
+                        await acquire_transaction_locks(
+                            session,
+                            [f"artifex:bootstrap:{_BOOTSTRAP_ADVISORY_LOCK}"],
+                        )
+                    else:
+                        await session.execute(
+                            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                            {"lock_id": _BOOTSTRAP_ADVISORY_LOCK},
+                        )
                     repository = IdentityRepository(session)
                     organization = await repository.get_organization(
                         DEFAULT_ORGANIZATION_ID,

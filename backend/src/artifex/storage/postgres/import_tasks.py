@@ -40,6 +40,7 @@ from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.source_discovery import CandidateStatus, JobCandidate
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 
 
 _TERMINAL_TASK_STATUSES = {
@@ -216,6 +217,9 @@ class ImportTaskRepository:
             f"artifex:cleaned-content:{content_hash}"
             for content_hash in sorted(set(content_hashes))
         )
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, lock_names)
+            return
         for offset in range(0, len(lock_names), _CONTENT_HASH_LOCK_BATCH_SIZE):
             lock_rows = values(
                 column("lock_name", String),
@@ -1213,6 +1217,11 @@ class ImportTaskRepository:
                 task.message = "岗位数据 LLM 抽取与评分全部失败"
             else:
                 task.status = TaskStatus.SUCCEEDED.value
+                task.resolution_status = "pending"
+                task.resolution_page = 1
+                task.resolution_retries = 0
+                task.resolution_due_at = current_time
+                task.resolution_error = None
                 task.message = (
                     f"岗位数据导入完成，{failed_count} 条抽取或评分失败"
                     if failed_count

@@ -32,7 +32,6 @@ from artifex.ontology.skill_service import (
 )
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.audit import AuditLogRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import (
     SkillResolutionRepository,
     SkillResolutionRunLease,
@@ -237,7 +236,6 @@ def _resolution_service(
         SkillService(
             skill_repository,
             AuditLogRepository(session),
-            OutboxRepository(session),
         ),
         resolver,
     )

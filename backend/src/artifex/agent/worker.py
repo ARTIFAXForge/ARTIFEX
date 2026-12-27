@@ -35,17 +35,13 @@ from artifex.agent.terminal import (
 from artifex.core.async_wait import wait_for_event
 from artifex.core.retry import capped_exponential_backoff
 from artifex.models.agent import AgentRunStatus, AgentSupervisionStatus
-from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.agent import (
     AgentAttemptOutcome,
     AgentAttemptSettlementResult,
     AgentRunLeaseRepository,
     RunLeaseClaim,
-    RunWakeupClassification,
-    RunWakeupDisposition,
 )
-from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
@@ -54,16 +50,6 @@ from artifex.storage.postgres.workspace_scope import (
 
 class AgentRunRuntimeRepository(Protocol):
     """Worker-facing Run lease port implemented by PostgreSQL persistence."""
-
-    async def claim_runnable_run(
-        self,
-        *,
-        workspace_id: str,
-        run_id: str,
-        worker_id: str,
-        lease_duration: timedelta,
-        max_recoveries: int,
-    ) -> RunLeaseClaim | None: ...
 
     async def claim_recoverable_run(
         self,
@@ -82,14 +68,6 @@ class AgentRunRuntimeRepository(Protocol):
         *,
         max_recoveries: int,
     ) -> AgentAttemptSettlementResult | None: ...
-
-    async def classify_wakeup_run(
-        self,
-        *,
-        workspace_id: str,
-        run_id: str,
-        max_recoveries: int,
-    ) -> RunWakeupClassification: ...
 
     async def validate_run_lease(
         self,
@@ -187,16 +165,7 @@ class GraphAttemptRunner(Protocol):
 
 
 AgentRunRuntimeRepositoryFactory = Callable[[AsyncSession], AgentRunRuntimeRepository]
-OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 Sleep = Callable[[float], Awaitable[None]]
-
-_AGENT_WAKEUP_EVENT_TYPES = (OutboxEventType.AGENT_RUN_WAKEUP,)
-_AGENT_RUN_AGGREGATE_TYPE = "agent_run"
-
-
-class InvalidAgentRunWakeupError(ValueError):
-    """A claimed wakeup cannot safely identify one Agent Run."""
-
 
 class AgentRunCancellationRequestedError(RuntimeError):
     """The control plane cancelled a Run after this attempt was claimed."""
@@ -206,19 +175,8 @@ class AgentRunLeaseLostError(RuntimeError):
     """The current attempt lost fencing authority and was cancelled."""
 
 
-class AgentWakeupHandoffError(RuntimeError):
-    """The Outbox-to-RunLease handoff violated its exact-owner contract."""
-
-
 class AgentWorker:
-    """Consume Agent wakeups and recover due Runs under fenced leases.
-
-    Outbox ownership is committed before handoff.  A second short transaction
-    verifies that exact Outbox attempt, claims the Run lease, and acknowledges
-    the wakeup atomically.  The graph is started only after that transaction is
-    closed.  Recovery claims and heartbeat renewals also use independent short
-    sessions.
-    """
+    """Claim due Runs and recover expired attempts through one fenced path."""
 
     def __init__(
         self,
@@ -228,11 +186,8 @@ class AgentWorker:
         runtime_repository_factory: AgentRunRuntimeRepositoryFactory = (
             AgentRunLeaseRepository
         ),
-        outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
         worker_id: str | None = None,
         poll_interval: float = 1.0,
-        recovery_interval: float = 30.0,
-        outbox_lease_duration: timedelta = timedelta(seconds=30),
         run_lease_duration: timedelta = timedelta(seconds=90),
         heartbeat_interval: float = 30.0,
         heartbeat_renewal_timeout: float | None = None,
@@ -244,10 +199,6 @@ class AgentWorker:
     ) -> None:
         if poll_interval <= 0:
             raise ValueError("Agent worker poll interval must be positive")
-        if recovery_interval <= 0:
-            raise ValueError("Agent recovery interval must be positive")
-        if outbox_lease_duration <= timedelta(0):
-            raise ValueError("Agent Outbox lease duration must be positive")
         if run_lease_duration <= timedelta(0):
             raise ValueError("Agent Run lease duration must be positive")
         if heartbeat_interval <= 0:
@@ -275,13 +226,10 @@ class AgentWorker:
         self._session_factory = session_factory
         self._graph_runner = graph_runner
         self._runtime_repository_factory = runtime_repository_factory
-        self._outbox_repository_factory = outbox_repository_factory
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:agent:{uuid4().hex[:8]}"
         )
         self._poll_interval = poll_interval
-        self._recovery_interval = recovery_interval
-        self._outbox_lease_duration = outbox_lease_duration
         self._run_lease_duration = run_lease_duration
         self._heartbeat_interval = heartbeat_interval
         self._heartbeat_renewal_timeout = heartbeat_renewal_timeout
@@ -317,58 +265,10 @@ class AgentWorker:
                 raise
 
     async def run(self) -> None:
-        """Run wakeup consumption and the periodic recovery sweep together."""
-
-        logger.info("Agent worker started: worker_id={}", self._worker_id)
-        try:
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(
-                    self._wakeup_loop(),
-                    name=f"artifex-agent-wakeup:{self._worker_id}",
-                )
-                tasks.create_task(
-                    self._recovery_loop(),
-                    name=f"artifex-agent-recovery:{self._worker_id}",
-                )
-        finally:
-            logger.info("Agent worker stopped: worker_id={}", self._worker_id)
+        await self._poll_runs()
 
     async def run_once(self) -> bool:
-        """Consume at most one wakeup and, after handoff, run its graph attempt."""
-
-        outbox_claim = await self._claim_wakeup()
-        if outbox_claim is None:
-            return False
-
-        try:
-            run_id = _validate_wakeup(outbox_claim)
-        except InvalidAgentRunWakeupError as error:
-            await self._fail_outbox_claim(outbox_claim, error)
-            return True
-
-        try:
-            run_claim, wakeup_consumed, manual_repair = await self._handoff_wakeup(
-                outbox_claim,
-                run_id=run_id,
-            )
-        except BaseException:
-            await self._best_effort_outbox_release(outbox_claim)
-            raise
-        if manual_repair is not None:
-            await self._publish_manual_repair_summary(
-                manual_repair,
-                error_code=(
-                    manual_repair.error_code or "AGENT_RUN_RECOVERY_EXHAUSTED"
-                ),
-                terminal_reason=(
-                    manual_repair.terminal_reason or "recovery_limit_exceeded"
-                ),
-            )
-        if run_claim is None:
-            return wakeup_consumed
-
-        await self._execute_claim(run_claim)
-        return True
+        return await self.recover_once()
 
     async def recover_once(self) -> bool:
         """Reconcile or run at most one due Run with no active lease owner."""
@@ -419,7 +319,7 @@ class AgentWorker:
         await self._execute_claim(claim)
         return True
 
-    async def _wakeup_loop(self) -> None:
+    async def _poll_runs(self) -> None:
         while not self._stop_event.is_set():
             processed = False
             try:
@@ -427,124 +327,12 @@ class AgentWorker:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("Agent wakeup iteration failed")
+                logger.exception("Agent Run iteration failed")
             if not processed:
                 await wait_for_event(
                     self._stop_event,
                     timeout=self._poll_interval,
                 )
-
-    async def _recovery_loop(self) -> None:
-        while not self._stop_event.is_set():
-            try:
-                await self.recover_once()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.exception("Agent recovery sweep failed")
-            await wait_for_event(
-                self._stop_event,
-                timeout=self._recovery_interval,
-            )
-
-    async def _claim_wakeup(self) -> OutboxEventClaim | None:
-        async with self._session_factory() as session:
-            set_workspace_scope_bypass(session)
-            repository = self._outbox_repository_factory(session)
-            try:
-                claim = await repository.claim_next_event_with_lease(
-                    event_types=_AGENT_WAKEUP_EVENT_TYPES,
-                    worker_id=self._worker_id,
-                    lease_duration=self._outbox_lease_duration,
-                    now=datetime.now(UTC),
-                    # Agent wakeups are state hints, not a per-aggregate event
-                    # log. A stale oldest event must not poison the shared
-                    # Outbox queue; exact Run fencing supplies ordering.
-                    enforce_aggregate_order=False,
-                )
-                if claim is None:
-                    await session.rollback()
-                    return None
-                await session.commit()
-                return claim
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _handoff_wakeup(
-        self,
-        outbox_claim: OutboxEventClaim,
-        *,
-        run_id: str,
-    ) -> tuple[
-        RunLeaseClaim | None,
-        bool,
-        AgentAttemptSettlementResult | None,
-    ]:
-        """Atomically claim the Run lease and exact-ack its claimed wakeup."""
-
-        async with self._session_factory() as session:
-            set_workspace_scope(session, outbox_claim.workspace_id)
-            outbox_repository = self._outbox_repository_factory(session)
-            runtime_repository = self._runtime_repository_factory(session)
-            try:
-                event = await outbox_repository.lock_active_claim(
-                    event_id=outbox_claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=outbox_claim.attempt_count,
-                    now=datetime.now(UTC),
-                )
-                if event is None:
-                    await session.rollback()
-                    return None, False, None
-                if not _locked_wakeup_matches(
-                    event,
-                    outbox_claim,
-                    run_id=run_id,
-                ):
-                    outbox_repository.mark_failed(
-                        event,
-                        error=AgentWakeupHandoffError(
-                            "Agent wakeup changed before Run lease handoff"
-                        ),
-                    )
-                    await session.commit()
-                    return None, True, None
-
-                run_claim = await runtime_repository.claim_runnable_run(
-                    workspace_id=outbox_claim.workspace_id,
-                    run_id=run_id,
-                    worker_id=self._worker_id,
-                    lease_duration=self._run_lease_duration,
-                    max_recoveries=self._max_recoveries,
-                )
-                if run_claim is None:
-                    classification = await runtime_repository.classify_wakeup_run(
-                        workspace_id=outbox_claim.workspace_id,
-                        run_id=run_id,
-                        max_recoveries=self._max_recoveries,
-                    )
-                    consumed, settled = await self._settle_unclaimable_wakeup(
-                        classification,
-                        event=event,
-                        outbox_claim=outbox_claim,
-                        outbox_repository=outbox_repository,
-                        runtime_repository=runtime_repository,
-                    )
-                    await session.commit()
-                    return None, consumed, settled
-
-                self._validate_owned_run_claim(
-                    run_claim,
-                    workspace_id=outbox_claim.workspace_id,
-                    run_id=run_id,
-                )
-                outbox_repository.mark_processed(event)
-                await session.commit()
-                return run_claim, True, None
-            except BaseException:
-                await session.rollback()
-                raise
 
     async def _execute_claim(self, claim: RunLeaseClaim) -> AttemptOutcome:
         """Run the graph while an independent guard renews its fenced lease."""
@@ -629,51 +417,6 @@ class AgentWorker:
             await _cancel_task(graph_task)
             if not settled:
                 await self._shield_cleanup(self._release_run_lease(claim))
-
-    async def _settle_unclaimable_wakeup(
-        self,
-        classification: RunWakeupClassification,
-        *,
-        event: OutboxEvent,
-        outbox_claim: OutboxEventClaim,
-        outbox_repository: OutboxRepository,
-        runtime_repository: AgentRunRuntimeRepository,
-    ) -> tuple[bool, AgentAttemptSettlementResult | None]:
-        disposition = classification.disposition
-        if disposition in {
-            RunWakeupDisposition.ACTIVE_OR_NOT_DUE,
-            RunWakeupDisposition.TERMINAL_OR_WAITING,
-        }:
-            outbox_repository.mark_processed(event)
-            return True, None
-        if disposition is RunWakeupDisposition.MISSING:
-            outbox_repository.mark_failed(
-                event,
-                error=AgentWakeupHandoffError("Agent wakeup references a missing Run"),
-            )
-            return True, None
-        if disposition is RunWakeupDisposition.RECOVERY_EXHAUSTED:
-            settled = await runtime_repository.settle_exhausted_recovery(
-                workspace_id=classification.workspace_id,
-                run_id=classification.run_id,
-                max_recoveries=self._max_recoveries,
-            )
-            if settled is not None:
-                outbox_repository.mark_processed(event)
-                return True, settled
-        # CLAIMABLE means a concurrent lock prevented handoff; a failed
-        # exhausted reconciliation means the state changed after the snapshot.
-        # In both cases release the exact event for a later fresh classification.
-        released = await outbox_repository.release_claim(
-            event_id=outbox_claim.event_id,
-            worker_id=self._worker_id,
-            attempt_count=outbox_claim.attempt_count,
-        )
-        if not released:
-            raise AgentWakeupHandoffError(
-                "Exact Agent wakeup claim disappeared during handoff"
-            )
-        return False, None
 
     async def _settle_attempt(
         self,
@@ -969,57 +712,6 @@ class AgentWorker:
                 await session.rollback()
                 raise
 
-    async def _fail_outbox_claim(
-        self,
-        claim: OutboxEventClaim,
-        error: BaseException,
-    ) -> bool:
-        async with self._session_factory() as session:
-            _set_claim_scope(session, claim.workspace_id)
-            repository = self._outbox_repository_factory(session)
-            try:
-                event = await repository.lock_active_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                    now=datetime.now(UTC),
-                )
-                if event is None:
-                    await session.rollback()
-                    return False
-                repository.mark_failed(event, error=error)
-                await session.commit()
-                return True
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _release_outbox_claim(self, claim: OutboxEventClaim) -> bool:
-        async with self._session_factory() as session:
-            _set_claim_scope(session, claim.workspace_id)
-            repository = self._outbox_repository_factory(session)
-            try:
-                released = await repository.release_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                )
-                await session.commit()
-                return released
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _best_effort_outbox_release(self, claim: OutboxEventClaim) -> None:
-        try:
-            await self._shield_cleanup(self._release_outbox_claim(claim))
-        except Exception as error:
-            logger.warning(
-                "Agent wakeup release failed: event_id={}, error_type={}",
-                claim.event_id,
-                type(error).__name__,
-            )
-
     def _validate_owned_run_claim(
         self,
         claim: RunLeaseClaim,
@@ -1028,15 +720,15 @@ class AgentWorker:
         run_id: str | None = None,
     ) -> None:
         if claim.worker_id != self._worker_id or claim.attempt_count < 1:
-            raise AgentWakeupHandoffError(
+            raise AgentRunLeaseLostError(
                 "Run repository returned a foreign or invalid fencing identity"
             )
         if workspace_id is not None and claim.workspace_id != workspace_id:
-            raise AgentWakeupHandoffError(
+            raise AgentRunLeaseLostError(
                 "Run repository returned a cross-workspace lease claim"
             )
         if run_id is not None and claim.run_id != run_id:
-            raise AgentWakeupHandoffError(
+            raise AgentRunLeaseLostError(
                 "Run repository returned a lease for a different Run"
             )
 
@@ -1044,37 +736,6 @@ class AgentWorker:
     async def _shield_cleanup(cleanup: Awaitable[object]) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
-
-
-def _validate_wakeup(claim: OutboxEventClaim) -> str:
-    run_id = claim.payload.get("run_id")
-    if (
-        claim.event_type != OutboxEventType.AGENT_RUN_WAKEUP.value
-        or claim.aggregate_type != _AGENT_RUN_AGGREGATE_TYPE
-        or not claim.workspace_id
-        or not isinstance(run_id, str)
-        or not run_id
-        or claim.aggregate_id != run_id
-    ):
-        raise InvalidAgentRunWakeupError(
-            "Agent wakeup requires matching workspace, aggregate, and payload Run IDs"
-        )
-    return run_id
-
-
-def _locked_wakeup_matches(
-    event: OutboxEvent,
-    claim: OutboxEventClaim,
-    *,
-    run_id: str,
-) -> bool:
-    return (
-        event.workspace_id == claim.workspace_id
-        and event.event_type == OutboxEventType.AGENT_RUN_WAKEUP.value
-        and event.aggregate_type == _AGENT_RUN_AGGREGATE_TYPE
-        and event.aggregate_id == run_id
-        and event.payload.get("run_id") == run_id
-    )
 
 
 def _set_claim_scope(session: AsyncSession, workspace_id: str) -> None:
@@ -1099,8 +760,6 @@ __all__ = [
     "AgentRunCancellationRequestedError",
     "AgentRunLeaseLostError",
     "AgentRunRuntimeRepository",
-    "AgentWakeupHandoffError",
     "AgentWorker",
     "GraphAttemptRunner",
-    "InvalidAgentRunWakeupError",
 ]

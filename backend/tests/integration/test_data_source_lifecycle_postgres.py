@@ -23,13 +23,11 @@ from artifex.models.identity import Organization, Workspace
 from artifex.models.import_task import ImportTask, ImportTaskItem
 from artifex.models.job import Job, JobVersion
 from artifex.models.occupation_field import OccupationField
-from artifex.models.outbox import OutboxEvent
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.source_discovery import JobSourceBinding
 from artifex.storage.postgres import create_postgres_engine
 from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
@@ -42,11 +40,14 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 
@@ -249,7 +250,6 @@ def test_archive_restore_and_delete_source_owned_job_transactionally() -> None:
                         DataSourceRepository(session),
                         session,
                         SourceDiscoveryRepository(session),
-                        OutboxRepository(session),
                     )
                     archived = await service.archive(source_id)
                     await session.flush()
@@ -372,28 +372,6 @@ def test_archive_restore_and_delete_source_owned_job_transactionally() -> None:
                             )
                         )
                         is None
-                    )
-                    # 归档 → 恢复 → 删除各落一条主事件；发布/归档类事件还会各带一条
-                    # 检索索引伴生事件（job.retrieval.updated / job.retrieval.deleted）。
-                    job_event_types = list(
-                        await session.scalars(
-                            select(OutboxEvent.event_type)
-                            .where(
-                                OutboxEvent.aggregate_type == "job",
-                                OutboxEvent.aggregate_id == job_id,
-                            )
-                            .order_by(OutboxEvent.created_at, OutboxEvent.event_type)
-                        )
-                    )
-                    assert sorted(job_event_types) == sorted(
-                        [
-                            "job.archived",
-                            "job.retrieval.deleted",
-                            "job.published",
-                            "job.retrieval.updated",
-                            "job.archived",
-                            "job.retrieval.deleted",
-                        ]
                     )
                 finally:
                     await session.close()

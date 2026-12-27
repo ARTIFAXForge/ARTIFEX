@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
+import re
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -30,6 +32,7 @@ from artifex.models.job_comprehensive_quality import (
     JobEmbeddingProjectionState,
 )
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.storage.postgres.sql_dialect import is_mysql
 
 
 _CONTENT_RELATION_INSERT_BATCH_SIZE = 200
@@ -158,19 +161,27 @@ class JobComprehensiveQualityRepository:
     ) -> LexicalIndexSnapshot:
         state_identity = f"{workspace_id}\x1f{PROJECTION_VERSION}"
         state_id = f"jdlexstate_{sha256(state_identity.encode()).hexdigest()[:24]}"
-        await self._session.execute(
-            postgres_insert(JobContentLexicalIndexState)
-            .values(
-                workspace_id=workspace_id,
-                lexical_index_state_id=state_id,
-                projection_version=PROJECTION_VERSION,
-                index_revision=0,
-                record_count=0,
+        state_values = {
+            "workspace_id": workspace_id,
+            "lexical_index_state_id": state_id,
+            "projection_version": PROJECTION_VERSION,
+            "index_revision": 0,
+            "record_count": 0,
+        }
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(JobContentLexicalIndexState)
+                .prefix_with("IGNORE")
+                .values(**state_values)
             )
-            .on_conflict_do_nothing(
-                constraint="uq_job_content_lexical_index_states_version"
+        else:
+            await self._session.execute(
+                postgres_insert(JobContentLexicalIndexState)
+                .values(**state_values)
+                .on_conflict_do_nothing(
+                    constraint="uq_job_content_lexical_index_states_version"
+                )
             )
-        )
         state = await self._session.scalar(
             select(JobContentLexicalIndexState)
             .where(
@@ -258,6 +269,14 @@ class JobComprehensiveQualityRepository:
             raise ValueError("candidate_limit 必须为正数")
         if not 0 < trigram_threshold <= 1:
             raise ValueError("trigram_threshold 必须在 (0, 1] 范围内")
+        if is_mysql(self._session):
+            return await self._recall_lexical_candidates_mysql(
+                target=target,
+                projection=projection,
+                created_before=created_before,
+                candidate_limit=candidate_limit,
+                trigram_threshold=trigram_threshold,
+            )
         state_row = (
             await self._session.execute(
                 select(
@@ -358,6 +377,99 @@ class JobComprehensiveQualityRepository:
             index=_lexical_index_snapshot(state),
         )
 
+    async def _recall_lexical_candidates_mysql(
+        self,
+        *,
+        target: ContentCorpusRecord,
+        projection: ContentProjection,
+        created_before: datetime,
+        candidate_limit: int,
+        trigram_threshold: float,
+    ) -> LexicalCandidateRecall:
+        state = await self._session.scalar(
+            select(JobContentLexicalIndexState).where(
+                JobContentLexicalIndexState.projection_version == PROJECTION_VERSION
+            )
+        )
+        if state is None:
+            raise RuntimeError("JD lexical index state 不存在，请先执行数据库迁移")
+        rows = (
+            await self._session.execute(
+                select(
+                    RawJobPosting.raw_posting_id,
+                    RawJobPosting.source_id,
+                    RawJobPosting.title,
+                    RawJobPosting.company,
+                    RawJobPosting.location,
+                    RawJobPosting.published_at,
+                    RawJobPosting.collected_at,
+                    CleanedJobPosting.canonical_raw_posting_id,
+                    CleanedJobPosting.content_hash,
+                    CleanedJobPosting.cleaning_result,
+                    JobContentLexicalProjection.projection_text,
+                )
+                .select_from(JobContentLexicalProjection)
+                .join(
+                    RawJobPosting,
+                    and_(
+                        RawJobPosting.workspace_id
+                        == JobContentLexicalProjection.workspace_id,
+                        RawJobPosting.raw_posting_id
+                        == JobContentLexicalProjection.raw_posting_id,
+                    ),
+                )
+                .join(
+                    CleanedJobPosting,
+                    and_(
+                        CleanedJobPosting.workspace_id
+                        == JobContentLexicalProjection.workspace_id,
+                        CleanedJobPosting.raw_posting_id
+                        == JobContentLexicalProjection.raw_posting_id,
+                    ),
+                )
+                .where(
+                    JobContentLexicalProjection.projection_version
+                    == PROJECTION_VERSION,
+                    JobContentLexicalProjection.index_revision
+                    <= state.index_revision,
+                    JobContentLexicalProjection.indexed_at <= created_before,
+                    JobContentLexicalProjection.raw_posting_id
+                    != target.raw_posting_id,
+                    RawJobPosting.source_id != target.source_id,
+                    CleanedJobPosting.created_at <= created_before,
+                )
+            )
+        ).all()
+        target_trigrams = _trigram_shingles(projection.projection_text)
+        scored: list[tuple[float, Any]] = []
+        for row in rows:
+            similarity = _trigram_jaccard(
+                target_trigrams,
+                _trigram_shingles(row.projection_text),
+            )
+            if similarity >= trigram_threshold:
+                scored.append((similarity, row))
+        scored.sort(key=lambda item: (-item[0], item[1].raw_posting_id))
+        candidates = tuple(
+            ContentCorpusRecord(
+                raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
+                title=row.title,
+                company=row.company,
+                location=row.location,
+                published_at=row.published_at,
+                collected_at=row.collected_at,
+                canonical_raw_posting_id=row.canonical_raw_posting_id,
+                cleaned_content_hash=row.content_hash,
+                cleaning_result=row.cleaning_result,
+            )
+            for _, row in scored[:candidate_limit]
+        )
+        return LexicalCandidateRecall(
+            candidates=candidates,
+            index=_lexical_index_snapshot(state),
+        )
+
     async def ensure_corpus_snapshot(
         self,
         snapshot: JobContentCorpusSnapshot,
@@ -367,6 +479,13 @@ class JobComprehensiveQualityRepository:
             for column in JobContentCorpusSnapshot.__table__.columns
             if column.name != "created_at"
         }
+        if is_mysql(self._session):
+            result = await self._session.execute(
+                mysql_insert(JobContentCorpusSnapshot)
+                .prefix_with("IGNORE")
+                .values(**snapshot_values)
+            )
+            return int(result.rowcount or 0) > 0
         inserted_snapshot_id = await self._session.scalar(
             postgres_insert(JobContentCorpusSnapshot)
             .values(**snapshot_values)
@@ -390,11 +509,18 @@ class JobComprehensiveQualityRepository:
             }
             for member in members
         ]
-        await self._session.execute(
-            postgres_insert(JobContentCorpusMember)
-            .values(member_values)
-            .on_conflict_do_nothing()
-        )
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(JobContentCorpusMember)
+                .prefix_with("IGNORE")
+                .values(member_values)
+            )
+        else:
+            await self._session.execute(
+                postgres_insert(JobContentCorpusMember)
+                .values(member_values)
+                .on_conflict_do_nothing()
+            )
 
     async def ensure_corpus_and_relations(
         self,
@@ -505,9 +631,18 @@ class JobComprehensiveQualityRepository:
         values = tuple(values_by_identity.values())
         inserted = 0
         for offset in range(0, len(values), _CONTENT_RELATION_INSERT_BATCH_SIZE):
+            batch = values[offset : offset + _CONTENT_RELATION_INSERT_BATCH_SIZE]
+            if is_mysql(self._session):
+                result = await self._session.execute(
+                    mysql_insert(JobContentRelation)
+                    .prefix_with("IGNORE")
+                    .values(batch)
+                )
+                inserted += max(int(result.rowcount or 0), 0)
+                continue
             statement = (
                 postgres_insert(JobContentRelation)
-                .values(values[offset : offset + _CONTENT_RELATION_INSERT_BATCH_SIZE])
+                .values(batch)
                 .on_conflict_do_nothing(
                     constraint="uq_job_content_relations_pair_detector_corpus"
                 )
@@ -554,9 +689,21 @@ class JobComprehensiveQualityRepository:
         values = tuple(values_by_identity.values())
         updated_at = datetime.now(UTC)
         for offset in range(0, len(values), _EMBEDDING_STATE_UPSERT_BATCH_SIZE):
-            statement = postgres_insert(JobEmbeddingProjectionState).values(
-                values[offset : offset + _EMBEDDING_STATE_UPSERT_BATCH_SIZE]
-            )
+            batch = values[offset : offset + _EMBEDDING_STATE_UPSERT_BATCH_SIZE]
+            if is_mysql(self._session):
+                statement = mysql_insert(JobEmbeddingProjectionState).values(batch)
+                statement = statement.on_duplicate_key_update(
+                    projection_hash=statement.inserted.projection_hash,
+                    qdrant_collection=statement.inserted.qdrant_collection,
+                    qdrant_point_id=statement.inserted.qdrant_point_id,
+                    projection_status=statement.inserted.projection_status,
+                    indexed_at=statement.inserted.indexed_at,
+                    last_error_code=statement.inserted.last_error_code,
+                    updated_at=updated_at,
+                )
+                await self._session.execute(statement)
+                continue
+            statement = postgres_insert(JobEmbeddingProjectionState).values(batch)
             statement = statement.on_conflict_do_update(
                 constraint="uq_job_embedding_projection_states_projection",
                 set_={
@@ -715,6 +862,25 @@ class JobComprehensiveQualityRepository:
                 )
             )
         return tuple(details), total
+
+
+_LEXICAL_SPACE_RE = re.compile(r"[^0-9a-z\u3400-\u9fff]+")
+
+
+def _trigram_shingles(value: str) -> set[str]:
+    normalized = _LEXICAL_SPACE_RE.sub(" ", value.lower())
+    trigrams: set[str] = set()
+    for word in normalized.split():
+        padded = f"  {word} "
+        trigrams.update(
+            padded[index : index + 3] for index in range(len(padded) - 2)
+        )
+    return trigrams
+
+
+def _trigram_jaccard(left: set[str], right: set[str]) -> float:
+    union = left | right
+    return len(left & right) / len(union) if union else 1.0
 
 
 def _lexical_index_snapshot(

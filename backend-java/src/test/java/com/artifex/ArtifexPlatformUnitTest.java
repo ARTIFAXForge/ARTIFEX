@@ -1,21 +1,20 @@
 package com.artifex;
 
+import com.artifex.cdc.CanalBinlogMessage;
+import com.artifex.cdc.CdcCheckpointRepository;
+import com.artifex.cdc.IncrementalAggregationRepository;
+import com.artifex.cdc.IncrementalAggregationService;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.config.ArtifexProperties;
 import com.artifex.domain.evaluation.EvaluationConcurrencyGuard;
 import com.artifex.domain.graphs.Neo4jGraphRepository;
 import com.artifex.domain.imports.ImportStateMachine;
-import com.artifex.outbox.KafkaProjectionConsumer;
-import com.artifex.outbox.OutboxEventRecord;
-import com.artifex.outbox.OutboxRelayScheduler;
-import com.artifex.outbox.OutboxRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
-import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -40,8 +42,8 @@ class ArtifexPlatformUnitTest {
                 new ArtifexProperties.AuthProperties("dev_auto_login", "artifex_session", "ws_default", "org_default", 60, true),
                 new ArtifexProperties.RedisProperties(false, "127.0.0.1", 6379, "", 300, 60),
                 new ArtifexProperties.Neo4jProperties(false, "bolt://127.0.0.1:7687", "neo4j", "neo4j", "neo4j", "."),
-                new ArtifexProperties.KafkaProperties(false, "artifex.graph.events", "artifex.retrieval.events", "artifex.graph.events.DLQ", "artifex-graph-projector"),
-                new ArtifexProperties.OutboxProperties(false, 500, 100, 120),
+                new ArtifexProperties.KafkaProperties(false, "artifex.canal.binlog", "artifex.canal.binlog.DLQ", "artifex-cdc-aggregator"),
+                new ArtifexProperties.CdcProperties(true, "artifex", 200, 3, false),
                 new ArtifexProperties.EvaluationProperties(globalMax, wsMax, 600),
                 new ArtifexProperties.PythonBackendProperties("http://127.0.0.1:8000", 2000, 10000)
         );
@@ -110,18 +112,15 @@ class ArtifexPlatformUnitTest {
             }
         }
 
-        // Workspace cap is 4; exactly 4 succeed and 46 are rate-limited.
         assertThat(acquired.get()).isEqualTo(4);
         assertThat(rejected.get()).isEqualTo(46);
 
-        // Releasing permits frees capacity immediately.
         for (String runId : acquiredRunIds) {
             guard.release(runId);
         }
         assertThat(guard.tryAcquire("ws_default", "evalrun_after_release").acquired()).isTrue();
         guard.release("evalrun_after_release");
 
-        // Idempotency-Key deduplication across 10 concurrent callers creates only 1 run.
         AtomicInteger creations = new AtomicInteger();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Callable<String>> idemTasks = new ArrayList<>();
@@ -145,55 +144,120 @@ class ArtifexPlatformUnitTest {
     }
 
     @Test
-    void kafkaProjectionConsumerEnforcesStrictIdempotencyOnRedelivery() {
-        OutboxRepository outboxRepo = mock(OutboxRepository.class);
+    void canalIncrementalAggregationEnforcesStrictIdempotencyOnRedelivery() {
+        CdcCheckpointRepository checkpointRepo = mock(CdcCheckpointRepository.class);
+        IncrementalAggregationRepository aggRepo = mock(IncrementalAggregationRepository.class);
         Neo4jGraphRepository neo4jRepo = mock(Neo4jGraphRepository.class);
         ArtifexCacheService cache = mock(ArtifexCacheService.class);
         ArtifexProperties props = defaultProps(12, 4);
 
-        KafkaProjectionConsumer consumer = new KafkaProjectionConsumer(
-                outboxRepo, neo4jRepo, cache, props, new ObjectMapper(), new SimpleMeterRegistry()
-        );
-
-        OutboxEventRecord event = new OutboxEventRecord(
-                "evt_idem_1",
-                "ws_default",
-                "job.published",
-                "job",
-                "job_123",
-                Map.of("job_id", "job_123", "job_version_id", "jobv_123"),
-                0,
-                1,
-                Instant.now()
-        );
-
-        when(outboxRepo.isAlreadyConsumed("artifex-graph-projector", "evt_idem_1"))
-                .thenReturn(false, true, true);
-        when(outboxRepo.loadPublishedJobProjection("ws_default", "jobv_123"))
+        when(neo4jRepo.isAvailable()).thenReturn(true);
+        when(checkpointRepo.tryMarkConsumed(
+                eq("artifex-cdc-aggregator"),
+                anyString(),
+                eq("jobs"),
+                eq("INSERT"),
+                eq("mysql-bin.000001"),
+                eq(4096L),
+                any()
+        )).thenReturn(true, false, false);
+        when(checkpointRepo.loadPublishedJobProjectionByJobId("ws_default", "job_123"))
                 .thenReturn(Optional.of(Map.of("job_id", "job_123")));
-        when(outboxRepo.tryMarkConsumed("artifex-graph-projector", "evt_idem_1", "job.published"))
-                .thenReturn(true);
 
-        // Redeliver the exact same event_id 3 times
-        assertThat(consumer.processEvent(event)).isTrue();
-        assertThat(consumer.processEvent(event)).isFalse();
-        assertThat(consumer.processEvent(event)).isFalse();
+        IncrementalAggregationService service = new IncrementalAggregationService(
+                checkpointRepo, aggRepo, neo4jRepo, cache, props, new SimpleMeterRegistry()
+        );
 
-        // Neo4j write and cache eviction executed strictly ONCE
+        CanalBinlogMessage msg = new CanalBinlogMessage(
+                101L,
+                "artifex",
+                "jobs",
+                "INSERT",
+                1735290000000L,
+                1735290000050L,
+                false,
+                List.of("job_id"),
+                List.of(Map.of(
+                        "job_id", "job_123",
+                        "workspace_id", "ws_default",
+                        "field", "backend_engineering",
+                        "level", "senior",
+                        "status", "published"
+                )),
+                null,
+                "mysql-bin.000001",
+                4096L,
+                "uuid:101"
+        );
+
+        // Redeliver the exact same Canal binlog message 3 times
+        var r1 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
+        var r2 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
+        var r3 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
+
+        assertThat(r1.appliedRows()).isEqualTo(1);
+        assertThat(r2.appliedRows()).isEqualTo(0);
+        assertThat(r2.skippedDuplicates()).isEqualTo(1);
+        assertThat(r3.skippedDuplicates()).isEqualTo(1);
+
+        // Delta applied and Neo4j projection synced strictly ONCE
+        verify(aggRepo, times(1)).applyWorkspaceSummaryDelta(
+                "ws_default", 1, 1, 0, 0, 0, "mysql-bin.000001", 4096L
+        );
+        verify(aggRepo, times(1)).applyFieldJobStatsDelta(
+                "ws_default", "backend_engineering", "senior", 1, 1
+        );
         verify(neo4jRepo, times(1)).replaceJobProjectionsBatch(any());
         verify(cache, times(1)).evictJobCaches("ws_default", "job_123");
     }
 
     @Test
-    void outboxRelayRoutesGraphAndRetrievalTopicsCorrectly() {
-        OutboxRepository repo = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        ObjectProvider<org.springframework.kafka.core.KafkaTemplate<String, String>> kt = mock(ObjectProvider.class);
-        OutboxRelayScheduler relay = new OutboxRelayScheduler(
-                repo, kt, defaultProps(12, 4), new ObjectMapper(), new SimpleMeterRegistry()
+    void canalJobUpdateAndSkillWeightDeltaComputedAccurately() {
+        CdcCheckpointRepository checkpointRepo = mock(CdcCheckpointRepository.class);
+        IncrementalAggregationRepository aggRepo = mock(IncrementalAggregationRepository.class);
+        Neo4jGraphRepository neo4jRepo = mock(Neo4jGraphRepository.class);
+        ArtifexCacheService cache = mock(ArtifexCacheService.class);
+        ArtifexProperties props = defaultProps(12, 4);
+
+        when(checkpointRepo.tryMarkConsumed(anyString(), anyString(), anyString(), anyString(), any(), any(), any()))
+                .thenReturn(true);
+        when(aggRepo.loadSkillMeta("ws_default", "skill_java"))
+                .thenReturn(Optional.of(Map.of("name", "Java 21", "category", "software_development")));
+
+        IncrementalAggregationService service = new IncrementalAggregationService(
+                checkpointRepo, aggRepo, neo4jRepo, cache, props, new SimpleMeterRegistry()
         );
-        assertThat(relay.resolveTopic("job.published")).isEqualTo("artifex.graph.events");
-        assertThat(relay.resolveTopic("skill.merged")).isEqualTo("artifex.graph.events");
-        assertThat(relay.resolveTopic("job.retrieval.updated")).isEqualTo("artifex.retrieval.events");
+
+        // Job status transition draft -> published and field change
+        CanalBinlogMessage jobUpdate = new CanalBinlogMessage(
+                102L, "artifex", "jobs", "UPDATE", 1735290001000L, 1735290001010L, false,
+                List.of("job_id"),
+                List.of(Map.of("job_id", "job_200", "workspace_id", "ws_default", "field", "ai_ml_engineering", "level", "senior", "status", "published")),
+                List.of(Map.of("field", "backend_engineering", "status", "draft")),
+                "mysql-bin.000001", 8192L, "uuid:102"
+        );
+        service.processMessage(jobUpdate, "artifex.canal.binlog", 0, 11L);
+
+        verify(aggRepo).applyWorkspaceSummaryDelta("ws_default", 1, 0, 0, 0, 0, "mysql-bin.000001", 8192L);
+        verify(aggRepo).applyFieldJobStatsDelta("ws_default", "backend_engineering", "senior", 0, -1);
+        verify(aggRepo).applyFieldJobStatsDelta("ws_default", "ai_ml_engineering", "senior", 1, 1);
+
+        // Skill edge weight update 0.6000 -> 0.8500 => delta +0.2500
+        CanalBinlogMessage skillUpdate = new CanalBinlogMessage(
+                103L, "artifex", "job_version_skills", "UPDATE", 1735290002000L, 1735290002010L, false,
+                List.of("job_version_skill_id"),
+                List.of(Map.of("job_version_skill_id", "jvs_1", "workspace_id", "ws_default", "job_version_id", "jobv_200", "skill_id", "skill_java", "weight", "0.8500")),
+                List.of(Map.of("weight", "0.6000")),
+                "mysql-bin.000001", 9000L, "uuid:103"
+        );
+        service.processMessage(skillUpdate, "artifex.canal.binlog", 0, 12L);
+
+        verify(aggRepo).applySkillDemandDelta(
+                eq("ws_default"), eq("skill_java"), eq("Java 21"), eq("software_development"),
+                eq(0L), eq(new BigDecimal("0.2500")), eq(0L)
+        );
+        verify(checkpointRepo, times(2)).upsertCheckpoint(
+                anyString(), anyString(), anyInt(), anyLong(), any(), any(), any(), any(), eq(1)
+        );
     }
 }

@@ -9,7 +9,11 @@ from artifex.storage.postgres.evidence_retrieval import (
     EvidenceRetrievalRepository,
     EvidenceRow,
 )
-from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceRow
+from artifex.storage.qdrant.evidence import (
+    DenseEvidenceRetriever,
+    DenseEvidenceRow,
+    SparseBm25EvidenceRetriever,
+)
 from artifex.rag.telemetry import RetrievalTelemetry
 
 logger = logging.getLogger(__name__)
@@ -47,9 +51,9 @@ class HybridSearchResult:
 
 
 class HybridEvidenceRetriever:
-    """Combine authoritative sparse retrieval and derived dense retrieval.
+    """Combine Qdrant sparse BM25 and dense retrieval branches with RRF.
 
-    Both branches return PostgreSQL-hydrated rows, so fusion never trusts a
+    Both branches return database-hydrated rows, so fusion never trusts a
     Qdrant payload directly and does not repeat the same hydration query.
     """
 
@@ -58,6 +62,7 @@ class HybridEvidenceRetriever:
         repository: EvidenceRetrievalRepository,
         dense_retriever: DenseEvidenceRetriever,
         *,
+        sparse_retriever: SparseBm25EvidenceRetriever | None = None,
         sparse_top_k: int = 20,
         dense_top_k: int = 20,
         rrf_k: int = 60,
@@ -73,6 +78,7 @@ class HybridEvidenceRetriever:
         if sparse_anchor_k < 0:
             raise ValueError("hybrid sparse anchor must be non-negative")
         self._repository = repository
+        self._sparse_retriever = sparse_retriever
         self._dense_retriever = dense_retriever
         self._sparse_top_k = sparse_top_k
         self._dense_top_k = dense_top_k
@@ -94,15 +100,20 @@ class HybridEvidenceRetriever:
         # SQLAlchemy does not permit concurrent provisioning/execute calls on
         # one session; run the independent remote/database phases in order so
         # a healthy dense branch is not falsely downgraded to sparse_only.
-        try:
-            sparse_result = await self._repository.search(
-                workspace_id=workspace_id,
-                query=query,
-                top_k=self._sparse_top_k,
-                version_id=version_id,
+        if self._sparse_retriever is None:
+            sparse_result: object = RuntimeError(
+                "sparse BM25 retriever is not configured"
             )
-        except Exception as error:
-            sparse_result = error
+        else:
+            try:
+                sparse_result = await self._sparse_retriever.search(
+                    workspace_id=workspace_id,
+                    query=query,
+                    top_k=self._sparse_top_k,
+                    version_id=version_id,
+                )
+            except Exception as error:
+                sparse_result = error
         release_read = getattr(self._repository, "release_read_transaction", None)
         if callable(release_read):
             try:

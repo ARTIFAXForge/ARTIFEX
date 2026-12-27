@@ -15,15 +15,15 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Enforces automatic workspace_id tenant isolation on every MyBatis-Plus query,
- * matching backend/src/artifex/storage/postgres/workspace_scope.py.
+ * Enforces automatic workspace_id tenant isolation on every MyBatis-Plus query
+ * against MySQL 8.4 (InnoDB).
  */
 @Configuration
 public class MyBatisPlusConfig {
 
     /**
-     * Global tables verified directly against PostgreSQL information_schema
-     * that do NOT carry a workspace_id column (plus new Kafka idempotency/DLQ tables).
+     * Global tables in MySQL that do NOT carry a workspace_id column
+     * (plus CDC idempotency/checkpoint/DLQ tables).
      */
     public static final Set<String> GLOBAL_IGNORED_TABLES = Set.of(
             "alembic_version",
@@ -31,11 +31,13 @@ public class MyBatisPlusConfig {
             "auth_identities",
             "auth_login_throttles",
             "auth_sessions",
+            "cdc_consumed_events",
+            "cdc_consumer_checkpoints",
+            "cdc_dlq_events",
             "checkpoint_blobs",
             "checkpoint_migrations",
             "checkpoint_writes",
             "checkpoints",
-            "consumed_events",
             "ecosystem_semantic_cache",
             "ecosystem_skill_candidate_evidence",
             "ecosystem_skill_candidate_topics",
@@ -55,7 +57,6 @@ public class MyBatisPlusConfig {
             "organization_creation_idempotency",
             "organization_memberships",
             "organizations",
-            "outbox_dlq_events",
             "sso_oauth_states",
             "user_avatars",
             "users",
@@ -84,7 +85,7 @@ public class MyBatisPlusConfig {
                 if (tableName == null) {
                     return true;
                 }
-                String normalized = tableName.replace("\"", "").toLowerCase(Locale.ROOT);
+                String normalized = tableName.replace("`", "").replace("\"", "").toLowerCase(Locale.ROOT);
                 int dot = normalized.lastIndexOf('.');
                 if (dot >= 0) {
                     normalized = normalized.substring(dot + 1);
@@ -92,7 +93,7 @@ public class MyBatisPlusConfig {
                 return GLOBAL_IGNORED_TABLES.contains(normalized);
             }
         }));
-        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.POSTGRE_SQL));
+        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         return interceptor;
     }
 }

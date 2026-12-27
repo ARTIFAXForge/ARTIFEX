@@ -6,12 +6,14 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.evolution.ecosystem_skill_candidates import (
     EcosystemSkillCandidateRecord,
 )
+from artifex.storage.postgres.sql_dialect import is_mysql
 from artifex.models.ecosystem_skill_candidate import (
     EcosystemSkillCandidate,
     EcosystemSkillCandidateEvidence,
@@ -113,11 +115,19 @@ class EcosystemSkillCandidateRepository:
             for evidence_id in item.evidence_ids
         ]
         if evidence_values:
-            await self._session.execute(
-                insert(EcosystemSkillCandidateEvidence)
-                .values(evidence_values)
-                .on_conflict_do_nothing()
-            )
+            if is_mysql(self._session):
+                statement = (
+                    mysql_insert(EcosystemSkillCandidateEvidence)
+                    .prefix_with("IGNORE")
+                    .values(evidence_values)
+                )
+            else:
+                statement = (
+                    insert(EcosystemSkillCandidateEvidence)
+                    .values(evidence_values)
+                    .on_conflict_do_nothing()
+                )
+            await self._session.execute(statement)
         topic_values = [
             {
                 "candidate_id": item.candidate_id,
@@ -127,11 +137,19 @@ class EcosystemSkillCandidateRepository:
             for topic_id in item.topic_ids
         ]
         if topic_values:
-            await self._session.execute(
-                insert(EcosystemSkillCandidateTopic)
-                .values(topic_values)
-                .on_conflict_do_nothing()
-            )
+            if is_mysql(self._session):
+                statement = (
+                    mysql_insert(EcosystemSkillCandidateTopic)
+                    .prefix_with("IGNORE")
+                    .values(topic_values)
+                )
+            else:
+                statement = (
+                    insert(EcosystemSkillCandidateTopic)
+                    .values(topic_values)
+                    .on_conflict_do_nothing()
+                )
+            await self._session.execute(statement)
 
     async def get_verified(
         self,

@@ -6,12 +6,14 @@ from typing import Mapping, Sequence
 
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobSkillEvidence, JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -171,6 +173,11 @@ class SkillRepository:
 
     async def try_lock_resolution_run(self) -> bool:
         """Prevent a manual merge from overlapping a global resolution run."""
+        if is_mysql(self._session):
+            holder = await self._session.scalar(
+                text("SELECT IS_USED_LOCK('skill-resolution-run')")
+            )
+            return holder is None
         return bool(await self._session.scalar(_TRY_LOCK_SKILL_RESOLUTION_RUN))
 
     async def merge_skills(
@@ -235,7 +242,10 @@ class SkillRepository:
         skill_ids: Sequence[str],
     ) -> tuple[Skill, ...]:
         """Serialize merges, then lock all names before the related Skill rows."""
-        await self._session.execute(_LOCK_SKILL_MERGE)
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, ["skill-merge"])
+        else:
+            await self._session.execute(_LOCK_SKILL_MERGE)
         canonical_names = set(
             (
                 await self._session.scalars(
@@ -497,9 +507,18 @@ class SkillRepository:
         )
         migrated = 0
         for offset in range(0, len(values), _EVIDENCE_MOVE_BATCH_SIZE):
+            batch = values[offset : offset + _EVIDENCE_MOVE_BATCH_SIZE]
+            if is_mysql(self._session):
+                result = await self._session.execute(
+                    mysql_insert(JobSkillEvidence)
+                    .prefix_with("IGNORE")
+                    .values(batch)
+                )
+                migrated += max(int(result.rowcount or 0), 0)
+                continue
             result = await self._session.execute(
                 insert(JobSkillEvidence)
-                .values(values[offset : offset + _EVIDENCE_MOVE_BATCH_SIZE])
+                .values(batch)
                 .on_conflict_do_nothing()
                 .returning(
                     JobSkillEvidence.job_version_skill_id,

@@ -3,6 +3,7 @@ from collections.abc import Iterable
 from sqlalchemy import String, column, func, literal, select, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -19,6 +20,11 @@ async def lock_skill_names(
         f"{workspace_id}:{normalized_name}"
         for normalized_name in sorted(set(normalized_names))
     )
+    if is_mysql(session):
+        await acquire_transaction_locks(
+            session, (f"skill-name:{name}" for name in scoped_names)
+        )
+        return
     for offset in range(0, len(scoped_names), _SKILL_NAME_LOCK_BATCH_SIZE):
         lock_rows = values(
             column("normalized_name", String),

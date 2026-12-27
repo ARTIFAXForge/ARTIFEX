@@ -30,7 +30,10 @@ from artifex.rag.telemetry import RetrievalTelemetry
 
 
 COLLECTION_NAME = "artifex_evidence"
-EMBEDDING_VERSION = "phase2-qdrant-v1"
+EMBEDDING_VERSION = "phase3-qdrant-bm25-v2"
+DENSE_VECTOR_NAME = "dense"
+SPARSE_BM25_VECTOR_NAME = "bm25"
+BM25_MODEL_NAME = "Qdrant/bm25"
 
 
 class DenseEvidenceUnavailable(RuntimeError):
@@ -102,18 +105,42 @@ class EvidenceQdrantIndexManager:
         if not exists:
             await self.client.create_collection(
                 collection_name=self.collection_name,
-                vectors_config=qdrant_models.VectorParams(
-                    size=self.dimension, distance=qdrant_models.Distance.COSINE
-                ),
+                vectors_config={
+                    DENSE_VECTOR_NAME: qdrant_models.VectorParams(
+                        size=self.dimension,
+                        distance=qdrant_models.Distance.COSINE,
+                    )
+                },
+                sparse_vectors_config={
+                    SPARSE_BM25_VECTOR_NAME: qdrant_models.SparseVectorParams(
+                        modifier=qdrant_models.Modifier.IDF,
+                    )
+                },
                 on_disk_payload=True,
             )
         info = await self.client.get_collection(self.collection_name)
-        config = info.config.params.vectors
+        raw_vectors = info.config.params.vectors
+        config = (
+            raw_vectors.get(DENSE_VECTOR_NAME)
+            if isinstance(raw_vectors, dict)
+            else raw_vectors
+        )
         size = getattr(config, "size", None)
         distance = getattr(config, "distance", None)
         if size != self.dimension or distance != qdrant_models.Distance.COSINE:
             raise DenseEvidenceUnavailable(
                 f"Qdrant collection dimension/distance mismatch: expected {self.dimension}/COSINE, got {size}/{distance}"
+            )
+        raw_sparse = getattr(info.config.params, "sparse_vectors", None) or {}
+        sparse_config = (
+            raw_sparse.get(SPARSE_BM25_VECTOR_NAME)
+            if isinstance(raw_sparse, dict)
+            else None
+        )
+        if sparse_config is None:
+            raise DenseEvidenceUnavailable(
+                "Qdrant collection is missing the sparse BM25 vector config; "
+                "rebuild the collection with Qdrant v1.21.0+"
             )
         for field in ("workspace_id", "version_id", "status", "embedding_model"):
             try:
@@ -219,7 +246,7 @@ class EvidenceVectorProjectionBuilder:
                 points = await self._client.retrieve(
                     collection_name=self._collection_name,
                     ids=[
-                        _point_id(evidence_id)
+                        _point_id(workspace_id, evidence_id)
                         for evidence_id in managed_ids[
                             offset : offset + self._batch_size
                         ]
@@ -251,6 +278,7 @@ class EvidenceVectorProjectionBuilder:
     async def delete_evidence(
         self,
         *,
+        workspace_id: str,
         evidence_ids: list[str],
     ) -> int:
         normalized = tuple(dict.fromkeys(item for item in evidence_ids if item))
@@ -261,7 +289,7 @@ class EvidenceVectorProjectionBuilder:
         await self._client.delete(
             collection_name=self._collection_name,
             points_selector=qdrant_models.PointIdsList(
-                points=[_point_id(evidence_id) for evidence_id in normalized]
+                points=[_point_id(workspace_id, evidence_id) for evidence_id in normalized]
             ),
             wait=True,
         )
@@ -282,7 +310,7 @@ class EvidenceVectorProjectionBuilder:
                 points = await self._client.retrieve(
                     collection_name=self._collection_name,
                     ids=[
-                        _point_id(row.evidence_id)
+                        _point_id(workspace_id, row.evidence_id)
                         for row in rows[offset : offset + self._batch_size]
                     ],
                     with_payload=True,
@@ -328,14 +356,22 @@ class EvidenceVectorProjectionBuilder:
                         collection_name=self._collection_name,
                         points=[
                             qdrant_models.PointStruct(
-                                id=_point_id(row.evidence_id),
-                                vector=vector,
+                                id=_point_id(workspace_id, row.evidence_id),
+                                vector={
+                                    DENSE_VECTOR_NAME: vector,
+                                    SPARSE_BM25_VECTOR_NAME: qdrant_models.Document(
+                                        text=row.search_text,
+                                        model=BM25_MODEL_NAME,
+                                    ),
+                                },
                                 payload={
                                     "workspace_id": workspace_id,
                                     "evidence_id": row.evidence_id,
                                     "version_id": row.version_id,
                                     "content_hash": row.content_hash,
+                                    "search_text": row.search_text,
                                     "embedding_model": self._model,
+                                    "bm25_model": BM25_MODEL_NAME,
                                     "embedding_dimension": self._dimension,
                                     "embedding_version": EMBEDDING_VERSION,
                                     "status": "active",
@@ -534,6 +570,7 @@ class DenseEvidenceRetriever:
             response = await self._client.query_points(
                 collection_name=self._collection_name,
                 query=vectors[0],
+                using=DENSE_VECTOR_NAME,
                 query_filter=qdrant_models.Filter(must=must),
                 limit=top_k,
                 with_payload=True,
@@ -571,6 +608,162 @@ class DenseEvidenceRetriever:
                 f"{round((perf_counter() - started) * 1000)}ms: "
                 f"{type(error).__name__}: {error}"
             ) from error
+
+
+class SparseBm25EvidenceRetriever:
+    """Server-side sparse BM25 evidence retriever powered by Qdrant v1.21.0+ (`Qdrant/bm25` + Modifier.IDF).
+
+    Replaces legacy PostgreSQL TSVECTOR / ts_rank_cd sparse retrieval.
+    """
+
+    def __init__(
+        self,
+        repository: EvidenceRetrievalRepository,
+        manager: QdrantClientManager,
+        *,
+        collection_name: str = COLLECTION_NAME,
+        bm25_model: str = BM25_MODEL_NAME,
+        sparse_vector_name: str = SPARSE_BM25_VECTOR_NAME,
+        telemetry: RetrievalTelemetry | None = None,
+    ) -> None:
+        self._repository = repository
+        self._client = manager.client
+        self._collection_name = collection_name
+        self._bm25_model = bm25_model
+        self._sparse_vector_name = sparse_vector_name
+        self._telemetry = telemetry or RetrievalTelemetry(enabled=False)
+
+    async def search(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        version_id: str | None = None,
+    ) -> list[EvidenceRow]:
+        if not query or not query.strip():
+            return []
+        must = [
+            _match("workspace_id", workspace_id),
+            _match("status", "active"),
+        ]
+        if version_id is not None:
+            must.append(_match("version_id", version_id))
+        with self._telemetry.span(
+            "qdrant.bm25.retrieve",
+            {"top_k": top_k, "bm25_model": self._bm25_model, "query_length": len(query)},
+        ) as span:
+            response = await self._client.query_points(
+                collection_name=self._collection_name,
+                query=qdrant_models.Document(text=query, model=self._bm25_model),
+                using=self._sparse_vector_name,
+                query_filter=qdrant_models.Filter(must=must),
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
+            candidates = [
+                (str(point.payload.get("evidence_id")), float(point.score))
+                for point in response.points
+                if point.payload and point.payload.get("evidence_id")
+            ]
+            hydrated = await self._repository.get_many(
+                workspace_id=workspace_id,
+                evidence_ids=[eid for eid, _ in candidates],
+            )
+            rows = [
+                EvidenceRow(
+                    evidence=hydrated[eid].evidence,
+                    document=hydrated[eid].document,
+                    source=hydrated[eid].source,
+                    version=hydrated[eid].version,
+                    entity=hydrated[eid].entity,
+                    relation=hydrated[eid].relation,
+                    sparse_score=score,
+                )
+                for eid, score in candidates
+                if eid in hydrated
+            ]
+            span.set_attribute("candidate_count", len(rows))
+            return rows
+
+
+class QdrantHybridEvidenceRetriever:
+    """Native Qdrant server-side Dense + Sparse BM25 RRF fusion via Prefetch."""
+
+    def __init__(
+        self,
+        repository: EvidenceRetrievalRepository,
+        manager: QdrantClientManager,
+        provider: EmbeddingProvider,
+        *,
+        model: str,
+        dimension: int,
+        collection_name: str = COLLECTION_NAME,
+        bm25_model: str = BM25_MODEL_NAME,
+    ) -> None:
+        self._repository = repository
+        self._client = manager.client
+        self._provider = provider
+        self._model = model
+        self._dimension = dimension
+        self._collection_name = collection_name
+        self._bm25_model = bm25_model
+
+    async def search(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        prefetch_limit: int = 40,
+        version_id: str | None = None,
+    ) -> list[DenseEvidenceRow]:
+        vectors = await embed_queries(self._provider, [query])
+        if len(vectors) != 1 or len(vectors[0]) != self._dimension:
+            raise DenseEvidenceUnavailable("embedding dimension mismatch")
+        must = [
+            _match("workspace_id", workspace_id),
+            _match("status", "active"),
+        ]
+        if version_id is not None:
+            must.append(_match("version_id", version_id))
+        q_filter = qdrant_models.Filter(must=must)
+        response = await self._client.query_points(
+            collection_name=self._collection_name,
+            prefetch=[
+                qdrant_models.Prefetch(
+                    query=vectors[0],
+                    using=DENSE_VECTOR_NAME,
+                    filter=q_filter,
+                    limit=prefetch_limit,
+                ),
+                qdrant_models.Prefetch(
+                    query=qdrant_models.Document(text=query, model=self._bm25_model),
+                    using=SPARSE_BM25_VECTOR_NAME,
+                    filter=q_filter,
+                    limit=prefetch_limit,
+                ),
+            ],
+            query=qdrant_models.FusionQuery(fusion=qdrant_models.Fusion.RRF),
+            limit=top_k,
+            with_payload=True,
+            with_vectors=False,
+        )
+        candidates = [
+            (str(point.payload.get("evidence_id")), float(point.score))
+            for point in response.points
+            if point.payload and point.payload.get("evidence_id")
+        ]
+        hydrated = await self._repository.get_many(
+            workspace_id=workspace_id,
+            evidence_ids=[eid for eid, _ in candidates],
+        )
+        return [
+            DenseEvidenceRow(hydrated[eid], score, rank)
+            for rank, (eid, score) in enumerate(candidates, start=1)
+            if eid in hydrated
+        ]
 
 
 async def validate_evidence_vector_index(
@@ -654,8 +847,8 @@ class _NoopEmbeddingProvider:
         return [[0.0] for _ in texts]
 
 
-def _point_id(evidence_id: str) -> str:
-    return str(uuid5(NAMESPACE_URL, f"artifex-evidence:{evidence_id}"))
+def _point_id(workspace_id: str, evidence_id: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"artifex-evidence:{workspace_id}:{evidence_id}"))
 
 
 def _is_current(
@@ -683,7 +876,9 @@ def _match_filter(key: str, value: str) -> qdrant_models.Filter:
 
 
 __all__ = [
+    "BM25_MODEL_NAME",
     "COLLECTION_NAME",
+    "DENSE_VECTOR_NAME",
     "DenseEvidenceRetriever",
     "DenseEvidenceRow",
     "DenseEvidenceUnavailable",
@@ -692,5 +887,8 @@ __all__ = [
     "EvidenceVectorConsistencyReport",
     "EvidenceVectorProjectionBuilder",
     "EMBEDDING_VERSION",
+    "QdrantHybridEvidenceRetriever",
+    "SPARSE_BM25_VECTOR_NAME",
+    "SparseBm25EvidenceRetriever",
     "validate_evidence_vector_index",
 ]

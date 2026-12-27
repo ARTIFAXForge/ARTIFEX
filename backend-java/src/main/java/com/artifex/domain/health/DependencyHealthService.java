@@ -41,9 +41,9 @@ public class DependencyHealthService {
         Map<String, Object> deps = new LinkedHashMap<>();
         boolean allHealthy = true;
 
-        Map<String, Object> pg = checkPostgres();
-        deps.put("postgres", pg);
-        if (!"ok".equals(pg.get("status"))) {
+        Map<String, Object> mysql = checkMysql();
+        deps.put("mysql", mysql);
+        if (!"ok".equals(mysql.get("status"))) {
             allHealthy = false;
         }
 
@@ -65,10 +65,12 @@ public class DependencyHealthService {
             allHealthy = false;
         }
 
+        deps.put("cdc", checkCdcState());
+
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("status", allHealthy ? "ok" : "degraded");
         report.put("service", "artifex-backend-java");
-        report.put("version", "0.1.0");
+        report.put("version", "0.2.0-mysql-canal");
         report.put("runtime", Map.of(
                 "java_version", System.getProperty("java.version"),
                 "virtual_threads", Thread.currentThread().isVirtual()
@@ -77,14 +79,43 @@ public class DependencyHealthService {
         return report;
     }
 
-    private Map<String, Object> checkPostgres() {
+    private Map<String, Object> checkMysql() {
         long start = System.nanoTime();
         try {
-            Integer one = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+            Map<String, Object> row = jdbcTemplate.queryForMap(
+                    "SELECT VERSION() AS version, @@binlog_format AS binlog_format, @@log_bin AS log_bin"
+            );
             long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-            return Map.of("status", (one != null && one == 1) ? "ok" : "error", "latency_ms", latencyMs);
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("status", "ok");
+            res.put("version", row.get("version"));
+            res.put("binlog_format", row.get("binlog_format"));
+            res.put("log_bin", row.get("log_bin"));
+            res.put("latency_ms", latencyMs);
+            return res;
         } catch (Exception ex) {
             return Map.of("status", "error", "detail", ex.getMessage() == null ? "unreachable" : ex.getMessage());
+        }
+    }
+
+    private Map<String, Object> checkCdcState() {
+        try {
+            Long pendingDlq = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM cdc_dlq_events WHERE status = 'pending_replay'",
+                    Long.class
+            );
+            Long checkpoints = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM cdc_consumer_checkpoints",
+                    Long.class
+            );
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("status", (pendingDlq != null && pendingDlq > 0) ? "degraded" : "ok");
+            res.put("mode", "canal_kafka_incremental_agg");
+            res.put("active_checkpoints", checkpoints == null ? 0L : checkpoints);
+            res.put("pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
+            return res;
+        } catch (Exception ex) {
+            return Map.of("status", "error", "detail", ex.getMessage() == null ? "unavailable" : ex.getMessage());
         }
     }
 

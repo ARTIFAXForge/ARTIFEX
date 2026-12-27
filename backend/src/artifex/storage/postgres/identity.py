@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 from artifex.models.identity import (
     AuthIdentity,
     AuthLoginThrottle,
@@ -166,13 +167,17 @@ class IdentityRepository:
         )
         return bool(result.rowcount)
 
-    async def lock_email_identity(self, email_normalized: str) -> None:
+    async def _advisory_lock(self, key: str) -> None:
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, [f"artifex:{key}"])
+            return
         await self._session.execute(
-            text(
-                "SELECT pg_advisory_xact_lock(hashtextextended(:email_normalized, 0))"
-            ),
-            {"email_normalized": email_normalized},
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": key},
         )
+
+    async def lock_email_identity(self, email_normalized: str) -> None:
+        await self._advisory_lock(email_normalized)
 
     async def lock_external_identity(
         self,
@@ -181,16 +186,12 @@ class IdentityRepository:
         provider_app_id: str,
         provider_user_id: str,
     ) -> None:
-        await self._session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:identity_key, 0))"),
-            {"identity_key": (f"sso:{provider}:{provider_app_id}:{provider_user_id}")},
+        await self._advisory_lock(
+            f"sso:{provider}:{provider_app_id}:{provider_user_id}"
         )
 
     async def lock_user_provider(self, *, user_id: str, provider: str) -> None:
-        await self._session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:binding_key, 0))"),
-            {"binding_key": f"sso-binding:{user_id}:{provider}"},
-        )
+        await self._advisory_lock(f"sso-binding:{user_id}:{provider}")
 
     async def lock_workspace_creation(
         self,
@@ -198,16 +199,8 @@ class IdentityRepository:
         user_id: str,
         idempotency_key: str,
     ) -> None:
-        await self._session.execute(
-            text(
-                "SELECT pg_advisory_xact_lock("
-                "hashtextextended(:workspace_creation_key, 0))"
-            ),
-            {
-                "workspace_creation_key": (
-                    f"workspace-create:{organization_id}:{user_id}:{idempotency_key}"
-                )
-            },
+        await self._advisory_lock(
+            f"workspace-create:{organization_id}:{user_id}:{idempotency_key}"
         )
 
     async def lock_organization_creation(
@@ -215,16 +208,8 @@ class IdentityRepository:
         user_id: str,
         idempotency_key: str,
     ) -> None:
-        await self._session.execute(
-            text(
-                "SELECT pg_advisory_xact_lock("
-                "hashtextextended(:organization_creation_key, 0))"
-            ),
-            {
-                "organization_creation_key": (
-                    f"organization-create:{user_id}:{idempotency_key}"
-                )
-            },
+        await self._advisory_lock(
+            f"organization-create:{user_id}:{idempotency_key}"
         )
 
     async def get_external_identity(

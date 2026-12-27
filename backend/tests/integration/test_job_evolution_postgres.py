@@ -32,7 +32,6 @@ from artifex.models.job import (
     JobVersionSource,
 )
 from artifex.models.occupation_field import OccupationField
-from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
 from artifex.storage.postgres import (
@@ -54,19 +53,99 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration test refuses production")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail("ARTIFEX_POSTGRES_DB must contain 'test'")
+        pytest.fail("Integration test refuses production")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration test requires the isolated database name to contain 'test'")
     return settings
 
 
 async def _set_search_path(target: AsyncSession | AsyncConnection, schema: str) -> None:
+    if not schema:
+        return
+    dialect = getattr(getattr(target, "dialect", None), "name", None)
+    if dialect is None:
+        dialect = target.get_bind().dialect.name
+    if dialect == "mysql":
+        return
     await target.execute(text(f"SET search_path TO {schema}"))
+
+
+_MYSQL_TEST_TABLES = (
+    Organization.__table__,
+    Workspace.__table__,
+    OccupationField.__table__,
+    DataSource.__table__,
+    Job.__table__,
+    JobVersion.__table__,
+    JobVersionSource.__table__,
+    Skill.__table__,
+    RawJobPosting.__table__,
+    CleanedJobPosting.__table__,
+    ExtractionRun.__table__,
+    Evidence.__table__,
+    JobVersionSkill.__table__,
+    JobSkillEvidence.__table__,
+)
+
+
+async def _reset_mysql_tables(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in _MYSQL_TEST_TABLES:
+            await connection.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     engine = create_postgres_engine(_postgres_test_settings())
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_tables(engine)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    Organization.__table__.insert().values(
+                        organization_id=DEFAULT_ORGANIZATION_ID,
+                        name="ARTIFEX Test",
+                        slug="default",
+                    )
+                )
+                await connection.execute(
+                    Workspace.__table__.insert().values(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        organization_id=DEFAULT_ORGANIZATION_ID,
+                        name="Default Workspace",
+                        slug="default",
+                    )
+                )
+                await connection.execute(
+                    OccupationField.__table__.insert().values(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        code="artificial_intelligence",
+                        display_name="人工智能",
+                        status="published",
+                    )
+                )
+                await connection.execute(
+                    DataSource.__table__.insert().values(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        source_id="src_evolution_test",
+                        name="Evolution Test",
+                        source_type="public_dataset",
+                        trust_level="high",
+                        status="active",
+                    )
+                )
+            yield engine, ""
+        finally:
+            await _reset_mysql_tables(engine)
+            await engine.dispose()
+        return
     schema_name = f"artifex_evolution_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema_name)
     try:
@@ -316,19 +395,16 @@ def test_postgres_legacy_approval_cannot_mutate_job_version() -> None:
                         JobVersion.version == 61,
                     )
                 )
-                outbox_count = await session.scalar(
+                job_version_count = await session.scalar(
                     select(func.count())
-                    .select_from(OutboxEvent)
-                    .where(
-                        OutboxEvent.event_type == OutboxEventType.JOB_PUBLISHED.value,
-                        OutboxEvent.aggregate_id == "job_evolution_test",
-                    )
+                    .select_from(JobVersion)
+                    .where(JobVersion.job_id == "job_evolution_test")
                 )
 
             assert job is not None
             assert job.current_version == 60
             assert job.published_version == 60
             assert version_61_count == 0
-            assert outbox_count == 0
+            assert job_version_count == 60
 
     asyncio.run(_run())

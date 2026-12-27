@@ -23,6 +23,7 @@ from artifex.storage.postgres.workspace_scope import WORKSPACE_SESSION_KEY
 def postgres_settings() -> Settings:
     return Settings(
         _env_file=None,
+        db_dialect="postgresql",
         neo4j_user="neo4j",
         neo4j_password=SecretStr("neo4j-secret"),
         neo4j_db="neo4j",

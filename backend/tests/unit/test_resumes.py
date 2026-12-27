@@ -56,8 +56,8 @@ from artifex.ingestion.resume_service import (
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
-from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.models.resume import (
+    ResumeFileDeletion,
     RESUME_PARSE_PROCESSING_STAGES,
     Resume,
     ResumeParseRun,
@@ -91,7 +91,6 @@ from artifex.storage.postgres.resumes import (
 )
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from artifex.storage.postgres.post_commit import (
-    run_post_commit_callbacks,
     run_rollback_callbacks,
 )
 from tests.fakes import FakeStructuredLLMRuntime
@@ -2746,7 +2745,7 @@ def test_resume_delete_locks_active_record_and_removes_all_version_sources() -> 
     repository.get_for_update = AsyncMock(return_value=resume)
 
     async def hard_delete(_resume: Resume) -> None:
-        assert session.add.call_count == 1
+        assert session.add.call_count == 3
 
     repository.hard_delete = AsyncMock(side_effect=hard_delete)
     session.scalar = AsyncMock(return_value=None)
@@ -2764,30 +2763,18 @@ def test_resume_delete_locks_active_record_and_removes_all_version_sources() -> 
     repository.get_for_update.assert_awaited_once_with(resume.resume_id)
     repository.hard_delete.assert_awaited_once_with(resume)
     session.scalars.assert_awaited_once()
-    storage.delete.assert_not_awaited()
-    deletion_event = session.add.call_args.args[0]
-    assert isinstance(deletion_event, OutboxEvent)
-    assert deletion_event.event_type == (
-        OutboxEventType.RESUME_FILE_DELETION_REQUESTED.value
-    )
-    assert deletion_event.aggregate_id == resume.resume_id
-    assert deletion_event.payload == {
-        "schema_version": 1,
-        "resume_id": resume.resume_id,
-        "object_keys": [
+    assert storage.delete.await_count == 0
+    added = [call.args[0] for call in session.add.call_args_list]
+    assert len(added) == 3
+    assert all(isinstance(item, ResumeFileDeletion) for item in added)
+    assert [item.object_key for item in added] == sorted(
+        [
             resume.object_key,
             "resumes/resume_001/versions/2/source.pdf",
             "resumes/resume_001/versions/3/source.txt",
-        ],
-    }
-
-    asyncio.run(run_post_commit_callbacks(session))
-
-    assert storage.delete.await_args_list == [
-        call(resume.object_key),
-        call("resumes/resume_001/versions/2/source.pdf"),
-        call("resumes/resume_001/versions/3/source.txt"),
-    ]
+        ]
+    )
+    assert {item.resume_id for item in added} == {resume.resume_id}
 
 
 def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:

@@ -4,11 +4,11 @@
 
 运行真实的 ARTIFEX 导入到图谱流程，并导出两个数据库。
 
-该工具会验证公开 HTTP 契约，同时让应用中的真实 ImportWorker 和 GraphSyncWorker
+该工具会验证公开 HTTP 契约，同时让应用中的真实 ImportWorker、SkillResolutionWorker 和 GraphProjectionWorker
 在 FastAPI 生命周期中运行：
 
 DataSource -> 原始 JD 导入 -> LLM 抽取并直接生效 ->
-事务型 Outbox -> Neo4j 投影 -> PostgreSQL/Neo4j 导出。
+MySQL ROW Binlog -> Canal -> Kafka / GraphProjectionWorker -> Neo4j 投影 -> 导出。
 
 使用方法（在 ``backend/`` 目录执行，以加载常规 ``.env``）::
 
@@ -73,9 +73,9 @@ from artifex.main import create_app
 from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import Base
 from artifex.models.extraction import ExtractionRun
-from artifex.models.import_task import ImportTaskItem
+from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
+from artifex.models.import_task import ImportTask, ImportTaskItem
 from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
-from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.models.skill import Skill
 from artifex.storage.neo4j import create_neo4j_driver
 from artifex.storage.neo4j.graph import Neo4jGraphRepository
@@ -108,14 +108,6 @@ TRANSIENT_POSTGRES_ERROR_MARKERS = (
     "ssl syscall error",
     "terminating connection due to administrator command",
     "the connection is lost",
-)
-GRAPH_SYNC_EVENT_TYPES = (
-    OutboxEventType.EXTRACTION_REVISION_CHANGED.value,
-    OutboxEventType.JOB_PUBLISHED.value,
-    OutboxEventType.JOB_ARCHIVED.value,
-    OutboxEventType.SKILL_PUBLISHED.value,
-    OutboxEventType.SKILL_ARCHIVED.value,
-    OutboxEventType.SKILL_MERGED.value,
 )
 INPUT_TEXT_FIELDS = ("raw_text", "annotation_text", "jd_text", "text")
 OPTIONAL_JOB_FIELDS = ("url", "published_at")
@@ -1092,52 +1084,59 @@ async def wait_for_skill_resolution_outbox(
     timeout_seconds: float,
     poll_interval: float,
 ) -> dict[str, Any]:
-    """Wait until automatic skill repair has stabilized this task's skills."""
+    """Wait until the durable ImportTask skill-resolution state stabilizes."""
     deadline = time.monotonic() + timeout_seconds
     engine = create_postgres_engine(settings)
     session_factory = create_postgres_session_factory(
         engine,
         workspace_id=DEFAULT_WORKSPACE_ID,
     )
-    latest: OutboxEvent | None = None
+    latest: ImportTask | None = None
     reported: tuple[str, int] | None = None
     try:
         while time.monotonic() < deadline:
             async with session_factory() as session:
                 latest = await session.scalar(
-                    select(OutboxEvent)
-                    .where(
-                        OutboxEvent.event_type
-                        == OutboxEventType.SKILL_RESOLUTION_REQUESTED.value,
-                        OutboxEvent.aggregate_type == "import_task",
-                        OutboxEvent.aggregate_id == task_id,
-                    )
-                    .order_by(OutboxEvent.created_at.desc())
+                    select(ImportTask)
+                    .where(ImportTask.task_id == task_id)
                     .limit(1)
                 )
                 if latest is not None:
-                    state = (str(latest.status), int(latest.retry_count))
+                    status = str(latest.resolution_status or "missing")
+                    retries = int(latest.resolution_retries or 0)
+                    state = (status, retries)
                     if reported != state:
                         reported = state
                         print(
                             f"[skill-resolution] task={task_id} "
-                            f"event={latest.event_id} status={latest.status} "
-                            f"retry_count={latest.retry_count}"
+                            f"status={status} retry_count={retries}"
                         )
-                    if str(latest.status) == "processed":
-                        return _outbox_to_dict(latest)
-                    if str(latest.status) == "failed":
+                    if status == "succeeded":
+                        return {
+                            "event_id": f"resolution:{task_id}",
+                            "task_id": task_id,
+                            "status": "processed",
+                            "resolution_status": status,
+                            "retry_count": retries,
+                            "last_error": latest.resolution_error,
+                        }
+                    if status == "failed":
                         raise PipelineE2EError(
-                            f"技能自动解析事件失败（{task_id}）: "
-                            f"{latest.last_error or 'unknown error'}"
+                            f"技能自动解析失败（{task_id}）: "
+                            f"{latest.resolution_error or 'unknown error'}"
                         )
             await asyncio.sleep(poll_interval)
     finally:
         await engine.dispose()
+    last_status = (
+        str(latest.resolution_status)
+        if latest is not None and latest.resolution_status is not None
+        else "missing"
+    )
     raise PipelineE2EError(
-        f"等待 skill.resolution.requested outbox 超时"
+        f"等待技能自动解析超时"
         f"（task={task_id}, {timeout_seconds:g}s），"
-        f"最后状态={str(latest.status) if latest is not None else 'missing'}"
+        f"最后状态={last_status}"
     )
 
 
@@ -1280,7 +1279,7 @@ async def wait_for_graph_outbox_drain(
     timeout_seconds: float,
     poll_interval: float,
 ) -> dict[str, int | str]:
-    """Wait for graph events emitted before and during background resolution."""
+    """Wait until every pending/failed desired graph projection state is synced."""
     deadline = time.monotonic() + timeout_seconds
     engine = create_postgres_engine(settings)
     session_factory = create_postgres_session_factory(
@@ -1290,34 +1289,31 @@ async def wait_for_graph_outbox_drain(
     try:
         while time.monotonic() < deadline:
             async with session_factory() as session:
-                events = tuple(
+                pending = tuple(
                     (
                         await session.scalars(
-                            select(OutboxEvent)
-                            .where(
-                                OutboxEvent.event_type.in_(
-                                    GRAPH_SYNC_EVENT_TYPES
-                                ),
-                                OutboxEvent.status.in_(("pending", "failed")),
+                            select(GraphProjectionState).where(
+                                (GraphProjectionState.status == GraphProjectionStatus.FAILED.value)
+                                | (GraphProjectionState.desired_revision_no
+                                   > GraphProjectionState.synced_revision_no)
                             )
-                            .order_by(OutboxEvent.created_at, OutboxEvent.event_id)
                         )
                     ).all()
                 )
-            failed = [event for event in events if event.status == "failed"]
+            failed = [state for state in pending if state.status == "failed"]
             if failed:
                 details = "; ".join(
-                    f"{event.event_id}: {event.last_error or 'unknown error'}"
-                    for event in failed
+                    f"{state.state_id}: {state.last_error or 'unknown error'}"
+                    for state in failed
                 )
-                raise PipelineE2EError(f"图同步 Outbox 失败: {details}")
-            if not events:
+                raise PipelineE2EError(f"图同步失败: {details}")
+            if not pending:
                 return {"status": "processed", "pending_count": 0}
             await asyncio.sleep(poll_interval)
     finally:
         await engine.dispose()
     raise PipelineE2EError(
-        f"等待图同步 Outbox 清空超时（{timeout_seconds:g}s）"
+        f"等待图投影同步清空超时（{timeout_seconds:g}s）"
     )
 
 
@@ -1531,60 +1527,58 @@ async def wait_for_job_outboxes(
         engine,
         workspace_id=DEFAULT_WORKSPACE_ID,
     )
-    latest_by_id: dict[str, OutboxEvent] = {}
+    latest_by_id: dict[str, GraphProjectionState] = {}
     reported: dict[str, tuple[str, int]] = {}
     try:
         while time.monotonic() < deadline:
             async with session_factory() as session:
-                events = (
+                states = (
                     await session.scalars(
-                        select(OutboxEvent)
-                        .where(
-                            OutboxEvent.event_type
-                            == OutboxEventType.JOB_PUBLISHED.value,
-                            OutboxEvent.aggregate_type == "job",
-                            OutboxEvent.aggregate_id.in_(target_ids),
+                        select(GraphProjectionState).where(
+                            GraphProjectionState.resource_type == "job",
+                            GraphProjectionState.resource_id.in_(target_ids),
                         )
-                        .order_by(OutboxEvent.created_at.desc())
                     )
                 ).all()
-                latest_by_id = {}
-                for event in events:
-                    aggregate_id = str(event.aggregate_id)
-                    latest_by_id.setdefault(aggregate_id, event)
-                for aggregate_id, latest in latest_by_id.items():
+                latest_by_id = {
+                    str(state.resource_id): state for state in states
+                }
+                for job_id, latest in latest_by_id.items():
                     status = str(latest.status)
-                    state = (status, int(latest.retry_count))
-                    if reported.get(aggregate_id) != state:
-                        reported[aggregate_id] = state
+                    state = (status, int(latest.retry_count or 0))
+                    if reported.get(job_id) != state:
+                        reported[job_id] = state
                         print(
-                            f"[outbox] job={aggregate_id} "
-                            f"event={latest.event_id} status={status} "
+                            f"[graph-projection] job={job_id} "
+                            f"state={latest.state_id} status={status} "
                             f"retry_count={latest.retry_count}"
                         )
                     if status == "failed":
                         raise PipelineE2EError(
-                            f"Neo4j 同步事件失败（{aggregate_id}）: "
+                            f"Neo4j 同步失败（{job_id}）: "
                             f"{latest.last_error or 'unknown error'}"
                         )
-                if target_ids.issubset(
-                    {
-                        aggregate_id
-                        for aggregate_id, event in latest_by_id.items()
-                        if str(event.status) == "processed"
-                    }
-                ):
+                synced = {
+                    job_id
+                    for job_id, state in latest_by_id.items()
+                    if (
+                        str(state.status) == "synced"
+                        and int(state.synced_revision_no or 0)
+                        >= int(state.desired_revision_no or 0)
+                    )
+                }
+                if target_ids.issubset(synced):
                     return {
-                        aggregate_id: _outbox_to_dict(latest_by_id[aggregate_id])
-                        for aggregate_id in sorted(target_ids)
+                        job_id: _projection_state_to_dict(latest_by_id[job_id])
+                        for job_id in sorted(target_ids)
                     }
             await asyncio.sleep(poll_interval)
     finally:
         await engine.dispose()
     pending = sorted(target_ids - set(latest_by_id))
     raise PipelineE2EError(
-        f"等待 {len(target_ids)} 个 job.published outbox 超时"
-        f"（{timeout_seconds:g}s），无事件={pending}，"
+        f"等待 {len(target_ids)} 个岗位图投影超时"
+        f"（{timeout_seconds:g}s），无状态={pending}，"
         f"最后状态="
         f"{ {key: str(value.status) for key, value in latest_by_id.items()} }"
     )
@@ -1597,7 +1591,7 @@ async def wait_for_job_outbox(
     timeout_seconds: float,
     poll_interval: float,
 ) -> dict[str, Any]:
-    """Wait for one job aggregate's ``job.published`` event."""
+    """Wait for one job's desired graph projection state."""
     results = await wait_for_job_outboxes(
         settings,
         [job_id],
@@ -1607,21 +1601,27 @@ async def wait_for_job_outbox(
     return results[job_id]
 
 
-def _outbox_to_dict(event: OutboxEvent | None) -> dict[str, Any]:
-    if event is None:
+def _projection_state_to_dict(state: GraphProjectionState | None) -> dict[str, Any]:
+    if state is None:
         return {}
     return {
-        "event_id": event.event_id,
-        "event_type": event.event_type,
-        "aggregate_type": event.aggregate_type,
-        "aggregate_id": event.aggregate_id,
-        "payload": event.payload,
-        "status": event.status,
-        "retry_count": event.retry_count,
-        "available_at": event.available_at,
-        "processed_at": event.processed_at,
-        "last_error": event.last_error,
-        "created_at": event.created_at,
+        "event_id": state.state_id,
+        "state_id": state.state_id,
+        "aggregate_type": "job",
+        "aggregate_id": state.resource_id,
+        "payload": {
+            "job_id": state.resource_id,
+            "revision_id": state.desired_revision_id,
+            "revision_no": state.desired_revision_no,
+        },
+        "status": "processed" if state.status == "synced" else state.status,
+        "desired_revision_no": state.desired_revision_no,
+        "synced_revision_no": state.synced_revision_no,
+        "retry_count": state.retry_count,
+        "available_at": state.updated_at,
+        "processed_at": state.last_synced_at,
+        "last_error": state.last_error,
+        "created_at": state.created_at,
     }
 
 
@@ -2068,7 +2068,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--poll-interval",
         type=float,
         default=1.0,
-        help="任务和 outbox 轮询间隔秒数，默认 1。",
+        help="任务和投影状态轮询间隔秒数，默认 1。",
     )
     parser.add_argument(
         "--max-import-attempts",

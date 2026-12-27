@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus
@@ -17,6 +18,7 @@ from artifex.models.job import (
 )
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres.skill_names import lock_skill_names
+from artifex.storage.postgres.sql_dialect import is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -92,23 +94,29 @@ class JobSkillRepository:
             name for name in normalized_names if name not in skills_by_name
         )
         if missing_names:
-            await self._session.execute(
-                insert(Skill)
-                .values(
-                    [
-                        {
-                            "skill_id": proposals_by_name[name].proposed_skill_id,
-                            "workspace_id": workspace_id,
-                            "name": proposals_by_name[name].name,
-                            "normalized_name": name,
-                            "category": proposals_by_name[name].category,
-                            "status": ReviewStatus.PUBLISHED.value,
-                        }
-                        for name in missing_names
-                    ]
+            skill_values = [
+                {
+                    "skill_id": proposals_by_name[name].proposed_skill_id,
+                    "workspace_id": workspace_id,
+                    "name": proposals_by_name[name].name,
+                    "normalized_name": name,
+                    "category": proposals_by_name[name].category,
+                    "status": ReviewStatus.PUBLISHED.value,
+                }
+                for name in missing_names
+            ]
+            if is_mysql(self._session):
+                await self._session.execute(
+                    mysql_insert(Skill)
+                    .prefix_with("IGNORE")
+                    .values(skill_values)
                 )
-                .on_conflict_do_nothing()
-            )
+            else:
+                await self._session.execute(
+                    insert(Skill)
+                    .values(skill_values)
+                    .on_conflict_do_nothing()
+                )
             created_skills = (
                 await self._session.scalars(
                     select(Skill).where(Skill.normalized_name.in_(missing_names))
@@ -196,14 +204,22 @@ class JobSkillRepository:
         contribution_weight: float | None = None,
     ) -> None:
         workspace_id = get_workspace_scope(self._session)
+        source_values = {
+            "job_version_id": job_version_id,
+            "raw_posting_id": raw_posting_id,
+            "workspace_id": workspace_id,
+            "contribution_weight": contribution_weight,
+        }
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(JobVersionSource)
+                .prefix_with("IGNORE")
+                .values(**source_values)
+            )
+            return
         await self._session.execute(
             insert(JobVersionSource)
-            .values(
-                job_version_id=job_version_id,
-                raw_posting_id=raw_posting_id,
-                workspace_id=workspace_id,
-                contribution_weight=contribution_weight,
-            )
+            .values(**source_values)
             .on_conflict_do_nothing()
         )
 

@@ -22,7 +22,10 @@ class CatalogCorpus(StrEnum):
 
 
 GLOBAL_CATALOG_SCOPE = "global"
-CATALOG_PROJECTION_VERSION = "domain-catalog-v1"
+CATALOG_PROJECTION_VERSION = "domain-catalog-bm25-v2"
+CATALOG_DENSE_VECTOR_NAME = "dense"
+CATALOG_BM25_VECTOR_NAME = "bm25"
+CATALOG_BM25_MODEL = "Qdrant/bm25"
 
 
 class CatalogSemanticUnavailable(RuntimeError):
@@ -128,14 +131,22 @@ class CatalogSemanticIndex:
         points = [
             qdrant_models.PointStruct(
                 id=_point_id(document.corpus, document.workspace_id, document.document_id),
-                vector=list(vector),
+                vector={
+                    CATALOG_DENSE_VECTOR_NAME: list(vector),
+                    CATALOG_BM25_VECTOR_NAME: qdrant_models.Document(
+                        text=document.text,
+                        model=CATALOG_BM25_MODEL,
+                    ),
+                },
                 payload={
                     "corpus": document.corpus.value,
                     "workspace_id": document.workspace_id,
                     "document_id": document.document_id,
                     "version_id": document.version_id,
                     "content_hash": document.content_hash,
+                    "search_text": document.text,
                     "embedding_model": self._model,
+                    "bm25_model": CATALOG_BM25_MODEL,
                     "projection_version": CATALOG_PROJECTION_VERSION,
                     "status": "active",
                     "metadata": dict(document.metadata),
@@ -278,6 +289,7 @@ class CatalogSemanticIndex:
             response = await self._client.query_points(
                 collection_name=self._collections[corpus],
                 query=vectors[0],
+                using=CATALOG_DENSE_VECTOR_NAME,
                 query_filter=qdrant_models.Filter(must=must),
                 limit=top_k,
                 with_payload=True,
@@ -288,6 +300,112 @@ class CatalogSemanticIndex:
         except Exception as error:
             raise CatalogSemanticUnavailable(
                 f"catalog search failed: {type(error).__name__}"
+            ) from error
+        return _hits(response.points)
+
+    async def search_bm25(
+        self,
+        *,
+        corpus: CatalogCorpus,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        allowed_document_ids: Sequence[str] | None = None,
+    ) -> tuple[CatalogHit, ...]:
+        """Server-side sparse BM25 search inside Qdrant v1.21.0+."""
+        if top_k < 1:
+            raise ValueError("catalog top_k must be positive")
+        if not query.strip():
+            return ()
+        must: list[Any] = [
+            _match("workspace_id", workspace_id),
+            _match("projection_version", CATALOG_PROJECTION_VERSION),
+            _match("status", "active"),
+        ]
+        if allowed_document_ids is not None:
+            point_ids = [
+                _point_id(corpus, workspace_id, document_id)
+                for document_id in dict.fromkeys(allowed_document_ids)
+            ]
+            if not point_ids:
+                return ()
+            must.append(qdrant_models.HasIdCondition(has_id=point_ids))
+        try:
+            response = await self._client.query_points(
+                collection_name=self._collections[corpus],
+                query=qdrant_models.Document(text=query, model=CATALOG_BM25_MODEL),
+                using=CATALOG_BM25_VECTOR_NAME,
+                query_filter=qdrant_models.Filter(must=must),
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
+        except Exception as error:
+            raise CatalogSemanticUnavailable(
+                f"catalog bm25 search failed: {type(error).__name__}"
+            ) from error
+        return _hits(response.points)
+
+    async def search_hybrid(
+        self,
+        *,
+        corpus: CatalogCorpus,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        prefetch_limit: int = 40,
+        allowed_document_ids: Sequence[str] | None = None,
+    ) -> tuple[CatalogHit, ...]:
+        """Native Qdrant RRF fusion combining dense vector + sparse BM25."""
+        if top_k < 1:
+            raise ValueError("catalog top_k must be positive")
+        if not query.strip():
+            return ()
+        try:
+            vectors = await embed_queries(self._provider, [query])
+            if len(vectors) != 1 or len(vectors[0]) != self._dimension:
+                raise CatalogSemanticUnavailable("catalog query dimension mismatch")
+            must: list[Any] = [
+                _match("workspace_id", workspace_id),
+                _match("embedding_model", self._model),
+                _match("projection_version", CATALOG_PROJECTION_VERSION),
+                _match("status", "active"),
+            ]
+            if allowed_document_ids is not None:
+                point_ids = [
+                    _point_id(corpus, workspace_id, document_id)
+                    for document_id in dict.fromkeys(allowed_document_ids)
+                ]
+                if not point_ids:
+                    return ()
+                must.append(qdrant_models.HasIdCondition(has_id=point_ids))
+            q_filter = qdrant_models.Filter(must=must)
+            response = await self._client.query_points(
+                collection_name=self._collections[corpus],
+                prefetch=[
+                    qdrant_models.Prefetch(
+                        query=vectors[0],
+                        using=CATALOG_DENSE_VECTOR_NAME,
+                        filter=q_filter,
+                        limit=prefetch_limit,
+                    ),
+                    qdrant_models.Prefetch(
+                        query=qdrant_models.Document(text=query, model=CATALOG_BM25_MODEL),
+                        using=CATALOG_BM25_VECTOR_NAME,
+                        filter=q_filter,
+                        limit=prefetch_limit,
+                    ),
+                ],
+                query=qdrant_models.FusionQuery(fusion=qdrant_models.Fusion.RRF),
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
+        except CatalogSemanticUnavailable:
+            raise
+        except Exception as error:
+            raise CatalogSemanticUnavailable(
+                f"catalog hybrid search failed: {type(error).__name__}"
             ) from error
         return _hits(response.points)
 
@@ -325,6 +443,7 @@ class CatalogSemanticIndex:
                     response = await self._client.query_points(
                         collection_name=self._collections[corpus],
                         query=_point_id(corpus, workspace_id, document_id),
+                        using=CATALOG_DENSE_VECTOR_NAME,
                         query_filter=qdrant_models.Filter(
                             must=[
                                 _match("workspace_id", workspace_id),
@@ -394,7 +513,12 @@ class CatalogSemanticIndex:
                     payload = point.payload or {}
                     document_id = payload.get("document_id")
                     document = by_id.get(document_id)
-                    vector = point.vector
+                    raw_vector = point.vector
+                    vector = (
+                        raw_vector.get(CATALOG_DENSE_VECTOR_NAME)
+                        if isinstance(raw_vector, dict)
+                        else raw_vector
+                    )
                     if (
                         document is None
                         or payload.get("content_hash") != document.content_hash
@@ -420,17 +544,29 @@ class CatalogSemanticIndex:
                 try:
                     await self._client.create_collection(
                         collection_name=collection,
-                        vectors_config=qdrant_models.VectorParams(
-                            size=self._dimension,
-                            distance=qdrant_models.Distance.COSINE,
-                        ),
+                        vectors_config={
+                            CATALOG_DENSE_VECTOR_NAME: qdrant_models.VectorParams(
+                                size=self._dimension,
+                                distance=qdrant_models.Distance.COSINE,
+                            )
+                        },
+                        sparse_vectors_config={
+                            CATALOG_BM25_VECTOR_NAME: qdrant_models.SparseVectorParams(
+                                modifier=qdrant_models.Modifier.IDF,
+                            )
+                        },
                         on_disk_payload=True,
                     )
                 except Exception:
                     if not await self._client.collection_exists(collection):
                         raise
             info = await self._client.get_collection(collection)
-            config = info.config.params.vectors
+            raw_vectors = info.config.params.vectors
+            config = (
+                raw_vectors.get(CATALOG_DENSE_VECTOR_NAME)
+                if isinstance(raw_vectors, dict)
+                else raw_vectors
+            )
             if (
                 getattr(config, "size", None) != self._dimension
                 or getattr(config, "distance", None)
@@ -438,6 +574,11 @@ class CatalogSemanticIndex:
             ):
                 raise CatalogSemanticUnavailable(
                     f"catalog collection {collection!r} has incompatible vectors"
+                )
+            raw_sparse = getattr(info.config.params, "sparse_vectors", None) or {}
+            if not isinstance(raw_sparse, dict) or CATALOG_BM25_VECTOR_NAME not in raw_sparse:
+                raise CatalogSemanticUnavailable(
+                    f"catalog collection {collection!r} is missing sparse BM25 config"
                 )
             for field_name in (
                 "workspace_id",

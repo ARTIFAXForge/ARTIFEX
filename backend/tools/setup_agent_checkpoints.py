@@ -87,6 +87,22 @@ async def setup_agent_checkpoint_schema(
 
     if connect_timeout <= 0 or probe_timeout <= 0 or close_timeout <= 0:
         raise ValueError("Agent checkpoint setup timeouts must be positive")
+    if conninfo.startswith("mysql"):
+        from artifex.agent.checkpoint_postgres import mysql_checkpoint_pool, probe_mysql_checkpoints, AIOMySQLSaver
+        pool = await mysql_checkpoint_pool(conninfo,min_size=1,max_size=1,timeout=connect_timeout)
+        try:
+            async with pool.acquire() as conn, conn.cursor() as cursor:
+                await cursor.execute("SELECT GET_LOCK('artifex-checkpoint-setup',0)")
+                if (await cursor.fetchone())[0] != 1:
+                    raise AgentCheckpointSetupLockUnavailableError("MySQL checkpoint setup is busy")
+                await AIOMySQLSaver(conn).setup()
+            result = await probe_mysql_checkpoints(pool,timeout=probe_timeout)
+            if not result.ready:
+                raise RuntimeError("MySQL checkpoint migration incomplete")
+            return result
+        finally:
+            pool.close()
+            await asyncio.wait_for(pool.wait_closed(),timeout=close_timeout)
     pool = pool_factory(
         conninfo,
         min_size=1,

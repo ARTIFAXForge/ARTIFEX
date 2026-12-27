@@ -136,10 +136,10 @@ class HealthCheckService:
             "latency_ms": None,
         }
 
-    async def check_postgres(
+    async def check_mysql(
         self,
     ) -> DependencyStatus:
-        """检查 PostgreSQL 是否能够正常执行查询。"""
+        """检查 MySQL 8.4 事实数据库是否能够正常执行查询。"""
         started_at = perf_counter()
 
         try:
@@ -154,7 +154,7 @@ class HealthCheckService:
             }
 
         except TimeoutError:
-            logger.exception("PostgreSQL health check timed out")
+            logger.exception("MySQL health check timed out")
 
             return {
                 "status": "error",
@@ -164,7 +164,7 @@ class HealthCheckService:
 
         except SQLAlchemyError as exc:
             logger.exception(
-                "PostgreSQL health check failed: {}",
+                "MySQL health check failed: {}",
                 type(exc).__name__,
             )
 
@@ -175,10 +175,8 @@ class HealthCheckService:
             }
 
         except Exception as exc:
-            # 防止未知驱动或连接池异常导致整个
-            # 应用启动健康检查直接中断。
             logger.exception(
-                "Unexpected PostgreSQL health check failure: {}",
+                "Unexpected MySQL health check failure: {}",
                 type(exc).__name__,
             )
 
@@ -187,6 +185,12 @@ class HealthCheckService:
                 "latency_ms": self._calculate_latency_ms(started_at),
                 "error": type(exc).__name__,
             }
+
+    async def check_postgres(
+        self,
+    ) -> DependencyStatus:
+        """Backward-compatible alias delegating to MySQL relational health check."""
+        return await self.check_mysql()
 
     async def check_neo4j(
         self,
@@ -447,12 +451,12 @@ class HealthCheckService:
     ) -> HealthReport:
         """并发检查全部外部依赖。"""
         (
-            postgres_status,
+            mysql_status,
             neo4j_status,
             qdrant_status,
             llm_profiles,
         ) = await asyncio.gather(
-            self.check_postgres(),
+            self.check_mysql(),
             self.check_neo4j(),
             self.check_qdrant(),
             self.check_llm_profiles(),
@@ -463,14 +467,14 @@ class HealthCheckService:
             str,
             DependencyStatus,
         ] = {
-            "postgres": postgres_status,
+            "mysql": mysql_status,
             "neo4j": neo4j_status,
             "vector_store": qdrant_status,
             "llm": llm_status,
         }
 
         required_dependencies = (
-            postgres_status,
+            mysql_status,
             neo4j_status,
             qdrant_status,
             llm_status,

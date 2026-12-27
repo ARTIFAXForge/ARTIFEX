@@ -100,7 +100,7 @@ public class DashboardService {
     public Map<String, Object> getDynamics(Instant from, Instant to, String sourceId) {
         String workspaceId = WorkspaceContext.requireWorkspaceId();
         StringBuilder sql = new StringBuilder("""
-                SELECT date_trunc('day', created_at) AS bucket,
+                SELECT DATE_FORMAT(created_at, '%Y-%m-%d 00:00:00') AS bucket,
                        COUNT(*) AS task_count,
                        COALESCE(SUM(accepted_count), 0) AS accepted_total,
                        COALESCE(SUM(processed_count), 0) AS processed_total,
@@ -119,7 +119,7 @@ public class DashboardService {
             sql.append(" AND source_id = ? ");
             params.add(sourceId);
         }
-        sql.append(" GROUP BY date_trunc('day', created_at) ORDER BY bucket ASC ");
+        sql.append(" GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d 00:00:00') ORDER BY bucket ASC ");
         List<Map<String, Object>> series = jdbcTemplate.queryForList(sql.toString(), params.toArray());
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -130,6 +130,37 @@ public class DashboardService {
     }
 
     private Map<String, Object> querySummary(String workspaceId) {
+        // Fast O(1) read path: prefer Canal CDC incrementally aggregated summary table
+        List<Map<String, Object>> aggRows = jdbcTemplate.queryForList(
+                """
+                SELECT published_jobs, total_jobs, published_skills, published_fields,
+                       active_import_tasks, last_binlog_file, last_binlog_offset, agg_version, updated_at
+                FROM agg_workspace_summary
+                WHERE workspace_id = ?
+                LIMIT 1
+                """,
+                workspaceId
+        );
+        Long pendingDlq = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM cdc_dlq_events WHERE workspace_id = ? AND status = 'pending_replay'",
+                Long.class, workspaceId
+        );
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        if (!aggRows.isEmpty()) {
+            Map<String, Object> agg = aggRows.getFirst();
+            summary.put("published_jobs", ((Number) agg.get("published_jobs")).longValue());
+            summary.put("total_jobs", ((Number) agg.get("total_jobs")).longValue());
+            summary.put("published_skills", ((Number) agg.get("published_skills")).longValue());
+            summary.put("published_fields", ((Number) agg.get("published_fields")).longValue());
+            summary.put("active_import_tasks", ((Number) agg.get("active_import_tasks")).longValue());
+            summary.put("cdc_pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
+            summary.put("aggregation_source", "canal_incremental_agg");
+            summary.put("agg_version", ((Number) agg.get("agg_version")).longValue());
+            summary.put("as_of", Instant.now());
+            return summary;
+        }
+
         Long publishedJobs = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND status = 'published'",
                 Long.class, workspaceId
@@ -146,22 +177,18 @@ public class DashboardService {
                 "SELECT COUNT(*) FROM occupation_fields WHERE workspace_id = ? AND status = 'published'",
                 Long.class, workspaceId
         );
-        Long pendingOutbox = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM outbox_events WHERE workspace_id = ? AND status = 'pending'",
-                Long.class, workspaceId
-        );
         Long activeImports = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM import_tasks WHERE workspace_id = ? AND deleted_at IS NULL AND status IN ('pending', 'running')",
                 Long.class, workspaceId
         );
 
-        Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("published_jobs", publishedJobs == null ? 0L : publishedJobs);
         summary.put("total_jobs", totalJobs == null ? 0L : totalJobs);
         summary.put("published_skills", publishedSkills == null ? 0L : publishedSkills);
         summary.put("published_fields", publishedFields == null ? 0L : publishedFields);
-        summary.put("pending_outbox_events", pendingOutbox == null ? 0L : pendingOutbox);
         summary.put("active_import_tasks", activeImports == null ? 0L : activeImports);
+        summary.put("cdc_pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
+        summary.put("aggregation_source", "mysql_live_fallback");
         summary.put("as_of", Instant.now());
         return summary;
     }

@@ -35,6 +35,7 @@ from artifex.models.import_task import (
 )
 from artifex.models.job import Job, JobVersion, JobVersionSource
 from artifex.websearch import SearchResponse
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 
 _SEARCH_RETRIEVAL_INSERT_BATCH_SIZE = 500
@@ -121,9 +122,22 @@ class RoleCapabilitySupplementRepository:
                 )
             )
             .order_by(
-                RoleCapabilitySupplementRun.next_check_at.asc().nullsfirst(),
-                RoleCapabilitySupplementRun.created_at.asc(),
-                RoleCapabilitySupplementRun.supplement_run_id.asc(),
+                *(
+                    (
+                        *mysql_null_ordering(
+                            RoleCapabilitySupplementRun.next_check_at,
+                            descending=True,
+                        ),
+                        RoleCapabilitySupplementRun.created_at.asc(),
+                        RoleCapabilitySupplementRun.supplement_run_id.asc(),
+                    )
+                    if is_mysql(self._session)
+                    else (
+                        RoleCapabilitySupplementRun.next_check_at.asc().nullsfirst(),
+                        RoleCapabilitySupplementRun.created_at.asc(),
+                        RoleCapabilitySupplementRun.supplement_run_id.asc(),
+                    )
+                )
             )
             .with_for_update(skip_locked=True)
             .limit(1)

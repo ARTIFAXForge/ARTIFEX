@@ -16,7 +16,6 @@ from artifex.evaluation import JobQualityEvaluator
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
-from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
 from artifex.ingestion.resume_worker import ResumeWorker
@@ -239,7 +238,6 @@ def test_container_provides_workers_and_extractor(
         ImportWorker,
         JobQualityScoringWorker,
         SkillResolutionWorker,
-        GraphSyncWorker,
         JobPostingExtractor,
         JobQualityEvaluator,
         SkillAbstainReviewer,
@@ -259,7 +257,6 @@ def test_container_provides_workers_and_extractor(
                     await container.get(ImportWorker),
                     await container.get(JobQualityScoringWorker),
                     await container.get(SkillResolutionWorker),
-                    await container.get(GraphSyncWorker),
                     await container.get(JobPostingExtractor),
                     await container.get(JobQualityEvaluator),
                     await container.get(SkillAbstainReviewer),
@@ -279,7 +276,6 @@ def test_container_provides_workers_and_extractor(
         import_worker,
         job_quality_scoring_worker,
         skill_resolution_worker,
-        graph_sync_worker,
         extractor,
         quality_evaluator,
         reviewer,
@@ -297,7 +293,6 @@ def test_container_provides_workers_and_extractor(
     assert isinstance(job_quality_scoring_worker, JobQualityScoringWorker)
     assert isinstance(skill_resolution_worker, SkillResolutionWorker)
     assert import_worker._skill_resolution_notifier == skill_resolution_worker.notify
-    assert isinstance(graph_sync_worker, GraphSyncWorker)
     assert isinstance(extractor, JobPostingExtractor)
     assert isinstance(quality_evaluator, JobQualityEvaluator)
     assert quality_evaluator._runtime.model_name == "unit-test"

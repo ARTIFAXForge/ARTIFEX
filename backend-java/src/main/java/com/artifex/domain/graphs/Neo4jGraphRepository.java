@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Executes ARTIFEX Cypher queries from database/neo4j/queries/ via neo4j-java-driver.
- * Supports both read queries (Phase 1) and transactional Outbox projection writes (Phase 2).
+ * Supports both read queries and Canal CDC projection writes.
  */
 @Repository
 public class Neo4jGraphRepository {

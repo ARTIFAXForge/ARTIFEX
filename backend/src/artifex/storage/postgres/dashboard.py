@@ -67,6 +67,7 @@ from artifex.models.source_discovery import (
     JobSourceBinding,
 )
 from artifex.models.enums import ReviewStatus
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 
 CURATED_STATUSES = (
@@ -378,9 +379,20 @@ class DashboardRepository:
             .over(
                 partition_by=JobQualityEvaluation.job_version_id,
                 order_by=(
-                    JobQualityEvaluation.score_as_of.desc().nulls_last(),
-                    JobQualityEvaluation.created_at.desc(),
-                    JobQualityEvaluation.evaluation_id.desc(),
+                    (
+                        *mysql_null_ordering(
+                            JobQualityEvaluation.score_as_of,
+                            descending=True,
+                        ),
+                        JobQualityEvaluation.created_at.desc(),
+                        JobQualityEvaluation.evaluation_id.desc(),
+                    )
+                    if is_mysql(getattr(self, "_session", None))
+                    else (
+                        JobQualityEvaluation.score_as_of.desc().nulls_last(),
+                        JobQualityEvaluation.created_at.desc(),
+                        JobQualityEvaluation.evaluation_id.desc(),
+                    )
                 ),
             )
             .label("evaluation_rank"),
@@ -1021,9 +1033,20 @@ class DashboardRepository:
                 .over(
                     partition_by=EvaluationRun.evaluation_type,
                     order_by=(
-                        EvaluationRun.finished_at.desc().nulls_last(),
-                        EvaluationRun.created_at.desc(),
-                        EvaluationRun.run_id.desc(),
+                        (
+                            *mysql_null_ordering(
+                                EvaluationRun.finished_at,
+                                descending=True,
+                            ),
+                            EvaluationRun.created_at.desc(),
+                            EvaluationRun.run_id.desc(),
+                        )
+                        if is_mysql(getattr(self, "_session", None))
+                        else (
+                            EvaluationRun.finished_at.desc().nulls_last(),
+                            EvaluationRun.created_at.desc(),
+                            EvaluationRun.run_id.desc(),
+                        )
                     ),
                 )
                 .label("evaluation_rank"),

@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, func, select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -24,6 +25,7 @@ from artifex.models.matching import (
 
 if TYPE_CHECKING:
     from artifex.matching.evidence_engine import EvidenceMatchReport
+from artifex.storage.postgres.sql_dialect import is_mysql
 from artifex.models.matching_evidence import (
     EvidenceBuildStatus,
     JobMatchRequirement,
@@ -137,25 +139,39 @@ class MatchingRepository:
             "profile": profile.model_dump(mode="json"),
             "finished_at": datetime.now(UTC),
         }
-        profile_insert = postgresql_insert(JobSuccessProfileBuildRun).values(
-            **profile_values
-        )
-        if getattr(profile, "skill_group_prompt_version", None):
-            profile_statement = profile_insert.on_conflict_do_update(
-                index_elements=[JobSuccessProfileBuildRun.job_profile_run_id],
-                set_={
-                    "status": profile_insert.excluded.status,
-                    "profile": profile_insert.excluded.profile,
-                    "finished_at": profile_insert.excluded.finished_at,
-                },
+        mysql = is_mysql(self._session)
+        if mysql:
+            profile_insert = mysql_insert(JobSuccessProfileBuildRun).values(
+                **profile_values
             )
+            if getattr(profile, "skill_group_prompt_version", None):
+                profile_statement = profile_insert.on_duplicate_key_update(
+                    status=profile_insert.inserted.status,
+                    profile=profile_insert.inserted.profile,
+                    finished_at=profile_insert.inserted.finished_at,
+                )
+            else:
+                profile_statement = profile_insert.prefix_with("IGNORE")
         else:
-            # A temporary grouping failure is still persisted so requirement and
-            # assessment foreign keys remain auditable, but it must never replace
-            # an already enriched profile. A later successful build upgrades it.
-            profile_statement = profile_insert.on_conflict_do_nothing(
-                index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
+            profile_insert = postgresql_insert(JobSuccessProfileBuildRun).values(
+                **profile_values
             )
+            if getattr(profile, "skill_group_prompt_version", None):
+                profile_statement = profile_insert.on_conflict_do_update(
+                    index_elements=[JobSuccessProfileBuildRun.job_profile_run_id],
+                    set_={
+                        "status": profile_insert.excluded.status,
+                        "profile": profile_insert.excluded.profile,
+                        "finished_at": profile_insert.excluded.finished_at,
+                    },
+                )
+            else:
+                # A temporary grouping failure is still persisted so requirement and
+                # assessment foreign keys remain auditable, but it must never replace
+                # an already enriched profile. A later successful build upgrades it.
+                profile_statement = profile_insert.on_conflict_do_nothing(
+                    index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
+                )
         await self._session.execute(profile_statement)
         requirement_values: dict[str, dict[str, object]] = {
             requirement.requirement_id: {
@@ -175,13 +191,17 @@ class MatchingRepository:
             tuple(requirement_values.values()),
             _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
         ):
-            await self._session.execute(
-                postgresql_insert(JobMatchRequirement)
-                .values(batch)
-                .on_conflict_do_nothing(
-                    index_elements=[JobMatchRequirement.requirement_id]
+            if mysql:
+                statement = mysql_insert(JobMatchRequirement).prefix_with("IGNORE").values(batch)
+            else:
+                statement = (
+                    postgresql_insert(JobMatchRequirement)
+                    .values(batch)
+                    .on_conflict_do_nothing(
+                        index_elements=[JobMatchRequirement.requirement_id]
+                    )
                 )
-            )
+            await self._session.execute(statement)
         assessment_values: dict[str, dict[str, object]] = {}
         for assessment in report.assessments:
             assessment_id = (
@@ -204,13 +224,17 @@ class MatchingRepository:
             tuple(assessment_values.values()),
             _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
         ):
-            await self._session.execute(
-                postgresql_insert(MatchRequirementAssessment)
-                .values(batch)
-                .on_conflict_do_nothing(
-                    index_elements=[MatchRequirementAssessment.assessment_id]
+            if mysql:
+                statement = mysql_insert(MatchRequirementAssessment).prefix_with("IGNORE").values(batch)
+            else:
+                statement = (
+                    postgresql_insert(MatchRequirementAssessment)
+                    .values(batch)
+                    .on_conflict_do_nothing(
+                        index_elements=[MatchRequirementAssessment.assessment_id]
+                    )
                 )
-            )
+            await self._session.execute(statement)
 
     async def get_match_by_id(
         self, match_id: str, workspace_id: str | None = None

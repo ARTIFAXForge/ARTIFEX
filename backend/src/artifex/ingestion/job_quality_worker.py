@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -14,7 +13,6 @@ from uuid import uuid4
 
 from loguru import logger
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.retry import capped_exponential_backoff
@@ -58,7 +56,6 @@ from artifex.models.extraction import (
 from artifex.models.import_task import CleanedJobPosting
 from artifex.models.job import Job, JobVersion, JobVersionSource
 from artifex.models.job_quality import JobQualityEvaluation
-from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.job_comprehensive_quality import (
@@ -70,7 +67,6 @@ from artifex.storage.postgres.job_status import (
     JobStatusRepository,
     status_observation_input,
 )
-from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
@@ -84,7 +80,6 @@ from artifex.storage.qdrant import (
 
 _DEFAULT_RETRY_BASE_SECONDS = 5.0
 _DEFAULT_RETRY_MAX_SECONDS = 300.0
-_FAILED_SCORING_RECOVERY_BATCH_SIZE = 100
 _TRANSIENT_PROVIDER_ERROR_MARKERS = (
     "rate limit",
     "ratelimiterror",
@@ -104,7 +99,14 @@ _RATE_LIMIT_RESET_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
+@dataclass(frozen=True, slots=True)
+class QualityClaim:
+    workspace_id: str
+    job_id: str
+    job_version_id: str
+    revision_id: str
+    attempt_count: int
+    retry_count: int
 
 
 class NonRetryableJobQualityScoringError(ValueError):
@@ -170,13 +172,7 @@ class _ComprehensiveQualityOutcome:
 
 
 class JobQualityScoringWorker:
-    """Score a newly published job version from a durable outbox event.
-
-    The LLM and Qdrant calls happen after the event lease is committed and the
-    lease is renewed in a separate short transaction. PostgreSQL remains the
-    source of truth for the version, source binding, extraction snapshot, and
-    immutable quality evaluation.
-    """
+    """Score current, published revisions using renewable revision leases."""
 
     def __init__(
         self,
@@ -186,13 +182,11 @@ class JobQualityScoringWorker:
         *,
         embedding_index: JobContentEmbeddingIndex | None = None,
         llm_capacity_limiter: LLMCapacityLimiter | None = None,
-        outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
         worker_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._quality_evaluator = quality_evaluator
         self._embedding_index = embedding_index
-        self._outbox_repository_factory = outbox_repository_factory
         self._poll_interval = settings.import_worker_poll_interval_seconds
         self._lease_duration = timedelta(seconds=settings.extraction_lease_seconds)
         self._lease_renew_interval = settings.extraction_lease_renew_interval_seconds
@@ -222,16 +216,6 @@ class JobQualityScoringWorker:
     async def run(self) -> None:
         logger.info("Job quality scoring worker started: worker_id={}", self._worker_id)
         try:
-            try:
-                recovered = await self._recover_failed_scoring_events()
-                if recovered:
-                    logger.info(
-                        "Recovered failed current job-version quality scoring events: "
-                        "count={}",
-                        recovered,
-                    )
-            except Exception:
-                logger.exception("Failed to recover job quality scoring events")
             while not self._stop_event.is_set():
                 try:
                     processed_event = await self.run_once()
@@ -251,99 +235,19 @@ class JobQualityScoringWorker:
     def stop(self) -> None:
         self._stop_event.set()
 
-    async def _recover_failed_scoring_events(self) -> int:
-        """Retry failed scores only for still-current, source-backed job versions."""
-
-        async with self._session_factory() as session:
-            set_workspace_scope_bypass(session)
-            repository = self._outbox_repository_factory(session)
-            now = datetime.now(UTC)
-            event_job_version_id = OutboxEvent.payload["job_version_id"].as_string()
-            event_revision_id = OutboxEvent.payload["revision_id"].as_string()
-            has_source = (
-                select(JobVersionSource.raw_posting_id)
-                .where(
-                    JobVersionSource.workspace_id == OutboxEvent.workspace_id,
-                    JobVersionSource.job_version_id == JobVersion.job_version_id,
-                )
-                .exists()
-            )
-            already_scored = (
-                select(JobQualityEvaluation.evaluation_id)
-                .where(
-                    JobQualityEvaluation.workspace_id == OutboxEvent.workspace_id,
-                    JobQualityEvaluation.job_version_id == JobVersion.job_version_id,
-                )
-                .exists()
-            )
-            statement = (
-                select(OutboxEvent)
-                .join(
-                    JobVersion,
-                    (JobVersion.workspace_id == OutboxEvent.workspace_id)
-                    & (JobVersion.job_version_id == event_job_version_id)
-                    & (JobVersion.job_id == OutboxEvent.aggregate_id),
-                )
-                .join(
-                    Job,
-                    (Job.workspace_id == OutboxEvent.workspace_id)
-                    & (Job.job_id == JobVersion.job_id),
-                )
-                .where(
-                    OutboxEvent.event_type
-                    == OutboxEventType.JOB_QUALITY_SCORING_REQUESTED.value,
-                    OutboxEvent.status == OutboxStatus.FAILED.value,
-                    or_(
-                        OutboxEvent.last_error.is_(None),
-                        ~OutboxEvent.last_error.like(
-                            "NonRetryableJobQualityScoringError:%"
-                        ),
-                    ),
-                    Job.status == ReviewStatus.PUBLISHED.value,
-                    Job.current_version == JobVersion.version,
-                    Job.current_extraction_revision_id == event_revision_id,
-                    JobVersion.review_status == ReviewStatus.PUBLISHED.value,
-                    has_source,
-                    ~already_scored,
-                )
-                .order_by(OutboxEvent.created_at, OutboxEvent.event_id)
-                .limit(_FAILED_SCORING_RECOVERY_BATCH_SIZE)
-                .with_for_update(of=OutboxEvent, skip_locked=True)
-            )
-            try:
-                events = tuple((await session.scalars(statement)).all())
-                if not events:
-                    await session.rollback()
-                    return 0
-                for event in events:
-                    provider_delay = _provider_reset_delay(
-                        event.last_error or "",
-                        now=now,
-                    )
-                    repository.requeue_failed(
-                        event,
-                        retry_delay=provider_delay or timedelta(0),
-                        now=now,
-                    )
-                await session.commit()
-                return len(events)
-            except BaseException:
-                await session.rollback()
-                raise
-
     async def run_once(self) -> bool:
-        claim = await self._claim_next_event()
+        claim = await self._claim_next_revision()
         if claim is None:
             return False
 
         lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_event_lease(claim, lease_lost),
-            name=f"artifex-job-quality-lease-{claim.event_id}",
+            self._maintain_lease(claim, lease_lost),
+            name=f"artifex-job-quality-lease-{claim.revision_id}",
         )
         processing = asyncio.create_task(
-            self._process_event(claim),
-            name=f"artifex-job-quality-work-{claim.event_id}",
+            self._process_revision(claim),
+            name=f"artifex-job-quality-work-{claim.revision_id}",
         )
         lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
@@ -355,8 +259,8 @@ class JobQualityScoringWorker:
                 await _cancel_tasks(processing, heartbeat, lost_waiter)
                 logger.warning(
                     "Job quality scoring cancelled after lease ownership changed: "
-                    "event_id={}, worker_id={}, attempt_count={}",
-                    claim.event_id,
+                    "revision_id={}, worker_id={}, attempt_count={}",
+                    claim.revision_id,
                     self._worker_id,
                     claim.attempt_count,
                 )
@@ -364,61 +268,78 @@ class JobQualityScoringWorker:
             await processing
         except asyncio.CancelledError:
             await _cancel_tasks(processing, heartbeat, lost_waiter)
-            await self._shield_cleanup(self._release_claim(claim))
+            await self._shield_cleanup(self._settle(claim))
             raise
         except Exception as error:
             await _cancel_tasks(processing, heartbeat, lost_waiter)
-            await self._record_failure(claim, error)
+            await self._settle(claim,error=error)
             logger.warning(
-                "Job quality scoring event failed: event_id={}, retry_count={}, "
+                "Job quality scoring event failed: revision_id={}, retry_count={}, "
                 "error_type={}, error={}",
-                claim.event_id,
+                claim.revision_id,
                 claim.retry_count,
                 type(error).__name__,
                 error,
             )
         else:
             await _cancel_tasks(heartbeat, lost_waiter)
-            processed = await self._mark_processed(claim)
+            processed = await self._settle(claim,success=True)
             if not processed:
                 logger.warning(
-                    "Job quality scoring success lost event lease: event_id={}, "
+                    "Job quality scoring success lost event lease: revision_id={}, "
                     "attempt_count={}",
-                    claim.event_id,
+                    claim.revision_id,
                     claim.attempt_count,
                 )
         return True
 
-    async def _claim_next_event(self) -> OutboxEventClaim | None:
-        async with self._session_factory() as session:
+    @staticmethod
+    def _current_revision():
+        return (select(ExtractionRevision, JobVersion.job_version_id)
+            .join(Job, (Job.workspace_id == ExtractionRevision.workspace_id)
+                  & (Job.job_id == ExtractionRevision.job_id)
+                  & (Job.current_extraction_revision_id == ExtractionRevision.revision_id))
+            .join(JobVersion, (JobVersion.workspace_id == Job.workspace_id)
+                  & (JobVersion.job_id == Job.job_id) & (JobVersion.version == Job.current_version))
+            .where(Job.status == ReviewStatus.PUBLISHED.value,
+                   JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+                   Job.published_version == JobVersion.version,
+                   ExtractionRevision.quality_status == "pending"))
+
+    async def _claim_next_revision(self) -> QualityClaim | None:
+        async with self._session_factory() as session, session.begin():
             set_workspace_scope_bypass(session)
-            repository = self._outbox_repository_factory(session)
-            try:
-                claim = await repository.claim_next_event_with_lease(
-                    event_types=(OutboxEventType.JOB_QUALITY_SCORING_REQUESTED,),
-                    worker_id=self._worker_id,
-                    lease_duration=self._lease_duration,
-                    now=datetime.now(UTC),
-                    enforce_aggregate_order=True,
-                )
-                if claim is None:
-                    await session.rollback()
-                    return None
-                await session.commit()
-                return claim
-            except BaseException:
-                await session.rollback()
-                raise
+            now = datetime.now(UTC)
+            row = (await session.execute(self._current_revision().where(
+                or_(ExtractionRevision.quality_due_at.is_(None),ExtractionRevision.quality_due_at <= now),
+                select(JobVersionSource.raw_posting_id).where(
+                    JobVersionSource.workspace_id == JobVersion.workspace_id,
+                    JobVersionSource.job_version_id == JobVersion.job_version_id).exists()
+                ).order_by(ExtractionRevision.quality_due_at,ExtractionRevision.revision_id)
+                .limit(1).with_for_update(skip_locked=True))).first()
+            if not row:
+                return None
+            revision, version_id = row
+            revision.quality_attempt += 1
+            revision.quality_owner = self._worker_id
+            revision.quality_due_at = now + self._lease_duration
+            return QualityClaim(revision.workspace_id,revision.job_id,version_id,revision.revision_id,
+                                revision.quality_attempt,revision.quality_retries)
 
-    async def _process_event(self, event: OutboxEventClaim) -> None:
-        job_id = _required_string(event.payload, "job_id")
-        job_version_id = _required_string(event.payload, "job_version_id")
-        revision_id = _required_string(event.payload, "revision_id")
-        if event.aggregate_type != "job" or event.aggregate_id != job_id:
-            raise NonRetryableJobQualityScoringError(
-                "job quality scoring event aggregate does not match its payload"
-            )
+    async def _owned(self,session,claim):
+        return await session.scalar(self._current_revision().where(
+            ExtractionRevision.workspace_id == claim.workspace_id,
+            ExtractionRevision.revision_id == claim.revision_id,
+            ExtractionRevision.job_id == claim.job_id,
+            JobVersion.job_version_id == claim.job_version_id,
+            ExtractionRevision.quality_owner == self._worker_id,
+            ExtractionRevision.quality_attempt == claim.attempt_count,
+            ExtractionRevision.quality_due_at > datetime.now(UTC)).with_for_update())
 
+    async def _process_revision(self, event: QualityClaim) -> None:
+        job_id = event.job_id
+        job_version_id = event.job_version_id
+        revision_id = event.revision_id
         revision_payload, sources = await self._load_event_snapshot(
             workspace_id=event.workspace_id,
             job_id=job_id,
@@ -448,8 +369,8 @@ class JobQualityScoringWorker:
                 if not persisted:
                     logger.warning(
                         "Job quality scoring write skipped after lease ownership "
-                        "changed: event_id={}, worker_id={}, attempt_count={}",
-                        event.event_id,
+                        "changed: revision_id={}, worker_id={}, attempt_count={}",
+                        event.revision_id,
                         self._worker_id,
                         event.attempt_count,
                     )
@@ -496,7 +417,12 @@ class JobQualityScoringWorker:
                         JobVersionSource.raw_posting_id
                         == RawJobPosting.raw_posting_id,
                     )
-                    .where(JobVersionSource.job_version_id == job_version_id)
+                    .where(JobVersionSource.job_version_id == job_version_id,
+                           ~select(JobQualityEvaluation.evaluation_id).where(
+                               JobQualityEvaluation.workspace_id == workspace_id,
+                               JobQualityEvaluation.job_version_id == job_version_id,
+                               JobQualityEvaluation.raw_posting_id == RawJobPosting.raw_posting_id,
+                           ).exists())
                     .order_by(RawJobPosting.raw_posting_id)
                 )
             ).all()
@@ -628,7 +554,7 @@ class JobQualityScoringWorker:
     async def _score_source(
         self,
         *,
-        claim: OutboxEventClaim,
+        claim: QualityClaim,
         workspace_id: str,
         job_id: str,
         job_version_id: str,
@@ -851,7 +777,7 @@ class JobQualityScoringWorker:
     async def _persist_score(
         self,
         *,
-        claim: OutboxEventClaim,
+        claim: QualityClaim,
         workspace_id: str,
         job_version_id: str,
         revision_id: str,
@@ -876,16 +802,12 @@ class JobQualityScoringWorker:
         )
         async with self._session_factory() as session:
             set_workspace_scope(session, workspace_id)
-            outbox_repository = self._outbox_repository_factory(session)
-            active_event = await outbox_repository.lock_active_claim(
-                event_id=claim.event_id,
-                worker_id=self._worker_id,
-                attempt_count=claim.attempt_count,
-                now=datetime.now(UTC),
-            )
-            if active_event is None:
-                await session.rollback()
-                return False
+            if not await self._owned(session,claim) or not await session.scalar(
+                select(JobVersionSource.raw_posting_id).where(
+                    JobVersionSource.job_version_id == job_version_id,
+                    JobVersionSource.raw_posting_id == source.raw_posting_id).with_for_update()
+            ):
+                raise RuntimeError("Quality lease or source binding changed")
             quality_repository = JobQualityEvaluationRepository(session)
             existing_run = await session.scalar(
                 select(ExtractionRun).where(
@@ -1025,125 +947,44 @@ class JobQualityScoringWorker:
                 ),
             )
 
-    async def _mark_processed(self, claim: OutboxEventClaim) -> bool:
-        async with self._session_factory() as session:
-            set_workspace_scope(session, claim.workspace_id)
-            repository = self._outbox_repository_factory(session)
-            try:
-                event = await repository.lock_active_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                    now=datetime.now(UTC),
-                )
-                if event is None:
-                    await session.rollback()
-                    return False
-                repository.mark_processed(event)
-                await session.commit()
+    async def _settle(self,claim: QualityClaim, *, success=False, error=None, renew=False) -> bool:
+        async with self._session_factory() as session, session.begin():
+            set_workspace_scope(session,claim.workspace_id)
+            revision = await self._owned(session,claim)
+            if revision is None:
+                return False
+            now = datetime.now(UTC)
+            if renew:
+                revision.quality_due_at = now + self._lease_duration
                 return True
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _record_failure(
-        self,
-        claim: OutboxEventClaim,
-        error: BaseException,
-    ) -> None:
-        async with self._session_factory() as session:
-            set_workspace_scope(session, claim.workspace_id)
-            repository = self._outbox_repository_factory(session)
-            try:
-                event = await repository.lock_active_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                    now=datetime.now(UTC),
-                )
-                if event is None:
-                    await session.rollback()
-                    return
-                if isinstance(error, NonRetryableJobQualityScoringError):
-                    repository.mark_failed(event, error=error)
+            revision.quality_owner = None
+            revision.quality_due_at = None
+            if success:
+                revision.quality_status = "succeeded"
+                revision.quality_error = None
+            elif error is not None:
+                revision.quality_retries += 1
+                revision.quality_error = f"{type(error).__name__}: {error}"[:2000]
+                if isinstance(error,NonRetryableJobQualityScoringError) or (
+                    revision.quality_retries >= self._max_retries and not _is_transient_provider_error(error)
+                ):
+                    revision.quality_status = "failed"
                 else:
-                    now = datetime.now(UTC)
-                    transient = _is_transient_provider_error(error)
-                    retry_delay = capped_exponential_backoff(
-                        base_seconds=self._retry_base,
-                        maximum_seconds=self._retry_max,
-                        retry_count=min(event.retry_count, 16),
-                    )
-                    provider_delay = _provider_reset_delay(error, now=now)
-                    if provider_delay is not None:
-                        retry_delay = max(retry_delay, provider_delay)
-                    repository.mark_retry_or_failed(
-                        event,
-                        error=error,
-                        max_retries=(
-                            event.retry_count + 2 if transient else self._max_retries
-                        ),
-                        retry_delay=retry_delay,
-                        now=now,
-                    )
-                await session.commit()
-            except BaseException:
-                await session.rollback()
-                raise
+                    delay = capped_exponential_backoff(base_seconds=self._retry_base,
+                        maximum_seconds=self._retry_max,retry_count=min(claim.retry_count,16))
+                    revision.quality_due_at = now + max(delay,_provider_reset_delay(error,now=now) or timedelta())
+            return True
 
-    async def _release_claim(self, claim: OutboxEventClaim) -> None:
-        async with self._session_factory() as session:
-            set_workspace_scope(session, claim.workspace_id)
-            repository = self._outbox_repository_factory(session)
-            try:
-                await repository.release_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                )
-                await session.commit()
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _maintain_event_lease(
-        self,
-        claim: OutboxEventClaim,
-        lease_lost: asyncio.Event,
-    ) -> None:
+    async def _maintain_lease(self, claim: QualityClaim, lease_lost: asyncio.Event) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             try:
-                async with self._session_factory() as session:
-                    set_workspace_scope(session, claim.workspace_id)
-                    repository = self._outbox_repository_factory(session)
-                    now = datetime.now(UTC)
-                    renewed = await repository.renew_claim(
-                        event_id=claim.event_id,
-                        worker_id=self._worker_id,
-                        attempt_count=claim.attempt_count,
-                        now=now,
-                        locked_until=now + self._lease_duration,
-                    )
-                    await session.commit()
-            except asyncio.CancelledError:
-                raise
+                if await self._settle(claim,renew=True):
+                    continue
             except Exception:
-                logger.exception(
-                    "Job quality scoring lease renewal failed: event_id={}",
-                    claim.event_id,
-                )
-                continue
-            if not renewed:
-                lease_lost.set()
-                logger.warning(
-                    "Job quality scoring lease ownership lost: event_id={}, "
-                    "worker_id={}, attempt_count={}",
-                    claim.event_id,
-                    self._worker_id,
-                    claim.attempt_count,
-                )
-                return
+                logger.exception("Quality lease renewal failed for {}",claim.revision_id)
+            lease_lost.set()
+            return
 
     @staticmethod
     async def _shield_cleanup(cleanup: Any) -> None:

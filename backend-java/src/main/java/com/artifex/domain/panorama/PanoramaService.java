@@ -162,7 +162,7 @@ public class PanoramaService {
                        s.category,
                        COUNT(DISTINCT j.job_id) AS demand_jobs,
                        COUNT(DISTINCT j.field) AS demand_fields,
-                       ROUND(AVG(jvs.weight)::numeric, 4) AS avg_weight
+                       ROUND(AVG(jvs.weight), 4) AS avg_weight
                 """ + baseGroup + " ORDER BY demand_jobs DESC, avg_weight DESC, s.skill_id ASC LIMIT ? OFFSET ? ",
                 pageParams.toArray()
         );
@@ -170,6 +170,117 @@ public class PanoramaService {
     }
 
     private Map<String, Object> queryOverview(
+            String workspaceId,
+            String field,
+            String level,
+            String category,
+            int topN
+    ) {
+        // Fast incremental-aggregation path when unfiltered by (field, level)
+        if ((field == null || field.isBlank()) && (level == null || level.isBlank())) {
+            Long aggCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM agg_field_job_stats WHERE workspace_id = ?",
+                    Long.class,
+                    workspaceId
+            );
+            if (aggCount != null && aggCount > 0) {
+                return queryOverviewFromIncrementalAgg(workspaceId, category, topN);
+            }
+        }
+        return queryOverviewLive(workspaceId, field, level, category, topN);
+    }
+
+    private Map<String, Object> queryOverviewFromIncrementalAgg(
+            String workspaceId,
+            String category,
+            int topN
+    ) {
+        List<Map<String, Object>> byField = jdbcTemplate.queryForList(
+                """
+                SELECT a.field_code AS field,
+                       COALESCE(ofld.display_name, a.field_code) AS name,
+                       SUM(a.published_job_count) AS job_count
+                FROM agg_field_job_stats a
+                LEFT JOIN occupation_fields ofld
+                  ON ofld.workspace_id = a.workspace_id AND ofld.code = a.field_code
+                WHERE a.workspace_id = ? AND a.published_job_count > 0
+                GROUP BY a.field_code, ofld.display_name
+                ORDER BY job_count DESC
+                """,
+                workspaceId
+        );
+        List<Map<String, Object>> byLevel = jdbcTemplate.queryForList(
+                """
+                SELECT a.level,
+                       SUM(a.published_job_count) AS job_count
+                FROM agg_field_job_stats a
+                WHERE a.workspace_id = ? AND a.published_job_count > 0
+                GROUP BY a.level
+                ORDER BY job_count DESC
+                """,
+                workspaceId
+        );
+
+        StringBuilder catSql = new StringBuilder("""
+                SELECT category, SUM(demand_job_count) AS job_count
+                FROM agg_skill_demand_stats
+                WHERE workspace_id = ? AND demand_job_count > 0
+                """);
+        List<Object> catParams = new ArrayList<>();
+        catParams.add(workspaceId);
+        if (category != null && !category.isBlank()) {
+            catSql.append(" AND category = ? ");
+            catParams.add(category);
+        }
+        catSql.append(" GROUP BY category ORDER BY job_count DESC ");
+
+        List<Map<String, Object>> byCategory = jdbcTemplate.query(catSql.toString(), (rs, idx) -> {
+            String cat = rs.getString("category");
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("category", cat);
+            m.put("name", JobDtos.categoryDisplayName(cat));
+            m.put("job_count", rs.getLong("job_count"));
+            return m;
+        }, catParams.toArray());
+
+        List<Object> topParams = new ArrayList<>(catParams);
+        topParams.add(topN);
+        List<Map<String, Object>> topSkills = jdbcTemplate.queryForList(
+                """
+                SELECT skill_id,
+                       skill_name AS name,
+                       category,
+                       demand_job_count AS demand_jobs,
+                       avg_weight
+                FROM agg_skill_demand_stats
+                WHERE workspace_id = ? AND demand_job_count > 0
+                """ + (category != null && !category.isBlank() ? " AND category = ? " : "")
+                        + " ORDER BY demand_job_count DESC, avg_weight DESC, skill_id ASC LIMIT ? ",
+                topParams.toArray()
+        );
+
+        long totalJobs = byField.stream().mapToLong(r -> ((Number) r.get("job_count")).longValue()).sum();
+        List<Long> aggSkills = jdbcTemplate.queryForList(
+                "SELECT published_skills FROM agg_workspace_summary WHERE workspace_id = ?",
+                Long.class,
+                workspaceId
+        );
+        long totalSkills = aggSkills.isEmpty() ? topSkills.size() : aggSkills.getFirst();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total_jobs", totalJobs);
+        out.put("total_skills", totalSkills);
+        out.put("total_fields", byField.size());
+        out.put("total_levels", byLevel.size());
+        out.put("by_field", byField);
+        out.put("by_level", byLevel);
+        out.put("by_category", byCategory);
+        out.put("top_skills", topSkills);
+        out.put("aggregation_source", "canal_incremental_agg");
+        return out;
+    }
+
+    private Map<String, Object> queryOverviewLive(
             String workspaceId,
             String field,
             String level,
@@ -239,7 +350,7 @@ public class PanoramaService {
                        s.name,
                        s.category,
                        COUNT(DISTINCT j.job_id) AS demand_jobs,
-                       ROUND(AVG(jvs.weight)::numeric, 4) AS avg_weight
+                       ROUND(AVG(jvs.weight), 4) AS avg_weight
                 FROM job_version_skills jvs
                 JOIN job_versions jv
                   ON jv.workspace_id = jvs.workspace_id AND jv.job_version_id = jvs.job_version_id

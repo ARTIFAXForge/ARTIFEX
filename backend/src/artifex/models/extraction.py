@@ -165,6 +165,13 @@ class ExtractionRevision(WorkspaceScoped, Base):
         ),
     )
 
+    quality_status: Mapped[str | None] = mapped_column(String(16))
+    quality_owner: Mapped[str | None] = mapped_column(String(200))
+    quality_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    quality_attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    quality_retries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    quality_error: Mapped[str | None] = mapped_column(Text)
+
     revision_id: Mapped[str] = mapped_column(String, primary_key=True)
     job_id: Mapped[str] = mapped_column(
         ForeignKey("jobs.job_id", ondelete="CASCADE"),

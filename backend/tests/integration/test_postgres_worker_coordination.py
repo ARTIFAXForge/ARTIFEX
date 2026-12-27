@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
@@ -36,7 +36,6 @@ from artifex.models.graph_projection import (
     GraphProjectionState,
     GraphProjectionStatus,
 )
-from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.source_discovery import (
     CrawlProfile,
@@ -57,7 +56,6 @@ from artifex.storage.postgres.extractions import (
     ExtractionRepository,
     GraphProjectionStateClaim,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import (
     SkillResolutionRepository,
     SkillResolutionRunLock,
@@ -80,14 +78,6 @@ _TEST_TABLES = (
     RawJobPosting.__table__,
     ImportTask.__table__,
     ImportTaskItem.__table__,
-    OutboxEvent.__table__,
-)
-_GRAPH_EVENT_TYPES = (
-    OutboxEventType.JOB_PUBLISHED,
-    OutboxEventType.JOB_ARCHIVED,
-    OutboxEventType.SKILL_PUBLISHED,
-    OutboxEventType.SKILL_ARCHIVED,
-    OutboxEventType.SKILL_MERGED,
 )
 
 
@@ -96,25 +86,69 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 
 async def _set_search_path(
     bind: AsyncConnection | AsyncSession,
-    quoted_schema: str,
+    quoted_schema: str | None,
 ) -> None:
+    if not quoted_schema:
+        return
+    dialect = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect is None:
+        sync_session = getattr(bind, "sync_session", None)
+        dialect = getattr(getattr(sync_session, "bind", None), "dialect", None)
+        dialect = getattr(dialect, "name", None)
+    if dialect == "mysql":
+        return
     await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
+
+
+async def _reset_mysql_tables(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in _TEST_TABLES:
+            await connection.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[Settings, AsyncEngine, str]]:
     settings = _postgres_test_settings()
     engine = create_postgres_engine(settings)
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_tables(engine)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    Organization.__table__.insert().values(
+                        organization_id=DEFAULT_ORGANIZATION_ID,
+                        name="ARTIFEX",
+                        slug="default",
+                    )
+                )
+                await connection.execute(
+                    Workspace.__table__.insert().values(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        organization_id=DEFAULT_ORGANIZATION_ID,
+                        name="Default Workspace",
+                        slug="default",
+                    )
+                )
+            yield settings, engine, ""
+        finally:
+            await _reset_mysql_tables(engine)
+            await engine.dispose()
+        return
     schema = f"artifex_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema)
     created = False
@@ -159,6 +193,48 @@ def test_postgres_advisory_lock_is_cross_session() -> None:
                 engine,
                 workspace_id=DEFAULT_WORKSPACE_ID,
             )
+            if engine.dialect.name == "mysql":
+                async with engine.connect() as holder:
+                    assert (
+                        await holder.scalar(
+                            text("SELECT GET_LOCK('skill-resolution-run', 0)")
+                        )
+                        == 1
+                    )
+                    await holder.commit()
+                    try:
+                        async with (
+                            session_factory() as first,
+                            session_factory() as second,
+                        ):
+                            await _set_search_path(first, quoted_schema)
+                            await _set_search_path(second, quoted_schema)
+                            assert (
+                                await SkillResolutionRepository(first).try_lock_run()
+                                is False
+                            )
+                            assert (
+                                await SkillResolutionRepository(second).try_lock_run()
+                                is False
+                            )
+                            await first.rollback()
+                            await second.rollback()
+                    finally:
+                        assert (
+                            await holder.scalar(
+                                text("SELECT RELEASE_LOCK('skill-resolution-run')")
+                            )
+                            == 1
+                        )
+                        await holder.commit()
+                async with session_factory() as after_release:
+                    await _set_search_path(after_release, quoted_schema)
+                    assert (
+                        await SkillResolutionRepository(after_release).try_lock_run()
+                        is True
+                    )
+                    await after_release.rollback()
+                return
             async with session_factory() as first, session_factory() as second:
                 await _set_search_path(first, quoted_schema)
                 await _set_search_path(second, quoted_schema)
@@ -185,14 +261,20 @@ def test_postgres_session_run_lock_blocks_manual_merge_without_transaction() -> 
                 assert lease is not None
                 async with session_factory() as observer:
                     await _set_search_path(observer, quoted_schema)
-                    state = await observer.scalar(
-                        text(
-                            "SELECT state FROM pg_stat_activity "
-                            "WHERE pid = :backend_pid"
-                        ),
-                        {"backend_pid": lease.backend_pid},
-                    )
-                    assert state == "idle"
+                    if engine.dialect.name == "mysql":
+                        holder = await observer.scalar(
+                            text("SELECT IS_USED_LOCK('skill-resolution-run')")
+                        )
+                        assert int(holder) == lease.backend_pid
+                    else:
+                        state = await observer.scalar(
+                            text(
+                                "SELECT state FROM pg_stat_activity "
+                                "WHERE pid = :backend_pid"
+                            ),
+                            {"backend_pid": lease.backend_pid},
+                        )
+                        assert state == "idle"
                     assert (
                         await SkillRepository(observer).try_lock_resolution_run()
                         is False
@@ -289,12 +371,20 @@ def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
                 )
                 await asyncio.wait_for(revalidated.wait(), timeout=5)
 
-                async with engine.connect() as terminator:
-                    terminated = await terminator.scalar(
-                        text("SELECT pg_terminate_backend(:backend_pid, 5000)"),
-                        {"backend_pid": lease.backend_pid},
-                    )
-                    await terminator.commit()
+                if engine.dialect.name == "mysql":
+                    async with engine.connect() as terminator:
+                        await terminator.execute(
+                            text(f"KILL CONNECTION {int(lease.backend_pid)}")
+                        )
+                        await terminator.commit()
+                    terminated = True
+                else:
+                    async with engine.connect() as terminator:
+                        terminated = await terminator.scalar(
+                            text("SELECT pg_terminate_backend(:backend_pid, 5000)"),
+                            {"backend_pid": lease.backend_pid},
+                        )
+                        await terminator.commit()
                 assert terminated is True
                 continue_to_commit.set()
 
@@ -320,65 +410,61 @@ def test_postgres_outbox_consumers_filter_and_skip_locked() -> None:
                 engine,
                 workspace_id=DEFAULT_WORKSPACE_ID,
             )
-            available_at = datetime(2026, 8, 1, tzinfo=UTC)
+            now = datetime(2026, 8, 16, tzinfo=UTC)
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)
                 seed_session.add_all(
                     (
-                        OutboxEvent(
-                            event_id="evt_graph",
-                            event_type=OutboxEventType.JOB_PUBLISHED.value,
-                            aggregate_type="job",
-                            aggregate_id="job_test",
-                            payload={
-                                "job_id": "job_test",
-                                "job_version_id": "jobv_test",
-                            },
-                            status=OutboxStatus.PENDING.value,
-                            retry_count=0,
-                            available_at=available_at,
+                        GraphProjectionState(
+                            state_id="gproj_claim_a",
+                            resource_type="job",
+                            resource_id="job_claim_a",
+                            desired_revision_no=1,
+                            desired_revision_id="rev_a_1",
+                            synced_revision_no=0,
+                            status=GraphProjectionStatus.PENDING.value,
+                            updated_at=now,
+                            created_at=now,
                         ),
-                        OutboxEvent(
-                            event_id="evt_resolution",
-                            event_type=(
-                                OutboxEventType.SKILL_RESOLUTION_REQUESTED.value
-                            ),
-                            aggregate_type="import_task",
-                            aggregate_id="task_test",
-                            payload={"task_id": "task_test"},
-                            status=OutboxStatus.PENDING.value,
-                            retry_count=0,
-                            available_at=available_at,
+                        GraphProjectionState(
+                            state_id="gproj_claim_b",
+                            resource_type="job",
+                            resource_id="job_claim_b",
+                            desired_revision_no=1,
+                            desired_revision_id="rev_b_1",
+                            synced_revision_no=0,
+                            status=GraphProjectionStatus.PENDING.value,
+                            updated_at=now,
+                            created_at=now,
                         ),
                     )
                 )
                 await seed_session.commit()
 
-            async with session_factory() as first, session_factory() as second:
+            async with session_factory() as first:
                 await _set_search_path(first, quoted_schema)
+                first_claims = await ExtractionRepository(
+                    first
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
+                    lease_duration=timedelta(minutes=5),
+                    now=now,
+                )
+                assert [claim.resource_id for claim in first_claims] == ["job_claim_a"]
+                await first.commit()
+
+            async with session_factory() as second:
                 await _set_search_path(second, quoted_schema)
-                first_repository = OutboxRepository(first)
-                second_repository = OutboxRepository(second)
-
-                graph_event = await first_repository.claim_next_event(
-                    event_types=_GRAPH_EVENT_TYPES,
+                second_claims = await ExtractionRepository(
+                    second
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-2",
+                    lease_duration=timedelta(minutes=5),
+                    now=now,
                 )
-                assert graph_event is not None
-                assert graph_event.event_id == "evt_graph"
-
-                assert (
-                    await second_repository.claim_next_event(
-                        event_types=_GRAPH_EVENT_TYPES,
-                    )
-                    is None
-                )
-                resolution_event = await second_repository.claim_next_event(
-                    event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
-                )
-                assert resolution_event is not None
-                assert resolution_event.event_id == "evt_resolution"
-
-                await first.rollback()
+                assert [claim.resource_id for claim in second_claims] == ["job_claim_b"]
                 await second.rollback()
 
     asyncio.run(exercise())
@@ -391,110 +477,67 @@ def test_postgres_graph_leases_serialize_each_aggregate_without_row_locks() -> N
                 engine,
                 workspace_id=DEFAULT_WORKSPACE_ID,
             )
-            available_at = datetime(2026, 8, 1, tzinfo=UTC)
+            now = datetime(2026, 8, 1, 1, tzinfo=UTC)
             async with session_factory() as seed_session:
                 await _set_search_path(seed_session, quoted_schema)
-                seed_session.add_all(
-                    (
-                        OutboxEvent(
-                            event_id="evt_job_001_publish",
-                            event_type=OutboxEventType.JOB_PUBLISHED.value,
-                            aggregate_type="job",
-                            aggregate_id="job_001",
-                            payload={
-                                "job_id": "job_001",
-                                "job_version_id": "jobv_001",
-                            },
-                            status=OutboxStatus.PENDING.value,
-                            retry_count=0,
-                            available_at=available_at,
-                            created_at=available_at,
-                        ),
-                        OutboxEvent(
-                            event_id="evt_job_001_archive",
-                            event_type=OutboxEventType.JOB_ARCHIVED.value,
-                            aggregate_type="job",
-                            aggregate_id="job_001",
-                            payload={
-                                "job_id": "job_001",
-                                "job_version_id": "jobv_001",
-                            },
-                            status=OutboxStatus.PENDING.value,
-                            retry_count=0,
-                            available_at=available_at,
-                            created_at=available_at + timedelta(microseconds=1),
-                        ),
-                        OutboxEvent(
-                            event_id="evt_job_002_publish",
-                            event_type=OutboxEventType.JOB_PUBLISHED.value,
-                            aggregate_type="job",
-                            aggregate_id="job_002",
-                            payload={
-                                "job_id": "job_002",
-                                "job_version_id": "jobv_002",
-                            },
-                            status=OutboxStatus.PENDING.value,
-                            retry_count=0,
-                            available_at=available_at,
-                            created_at=available_at + timedelta(microseconds=2),
-                        ),
+                seed_session.add(
+                    GraphProjectionState(
+                        state_id="gproj_lease_one",
+                        resource_type="job",
+                        resource_id="job_lease_one",
+                        desired_revision_no=1,
+                        desired_revision_id="rev_lease_1",
+                        synced_revision_no=0,
+                        status=GraphProjectionStatus.PENDING.value,
+                        updated_at=now,
+                        created_at=now,
                     )
                 )
                 await seed_session.commit()
 
-            first_now = datetime(2026, 8, 1, 1, tzinfo=UTC)
             async with session_factory() as first:
                 await _set_search_path(first, quoted_schema)
-                first_claim = await OutboxRepository(first).claim_next_event_with_lease(
-                    event_types=_GRAPH_EVENT_TYPES,
-                    worker_id="graph-worker-1",
+                first_claims = await ExtractionRepository(
+                    first
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-1",
                     lease_duration=timedelta(minutes=5),
-                    now=first_now,
-                    enforce_aggregate_order=True,
+                    now=now,
                 )
-                assert first_claim is not None
-                assert first_claim.event_id == "evt_job_001_publish"
+                assert [claim.resource_id for claim in first_claims] == [
+                    "job_lease_one"
+                ]
+                assert first_claims[0].reclaimed is False
                 await first.commit()
 
             async with session_factory() as second:
                 await _set_search_path(second, quoted_schema)
-                second_claim = await OutboxRepository(
+                second_claims = await ExtractionRepository(
                     second
-                ).claim_next_event_with_lease(
-                    event_types=_GRAPH_EVENT_TYPES,
-                    worker_id="graph-worker-2",
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-2",
                     lease_duration=timedelta(minutes=5),
-                    now=first_now,
-                    enforce_aggregate_order=True,
+                    now=now + timedelta(minutes=1),
                 )
-                assert second_claim is not None
-                assert second_claim.event_id == "evt_job_002_publish"
-                await second.commit()
-
-            async with session_factory() as finalize:
-                await _set_search_path(finalize, quoted_schema)
-                repository = OutboxRepository(finalize)
-                first_event = await repository.lock_active_claim(
-                    event_id="evt_job_001_publish",
-                    worker_id="graph-worker-1",
-                    attempt_count=1,
-                    now=first_now,
-                )
-                assert first_event is not None
-                repository.mark_processed(first_event, now=first_now)
-                await finalize.commit()
+                assert second_claims == ()
+                await second.rollback()
 
             async with session_factory() as third:
                 await _set_search_path(third, quoted_schema)
-                third_claim = await OutboxRepository(third).claim_next_event_with_lease(
-                    event_types=_GRAPH_EVENT_TYPES,
-                    worker_id="graph-worker-3",
+                third_claims = await ExtractionRepository(
+                    third
+                ).claim_graph_projection_states(
+                    limit=1,
+                    worker_id="projection-worker-3",
                     lease_duration=timedelta(minutes=5),
-                    now=first_now,
-                    enforce_aggregate_order=True,
+                    now=now + timedelta(minutes=6),
                 )
-                assert third_claim is not None
-                assert third_claim.event_id == "evt_job_001_archive"
+                assert [claim.resource_id for claim in third_claims] == [
+                    "job_lease_one"
+                ]
+                assert third_claims[0].reclaimed is True
                 await third.rollback()
 
     asyncio.run(exercise())
@@ -1149,20 +1192,13 @@ def test_postgres_terminal_transition_enqueues_resolution_once() -> None:
             async with session_factory() as verification_session:
                 await _set_search_path(verification_session, quoted_schema)
                 task = await verification_session.get(ImportTask, task_id)
-                event_count = await verification_session.scalar(
-                    select(func.count())
-                    .select_from(OutboxEvent)
-                    .where(
-                        OutboxEvent.event_type
-                        == OutboxEventType.SKILL_RESOLUTION_REQUESTED.value,
-                        OutboxEvent.aggregate_id == task_id,
-                    )
-                )
 
                 assert task is not None
                 assert task.status == TaskStatus.SUCCEEDED.value
                 assert task.processed_count == 1
-                assert event_count == 1
+                assert task.resolution_status == "pending"
+                assert task.resolution_page == 1
+                assert task.resolution_retries == 0
                 notifier.assert_called_once_with()
                 await verification_session.rollback()
 

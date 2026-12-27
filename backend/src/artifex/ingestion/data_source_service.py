@@ -18,7 +18,6 @@ from artifex.models.data_source import (
 )
 from artifex.models.enums import ReviewStatus
 from artifex.storage.postgres.data_sources import DataSourceRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     EndpointInput,
     SourceDiscoveryRepository,
@@ -160,12 +159,10 @@ class DataSourceService:
         repository: DataSourceRepository,
         session: AsyncSession,
         discovery_repository: SourceDiscoveryRepository | None = None,
-        outbox_repository: OutboxRepository | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._discovery_repository = discovery_repository
-        self._outbox_repository = outbox_repository or OutboxRepository(session)
 
     @staticmethod
     def _result(
@@ -626,10 +623,6 @@ class DataSourceService:
             job.status = ReviewStatus.ARCHIVED.value
             job.published_version = None
             version.review_status = ReviewStatus.ARCHIVED.value
-            self._outbox_repository.enqueue_job_archived(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
         await self._repository.flush()
         return DataSourceLifecycleResult(
             source_id=source.source_id,
@@ -670,15 +663,6 @@ class DataSourceService:
             job.status = state.job_status
             job.published_version = state.published_version
             version.review_status = state.version_review_status
-            if (
-                state.job_status == ReviewStatus.PUBLISHED.value
-                and state.version_review_status == ReviewStatus.PUBLISHED.value
-                and state.published_version == version.version
-            ):
-                self._outbox_repository.enqueue_job_published(
-                    job_id=job.job_id,
-                    job_version_id=version.job_version_id,
-                )
             affected += 1
         await self._repository.delete_job_archive_states(source.source_id)
         source.status = source.status_before_archive or DataSourceStatus.ACTIVE.value
@@ -719,14 +703,9 @@ class DataSourceService:
             workspace_id=source.workspace_id,
             source_id=source.source_id,
         )
-        current_jobs = await self._repository.list_current_jobs_for_update(
+        await self._repository.list_current_jobs_for_update(
             partition.exclusive_job_ids
         )
-        for job, version in current_jobs:
-            self._outbox_repository.enqueue_job_archived(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
         await self._repository.delete_source_records(
             source=source,
             exclusive_job_ids=partition.exclusive_job_ids,

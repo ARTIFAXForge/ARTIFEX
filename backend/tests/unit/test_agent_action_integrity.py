@@ -74,7 +74,6 @@ from artifex.models.job import Job, JobVersion, JobVersionSkill
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.jobs import JobDetailRow
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 NOW = datetime(2026, 8, 16, 8, 0, tzinfo=UTC)
@@ -231,7 +230,6 @@ def test_human_decision_is_formal_atomic_wakeup_and_never_executes_tool() -> Non
     repository.get_current_decision = AsyncMock(return_value=None)
     repository.flush = AsyncMock()
     control_repository = MagicMock(spec=AgentControlRepository)
-    outbox_repository = MagicMock(spec=OutboxRepository)
     session = MagicMock()
     session.scalar = AsyncMock(
         return_value=SimpleNamespace(
@@ -249,7 +247,6 @@ def test_human_decision_is_formal_atomic_wakeup_and_never_executes_tool() -> Non
     service = AgentActionService(
         repository,
         control_repository,
-        outbox_repository,
         session,
         readiness,
         environment="development",
@@ -283,7 +280,6 @@ def test_human_decision_is_formal_atomic_wakeup_and_never_executes_tool() -> Non
     assert supervision.status == "active"
     assert supervision.pending_action_id is None
     assert control_repository.add_event.call_count == 1
-    outbox_repository.enqueue_agent_run_wakeup.assert_called_once_with("run_1")
     repository.flush.assert_awaited_once()
 
 
@@ -321,7 +317,6 @@ def test_matching_action_decision_uses_exact_analysis_permission() -> None:
     service = AgentActionService(
         repository,
         MagicMock(spec=AgentControlRepository),
-        MagicMock(spec=OutboxRepository),
         session,
         AgentRuntimeReadiness(
             worker_ready=True,
@@ -404,7 +399,6 @@ def _approve(supervision: SimpleNamespace) -> tuple[
     service = AgentActionService(
         repository,
         MagicMock(spec=AgentControlRepository),
-        MagicMock(spec=OutboxRepository),
         session,
         AgentRuntimeReadiness(
             worker_ready=True,

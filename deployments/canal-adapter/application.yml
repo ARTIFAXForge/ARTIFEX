@@ -1,0 +1,56 @@
+server:
+  port: 8082
+
+spring:
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: UTC
+    default-property-inclusion: non_null
+
+canal.conf:
+  # Upstream: Canal Server over TCP (:11111). Canal Adapter consumes the binlog
+  # stream and publishes FlatMessage JSON to Kafka through the bundled plugin.
+  mode: tcp
+  flatMessage: true
+  zookeeperHosts:
+  syncBatchSize: 1000
+  # -1 = retry/rollback the current Canal batch until Kafka recovers; never ACK
+  # an un-published batch.
+  retries: -1
+  timeout: 10000
+  accessKey:
+  secretKey:
+  consumerProperties:
+    canal.tcp.server.host: canal-server:11111
+    canal.tcp.zookeeper.hosts:
+    canal.tcp.batch.size: 500
+    canal.tcp.username:
+    canal.tcp.password:
+
+  canalAdapters:
+    - instance: artifex
+      groups:
+        - groupId: g_artifex_kafka_sink
+          outerAdapters:
+            - name: kafka
+              key: artifex_kafka_bus
+              properties:
+                bootstrap.servers: kafka:9092
+                topic: artifex.canal.binlog
+                acks: all
+                enable.idempotence: true
+                retries: 2147483647
+                linger.ms: 5
+                send.timeout.ms: 120000
+                partitionHash: >-
+                  artifex\.jobs:job_id,
+                  artifex\.job_versions:job_id,
+                  artifex\.job_version_skills:job_version_id,
+                  artifex\.skills:skill_id,
+                  artifex\.occupation_fields:code,
+                  artifex\.import_tasks:task_id,
+                  artifex\.evidences:evidence_id,
+                  artifex\.entity_evidences:evidence_id,
+                  artifex\.knowledge_documents:document_id,
+                  artifex\.knowledge_versions:document_id,
+                  artifex\.evaluation_runs:run_id

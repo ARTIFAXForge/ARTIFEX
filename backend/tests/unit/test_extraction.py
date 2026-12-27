@@ -72,7 +72,6 @@ from artifex.storage.postgres.job_comprehensive_quality import (
     LexicalIndexSnapshot,
 )
 from artifex.storage.postgres.job_status import JobStatusRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.qdrant import JobContentEmbeddingError
 from tests.fakes import FakeStructuredLLMRuntime
 
@@ -1389,7 +1388,6 @@ def make_worker_components(
             ),
         )
     )
-    outbox_repository = MagicMock(spec=OutboxRepository)
     skill_resolution_notifier = MagicMock()
     extractor = MagicMock(spec=JobPostingExtractor)
     extractor.model_name = "example-model"
@@ -1449,7 +1447,6 @@ def make_worker_components(
         job_skill_repository_factory=lambda _session: job_skill_repository,
         job_service_factory=lambda _session: job_service,
         occupation_field_repository_factory=lambda _session: field_repository,
-        outbox_repository_factory=lambda _session: outbox_repository,
         quality_evaluation_repository_factory=lambda _session: quality_repository,
         comprehensive_quality_repository_factory=(
             lambda _session: comprehensive_repository
@@ -1960,10 +1957,6 @@ def test_import_worker_completes_empty_task_without_loading_field_catalog() -> N
     assert processed is True
     field_repository.list_published.assert_not_awaited()
     import_repository.refresh_task_progress.assert_awaited_once_with("task_import_001")
-    outbox_repository = worker._outbox_repository_factory(session_factory)
-    outbox_repository.enqueue_skill_resolution_requested.assert_called_once_with(
-        "task_import_001"
-    )
     worker._skill_resolution_notifier.assert_called_once_with()
     import_repository.release_task_claim.assert_not_awaited()
     extractor.extract.assert_not_awaited()
@@ -1986,8 +1979,6 @@ def test_import_worker_does_not_enqueue_resolution_for_nonterminal_refresh() -> 
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    outbox_repository = worker._outbox_repository_factory(session_factory)
-    outbox_repository.enqueue_skill_resolution_requested.assert_not_called()
     worker._skill_resolution_notifier.assert_not_called()
 
 
@@ -2007,10 +1998,6 @@ def test_import_worker_notifies_only_after_terminal_event_commit() -> None:
     with pytest.raises(RuntimeError, match="commit failed"):
         asyncio.run(worker.run_once())
 
-    outbox_repository = worker._outbox_repository_factory(session_factory)
-    outbox_repository.enqueue_skill_resolution_requested.assert_called_once_with(
-        "task_import_001"
-    )
     worker._skill_resolution_notifier.assert_not_called()
 
 

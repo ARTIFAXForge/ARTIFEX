@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -10,8 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
 from artifex.core.retry import capped_exponential_backoff
-from artifex.models.base import DEFAULT_WORKSPACE_ID
-from artifex.models.outbox import OutboxEvent, OutboxEventType
+from artifex.models.import_task import ImportTask
 from artifex.ontology.skill_resolution_runner import (
     SkillResolutionRunResult,
     execute_resolution_run,
@@ -20,8 +18,6 @@ from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolver import JointOpenWorldSkillResolver
 from artifex.ontology.skill_semantic_candidates import SkillSemanticCandidateProvider
 from artifex.storage.postgres import AsyncSessionFactory
-from artifex.storage.postgres.import_tasks import ImportTaskRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
@@ -29,17 +25,10 @@ from artifex.storage.postgres.workspace_scope import (
 )
 
 
-OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
-ImportTaskRepositoryFactory = Callable[[AsyncSession], ImportTaskRepository]
-_LLM_CONTINUATION_PAGE_KEY = "skill_resolution_llm_continuation_page"
-
-
 @dataclass(frozen=True, slots=True)
 class _ClaimedRequestBatch:
-    had_events: bool
-    event_ids: tuple[str, ...]
-    workspace_id: str | None = None
-    task_ids: tuple[str, ...] = ()
+    workspace_id: str
+    task_ids: tuple[str,...]
 
 
 class SkillResolutionRunFailedError(RuntimeError):
@@ -48,14 +37,6 @@ class SkillResolutionRunFailedError(RuntimeError):
 
 class SkillResolutionLLMReviewFailedError(RuntimeError):
     """One or more bounded LLM review batches need a durable retry."""
-
-
-class SkillResolutionLLMContinuationLimitError(RuntimeError):
-    """A request reached its hard LLM pagination safety boundary."""
-
-
-class InvalidSkillResolutionRequestError(ValueError):
-    """A resolution Outbox event is not backed by a terminal import task."""
 
 
 class SkillResolutionWorker:
@@ -70,10 +51,6 @@ class SkillResolutionWorker:
         semantic_candidate_provider: SkillSemanticCandidateProvider | None = None,
         *,
         resolver: JointOpenWorldSkillResolver | None = None,
-        outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
-        import_task_repository_factory: ImportTaskRepositoryFactory = (
-            ImportTaskRepository
-        ),
     ) -> None:
         self._session_factory = session_factory
         self._global_run_lock = run_lock
@@ -93,15 +70,13 @@ class SkillResolutionWorker:
         self._max_continuation_pages = (
             settings.skill_resolution_llm_max_continuation_pages
         )
-        self._outbox_repository_factory = outbox_repository_factory
-        self._import_task_repository_factory = import_task_repository_factory
         self._stop_event = asyncio.Event()
         self._wake_event = asyncio.Event()
         self._run_lock = asyncio.Lock()
         self._active_workspace_id: str | None = None
 
     def notify(self) -> None:
-        """Wake the local worker; PostgreSQL Outbox remains the durable signal."""
+        """Wake the local worker; ImportTask remains the durable signal."""
         self._wake_event.set()
 
     def stop(self) -> None:
@@ -139,10 +114,8 @@ class SkillResolutionWorker:
                 return False
 
             batch = await self._claim_requests()
-            if not batch.had_events:
+            if not batch:
                 return False
-            if not batch.event_ids:
-                return True
             self._active_workspace_id = batch.workspace_id
 
             try:
@@ -164,10 +137,10 @@ class SkillResolutionWorker:
                 raise
             except Exception as error:
                 await lease.assert_owned()
-                await self._record_failure(batch.event_ids, error)
+                await self._settle(batch.task_ids, error)
                 logger.exception(
                     "Skill resolution run failed: request_count={}",
-                    len(batch.event_ids),
+                    len(batch.task_ids),
                 )
                 return True
 
@@ -178,11 +151,11 @@ class SkillResolutionWorker:
                     f"fatal={result.fatal_failure}"
                 )
                 await lease.assert_owned()
-                await self._record_failure(batch.event_ids, error)
+                await self._settle(batch.task_ids, error)
                 logger.warning(
                     "Skill resolution run completed with failures: "
                     "request_count={}, failed_count={}, fatal={}",
-                    len(batch.event_ids),
+                    len(batch.task_ids),
                     result.failed_count,
                     result.fatal_failure,
                 )
@@ -197,13 +170,13 @@ class SkillResolutionWorker:
                     "本轮未写入任何技能合并，成功判定缓存后整体重试"
                 )
                 await lease.assert_owned()
-                await self._record_failure(batch.event_ids, error)
+                await self._settle(batch.task_ids, error)
                 logger.warning(
                     "Skill resolution LLM review completed with failed batches; "
-                    "no merge was applied and Outbox requests will retry: "
+                    "no merge was applied and imports will retry: "
                     "request_count={}, "
                     "failed_batch_count={}, batch_count={}, reviewed_pairs={}",
-                    len(batch.event_ids),
+                    len(batch.task_ids),
                     failed_review_batches,
                     result.plan.metrics.llm_batch_count,
                     result.plan.metrics.llm_reviewed_pair_count,
@@ -216,7 +189,7 @@ class SkillResolutionWorker:
             if budget_skipped:
                 await lease.assert_owned()
                 deferred_count, exhausted_count = (
-                    await self._defer_budget_continuation(batch.event_ids)
+                    await self._settle(batch.task_ids, continuation=True)
                 )
                 logger.info(
                     "Skill resolution LLM budget page finalized: "
@@ -224,7 +197,7 @@ class SkillResolutionWorker:
                     "reviewed={}, llm_calls={}, input_tokens={}, "
                     "output_tokens={}, budget_skipped={}, deferred_requests={}, "
                     "exhausted_requests={}, max_continuation_pages={}",
-                    len(batch.event_ids),
+                    len(batch.task_ids),
                     result.plan.metrics.llm_eligible_pair_count,
                     result.plan.metrics.llm_cached_pair_count,
                     result.plan.metrics.llm_selected_pair_count,
@@ -240,209 +213,59 @@ class SkillResolutionWorker:
                 return True
 
             await lease.assert_owned()
-            await self._mark_processed(batch.event_ids)
-            self._log_success(result, len(batch.event_ids))
+            await self._settle(batch.task_ids)
+            self._log_success(result, len(batch.task_ids))
             return True
 
-    async def _claim_requests(self) -> _ClaimedRequestBatch:
+    @staticmethod
+    def _pending():
+        from sqlalchemy import select, or_
+        return select(ImportTask).where(
+            ImportTask.status == "succeeded", ImportTask.deleted_at.is_(None),
+            ImportTask.resolution_status == "pending",
+            or_(ImportTask.resolution_due_at.is_(None),ImportTask.resolution_due_at <= datetime.now(UTC)),
+        )
+
+    async def _claim_requests(self) -> _ClaimedRequestBatch | None:
+        # The global connection lock already serializes resolution. A crashed
+        # worker leaves the import pending for the next lock holder.
         async with self._session_factory() as session:
             set_workspace_scope_bypass(session)
-            repository = self._outbox_repository_factory(session)
-            try:
-                events = await repository.claim_events(
-                    event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
-                    limit=self._event_batch_size,
-                    now=datetime.now(UTC),
-                )
-                if not events:
-                    await session.rollback()
-                    return _ClaimedRequestBatch(False, ())
-                workspace_id = events[0].workspace_id or DEFAULT_WORKSPACE_ID
-                workspace_events = tuple(
-                    event
-                    for event in events
-                    if (event.workspace_id or DEFAULT_WORKSPACE_ID) == workspace_id
-                )
-                set_workspace_scope(session, workspace_id)
-                valid = await self._validate_requests(
-                    session,
-                    repository,
-                    workspace_events,
-                )
-                event_ids = tuple(sorted(str(event.event_id) for event in valid))
-                task_ids = tuple(
-                    sorted(
-                        {
-                            str(event.payload["task_id"])
-                            for event in valid
-                        }
-                    )
-                )
-                await session.commit()
-                return _ClaimedRequestBatch(
-                    True,
-                    event_ids,
-                    workspace_id,
-                    task_ids,
-                )
-            except BaseException:
-                await session.rollback()
-                raise
+            rows = (await session.scalars(self._pending().order_by(
+                ImportTask.resolution_due_at,ImportTask.task_id).limit(self._event_batch_size))).all()
+            if not rows:
+                return None
+            workspace = rows[0].workspace_id
+            return _ClaimedRequestBatch(workspace,tuple(row.task_id for row in rows if row.workspace_id == workspace))
 
-    async def _record_failure(
-        self,
-        event_ids: tuple[str, ...],
-        error: BaseException,
-    ) -> None:
-        async with self._scoped_session_factory() as session:
-            repository = self._outbox_repository_factory(session)
-            try:
-                events = await self._lock_requests(repository, event_ids)
-                failed_at = datetime.now(UTC)
-                for event in events:
-                    repository.mark_retry_or_failed(
-                        event,
-                        error=error,
-                        max_retries=self._max_retries,
-                        retry_delay=capped_exponential_backoff(
-                            base_seconds=self._retry_base,
-                            maximum_seconds=self._retry_max,
-                            retry_count=event.retry_count,
-                        ),
-                        now=failed_at,
-                    )
-                await session.commit()
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _defer_budget_continuation(
-        self,
-        event_ids: tuple[str, ...],
-    ) -> tuple[int, int]:
-        async with self._scoped_session_factory() as session:
-            repository = self._outbox_repository_factory(session)
-            try:
-                events = await self._lock_requests(repository, event_ids)
-                deferred_at = datetime.now(UTC)
-                delay = timedelta(seconds=self._retry_base)
-                deferred_count = 0
-                exhausted_count = 0
-                for event in events:
-                    page = _llm_continuation_page(event)
-                    if page >= self._max_continuation_pages:
-                        repository.mark_failed(
-                            event,
-                            error=SkillResolutionLLMContinuationLimitError(
-                                "技能解析 LLM 分页达到安全上限："
-                                f"page={page}, "
-                                f"max_pages={self._max_continuation_pages}"
-                            ),
-                        )
-                        exhausted_count += 1
-                        continue
-                    event.payload = {
-                        **event.payload,
-                        _LLM_CONTINUATION_PAGE_KEY: page + 1,
-                    }
-                    repository.defer_pending(
-                        event,
-                        delay=delay,
-                        now=deferred_at,
-                    )
-                    deferred_count += 1
-                await session.commit()
-                return deferred_count, exhausted_count
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _validate_requests(
-        self,
-        session: AsyncSession,
-        repository: OutboxRepository,
-        events: tuple[OutboxEvent, ...],
-    ) -> tuple[OutboxEvent, ...]:
-        candidates: list[tuple[OutboxEvent, str]] = []
-        for event in events:
-            task_id = (
-                event.payload.get("task_id")
-                if isinstance(event.payload, Mapping)
-                else None
-            )
-            if (
-                not isinstance(task_id, str)
-                or not task_id.strip()
-                or event.aggregate_type != "import_task"
-                or event.aggregate_id != task_id
-            ):
-                self._reject_request(
-                    repository,
-                    event,
-                    "aggregate does not match a non-empty payload task_id",
-                )
-                continue
-            candidates.append((event, task_id))
-
-        terminal_ids = await self._import_task_repository_factory(
-            session
-        ).terminal_task_ids([task_id for _, task_id in candidates])
-        valid: list[OutboxEvent] = []
-        for event, task_id in candidates:
-            if task_id not in terminal_ids:
-                self._reject_request(
-                    repository,
-                    event,
-                    "referenced import task is missing or not terminal",
-                )
-                continue
-            valid.append(event)
-        return tuple(valid)
-
-    @staticmethod
-    def _reject_request(
-        repository: OutboxRepository,
-        event: OutboxEvent,
-        reason: str,
-    ) -> None:
-        error = InvalidSkillResolutionRequestError(reason)
-        repository.mark_retry_or_failed(
-            event,
-            error=error,
-            max_retries=1,
-            retry_delay=timedelta(0),
-        )
-        logger.warning(
-            "Rejected invalid skill resolution request: event_id={}, reason={}",
-            event.event_id,
-            reason,
-        )
-
-    async def _mark_processed(self, event_ids: tuple[str, ...]) -> None:
-        async with self._scoped_session_factory() as session:
-            repository = self._outbox_repository_factory(session)
-            try:
-                events = await self._lock_requests(repository, event_ids)
-                processed_at = datetime.now(UTC)
-                for event in events:
-                    repository.mark_processed(event, now=processed_at)
-                await session.commit()
-            except BaseException:
-                await session.rollback()
-                raise
-
-    async def _lock_requests(
-        self,
-        repository: OutboxRepository,
-        event_ids: tuple[str, ...],
-    ) -> tuple[OutboxEvent, ...]:
-        events = await repository.lock_pending_events(
-            event_ids,
-            event_types=(OutboxEventType.SKILL_RESOLUTION_REQUESTED,),
-        )
-        if {str(event.event_id) for event in events} != set(event_ids):
-            raise RuntimeError("技能解析 Outbox 请求在最终写入前已变化")
-        return events
+    async def _settle(self, task_ids, error=None, *, continuation=False):
+        deferred = exhausted = 0
+        async with self._scoped_session_factory() as session, session.begin():
+            tasks = await session.scalars(self._pending().where(ImportTask.task_id.in_(task_ids)).with_for_update())
+            for task in tasks:
+                now = datetime.now(UTC)
+                if continuation:
+                    if task.resolution_page >= self._max_continuation_pages:
+                        task.resolution_status = "failed"
+                        task.resolution_error = "技能解析 LLM 分页达到安全上限"
+                        exhausted += 1
+                    else:
+                        task.resolution_page += 1
+                        task.resolution_due_at = now + timedelta(seconds=self._retry_base)
+                        deferred += 1
+                elif error is not None:
+                    task.resolution_error = f"{type(error).__name__}: {error}"[:2000]
+                    task.resolution_retries += 1
+                    if task.resolution_retries >= self._max_retries:
+                        task.resolution_status = "failed"
+                    else:
+                        task.resolution_due_at = now + capped_exponential_backoff(
+                            base_seconds=self._retry_base,maximum_seconds=self._retry_max,
+                            retry_count=task.resolution_retries-1)
+                else:
+                    task.resolution_status = "succeeded"
+                    task.resolution_error = None
+        return deferred,exhausted
 
     def _scoped_session_factory(self) -> AsyncSession:
         session = self._session_factory()
@@ -491,16 +314,7 @@ class SkillResolutionWorker:
             self._wake_event.clear()
 
 
-def _llm_continuation_page(event: OutboxEvent) -> int:
-    raw_page = event.payload.get(_LLM_CONTINUATION_PAGE_KEY)
-    if type(raw_page) is int and raw_page >= 1:
-        return raw_page
-    return 1
-
-
 __all__ = [
-    "InvalidSkillResolutionRequestError",
-    "SkillResolutionLLMContinuationLimitError",
     "SkillResolutionLLMReviewFailedError",
     "SkillResolutionRunFailedError",
     "SkillResolutionWorker",

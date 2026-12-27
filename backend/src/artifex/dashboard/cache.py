@@ -426,16 +426,7 @@ def _collect_flushed_dashboard_changes(
 
     for instance in (*session.new, *session.dirty, *session.deleted):
         table_name = getattr(instance, "__tablename__", None)
-        if table_name == "outbox_events":
-            if (
-                getattr(instance, "status", None) == "processed"
-                and getattr(instance, "event_type", None) in _GRAPH_SYNC_EVENT_TYPES
-            ):
-                blocks = frozenset({DashboardCacheBlock.GRAPH})
-            else:
-                continue
-        else:
-            blocks = _BLOCKS_BY_TABLE.get(table_name, frozenset())
+        blocks = _BLOCKS_BY_TABLE.get(table_name, frozenset())
 
         workspace_id = getattr(instance, "workspace_id", None)
         if not isinstance(workspace_id, str) or not workspace_id:

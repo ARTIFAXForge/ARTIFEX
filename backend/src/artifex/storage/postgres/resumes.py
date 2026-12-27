@@ -8,6 +8,7 @@ from typing import TypeGuard
 
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.resume import (
@@ -38,6 +39,7 @@ from artifex.ontology.resume_skill import (
     ResumeSkillCatalogEntry,
     ResumeSkillRelationEntry,
 )
+from artifex.storage.postgres.sql_dialect import is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -495,31 +497,37 @@ class ResumeRepository:
 
         workspace_id = get_workspace_scope(self._session)
         normalized_names = tuple(sorted(proposals_by_name))
-        await self._session.execute(
-            postgresql_insert(ResumeSkill)
-            .values(
-                [
-                    {
-                        "resume_skill_id": proposal.resume_skill_id,
-                        "workspace_id": workspace_id,
-                        "name": proposal.name,
-                        "normalized_name": proposal.normalized_name,
-                        "category": proposal.category,
-                        "source": "resume_extraction_auto",
-                        "is_active": True,
-                    }
-                    for proposal in (
-                        proposals_by_name[name] for name in normalized_names
-                    )
-                ]
+        proposal_values = [
+            {
+                "resume_skill_id": proposal.resume_skill_id,
+                "workspace_id": workspace_id,
+                "name": proposal.name,
+                "normalized_name": proposal.normalized_name,
+                "category": proposal.category,
+                "source": "resume_extraction_auto",
+                "is_active": True,
+            }
+            for proposal in (
+                proposals_by_name[name] for name in normalized_names
             )
-            .on_conflict_do_nothing(
-                index_elements=[
-                    ResumeSkill.workspace_id,
-                    ResumeSkill.normalized_name,
-                ]
+        ]
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(ResumeSkill)
+                .prefix_with("IGNORE")
+                .values(proposal_values)
             )
-        )
+        else:
+            await self._session.execute(
+                postgresql_insert(ResumeSkill)
+                .values(proposal_values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        ResumeSkill.workspace_id,
+                        ResumeSkill.normalized_name,
+                    ]
+                )
+            )
         skill_rows = (
             await self._session.scalars(
                 select(ResumeSkill)

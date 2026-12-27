@@ -26,7 +26,6 @@ from artifex.agent.observability.cost import CostCalculator, PriceTable
 from artifex.storage.postgres import create_postgres_engine, create_postgres_session_factory, create_postgres_conninfo
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -111,7 +110,7 @@ async def _approve(settings: Settings, action: dict[str, Any]) -> None:
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
         service = AgentActionService(
-            AgentActionRepository(session), AgentControlRepository(session), OutboxRepository(session), session, readiness,
+            AgentActionRepository(session), AgentControlRepository(session), session, readiness,
             environment=settings.environment, auth_mode=settings.auth_mode, dev_workspace_id=settings.auth_dev_workspace_id,
         )
         await service.decide(HumanActionDecisionCommand(
@@ -131,7 +130,7 @@ async def _create(settings: Settings, actor_id: str, message: str, key: str) -> 
     readiness.mark_runtime_ready()
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
-        service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)
+        service = RunControlService(AgentControlRepository(session), readiness)
         created = await service.create_session(CreateAgentSessionCommand(
             workspace_id=WORKSPACE, actor_type="user", actor_id=actor_id, title="ARTIFEX Live Benchmark 真实 Case",
         ))

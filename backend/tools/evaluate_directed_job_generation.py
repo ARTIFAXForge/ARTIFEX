@@ -64,7 +64,6 @@ from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
@@ -432,7 +431,6 @@ async def run_case(
             before_jobs = await session.scalar(select(func.count()).select_from(Job))
             start_calls = runtime.calls
             jobs = JobRepository(session)
-            outbox = OutboxRepository(session)
             quality_evaluations = JobQualityEvaluationRepository(session)
             data_sources = DataSourceRepository(session)
             service = DirectedJobGenerationService(
@@ -442,21 +440,18 @@ async def run_case(
                 job_service=JobService(
                     jobs,
                     session,
-                    outbox,
                     quality_evaluation_repository=quality_evaluations,
                 ),
                 data_source_service=DataSourceService(
                     data_sources,
                     session,
                     SourceDiscoveryRepository(session),
-                    outbox,
                 ),
                 ecosystem=EcosystemTrendRepository(session),
                 revisions=ExtractionRevisionService(
                     session,
                     ExtractionRepository(session),
                     AuditLogRepository(session),
-                    outbox,
                 ),
                 generator=DirectedJobGenerator(
                     runtime,

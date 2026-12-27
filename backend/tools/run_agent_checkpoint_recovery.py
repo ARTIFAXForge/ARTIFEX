@@ -22,7 +22,6 @@ from artifex.agent.control import (
 from artifex.core.settings import Settings
 from artifex.storage.postgres import create_postgres_conninfo, create_postgres_engine, create_postgres_session_factory
 from artifex.storage.postgres.agent import AgentControlRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
@@ -46,7 +45,7 @@ async def main(env_file: Path, output: Path, timeout: float) -> int:
     readiness.mark_runtime_ready()
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
-        service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)
+        service = RunControlService(AgentControlRepository(session), readiness)
         created = await service.create_session(CreateAgentSessionCommand(WORKSPACE, "user", ACTOR, "Checkpoint Recovery 验收"))
         run = await service.create_run(CreateAgentRunCommand(WORKSPACE, "user", ACTOR, created.session_id, f"checkpoint-recovery-{uuid4().hex}", "agent_benchmark_recovery", "1.0", "真实 Checkpoint 恢复验收", SupervisionMode.ASK_ME, MESSAGE))
         await session.commit()
@@ -55,7 +54,7 @@ async def main(env_file: Path, output: Path, timeout: float) -> int:
     await asyncio.sleep(3)
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
-        service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)
+        service = RunControlService(AgentControlRepository(session), readiness)
         paused = await service.pause(RunControlCommand(WORKSPACE, "user", ACTOR, run_id, f"pause-{uuid4().hex}", "验证 Durable Checkpoint 暂停"))
         await session.commit()
     pause_status = status(settings, run_id)
@@ -74,7 +73,7 @@ async def main(env_file: Path, output: Path, timeout: float) -> int:
 
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
-        service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)
+        service = RunControlService(AgentControlRepository(session), readiness)
         await service.resume(RunControlCommand(WORKSPACE, "user", ACTOR, run_id, f"resume-{uuid4().hex}", "从 Durable Checkpoint 恢复"))
         await session.commit()
     resumed_at = time.monotonic()
