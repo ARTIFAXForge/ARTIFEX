@@ -48,16 +48,39 @@ def _postgres_test_settings() -> Settings:
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
         pytest.fail("ecosystem integration test refuses production")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail("ARTIFEX_POSTGRES_DB must contain 'test'")
-    if settings.postgres_host not in {"", "localhost", "127.0.0.1", "::1"}:
-        pytest.fail("ecosystem integration test refuses a non-local PostgreSQL host")
+    host = settings.mysql_host if settings.db_dialect == "mysql" else settings.postgres_host
+    database = settings.mysql_db if settings.db_dialect == "mysql" else settings.postgres_db
+    if "test" not in database.casefold():
+        pytest.fail("ecosystem integration test requires the database name to contain 'test'")
+    if host not in {"", "localhost", "127.0.0.1", "::1"}:
+        pytest.fail("ecosystem integration test refuses a non-local database host")
     return settings
+
+
+async def _reset_mysql_ecosystem_tables(engine: AsyncEngine) -> None:
+    tables = [
+        table.name
+        for table in Base.metadata.sorted_tables
+        if table.name.startswith("ecosystem_")
+    ]
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in tables:
+            await connection.execute(text(f"TRUNCATE TABLE `{table}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     engine = create_postgres_engine(_postgres_test_settings())
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_ecosystem_tables(engine)
+        try:
+            yield engine, ""
+        finally:
+            await _reset_mysql_ecosystem_tables(engine)
+            await engine.dispose()
+        return
     schema = f"ecosystem_open_world_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema)
     try:
@@ -155,7 +178,8 @@ def test_unknown_evidence_is_promoted_across_real_postgres_scan_transactions() -
             @asynccontextmanager
             async def session_factory() -> AsyncIterator[AsyncSession]:
                 async with raw_factory() as session:
-                    await session.execute(text(f"SET search_path TO {schema}"))
+                    if schema and session.get_bind().dialect.name != "mysql":
+                        await session.execute(text(f"SET search_path TO {schema}"))
                     yield session
 
             original = _evidence(
@@ -348,7 +372,8 @@ def test_model_timeout_persists_raw_evidence_and_defers_unreviewed_topic() -> No
             @asynccontextmanager
             async def session_factory() -> AsyncIterator[AsyncSession]:
                 async with raw_factory() as session:
-                    await session.execute(text(f"SET search_path TO {schema}"))
+                    if schema and session.get_bind().dialect.name != "mysql":
+                        await session.execute(text(f"SET search_path TO {schema}"))
                     yield session
 
             evidence = replace(
@@ -415,7 +440,8 @@ def test_later_model_timeout_persists_previously_confirmed_topics() -> None:
             @asynccontextmanager
             async def session_factory() -> AsyncIterator[AsyncSession]:
                 async with raw_factory() as session:
-                    await session.execute(text(f"SET search_path TO {schema}"))
+                    if schema and session.get_bind().dialect.name != "mysql":
+                        await session.execute(text(f"SET search_path TO {schema}"))
                     yield session
 
             names = (

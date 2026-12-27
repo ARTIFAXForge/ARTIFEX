@@ -8,6 +8,7 @@ from sqlalchemy.dialects import postgresql
 from artifex.api.routers.evidence import _retrieval_result
 from artifex.api.schemas.evidence import EvidenceSearchRequest
 from artifex.storage.qdrant.evidence import (
+    EMBEDDING_VERSION,
     DenseEvidenceRetriever,
     EvidenceVectorProjectionBuilder,
     _ProjectionInput,
@@ -62,26 +63,6 @@ def test_retrieval_result_preserves_provenance_and_confidence() -> None:
     assert result.confidence == 0.91
 
 
-def test_repository_search_applies_workspace_status_and_lexical_filters() -> None:
-    async def exercise() -> None:
-        session = AsyncMock()
-        session.execute = AsyncMock(return_value=SimpleNamespace(all=lambda: []))
-        repository = EvidenceRetrievalRepository(session)
-
-        await repository.search(workspace_id="ws_a", query="中文 RAG", top_k=20)
-
-        statement = session.execute.await_args.args[0]
-        sql = str(statement.compile(dialect=postgresql.dialect()))
-        assert "dynamic_knowledge_entity_evidence.workspace_id" in sql
-        assert "dynamic_knowledge_versions.status" in sql
-        assert "dynamic_knowledge_documents.status" in sql
-        assert "dynamic_knowledge_entity_evidence.search_vector" in sql
-        assert "ILIKE" in sql
-        assert "LIMIT" in sql
-
-    asyncio.run(exercise())
-
-
 def test_repository_validates_graph_ids_against_current_authoritative_rows() -> None:
     async def exercise() -> None:
         session = AsyncMock()
@@ -107,17 +88,17 @@ def test_repository_validates_graph_ids_against_current_authoritative_rows() -> 
         assert validation.relation_ids == frozenset({"krel_current"})
         entity_statement = session.scalars.await_args.args[0]
         entity_sql = str(entity_statement.compile(dialect=postgresql.dialect()))
-        assert "dynamic_knowledge_entity_evidence" in entity_sql
-        assert "dynamic_knowledge_versions.status" in entity_sql
-        assert "dynamic_knowledge_documents.status" in entity_sql
+        assert "entity_evidences" in entity_sql
+        assert "knowledge_versions.status" in entity_sql
+        assert "knowledge_documents.status" in entity_sql
         assert "knowledge_sources.status" in entity_sql
         relation_statement = session.execute.await_args.args[0]
         sql = str(relation_statement.compile(dialect=postgresql.dialect()))
-        assert "dynamic_knowledge_relations.valid_to IS NULL" in sql
-        assert "dynamic_knowledge_versions.status" in sql
+        assert "knowledge_relations.valid_to IS NULL" in sql
+        assert "knowledge_versions.status" in sql
         assert "knowledge_sources.status" in sql
-        assert "dynamic_knowledge_entities_1.status" in sql
-        assert "dynamic_knowledge_entities_2.status" in sql
+        assert "knowledge_entities_1.status" in sql
+        assert "knowledge_entities_2.status" in sql
 
     asyncio.run(exercise())
 
@@ -132,13 +113,15 @@ def test_hybrid_retriever_fuses_and_deduplicates_by_evidence_id() -> None:
         dense_c = SimpleNamespace(
             row=SimpleNamespace(evidence_id="ev_c"), dense_score=0.8, dense_rank=2
         )
-        repository = SimpleNamespace(
-            search=AsyncMock(return_value=[sparse_a, sparse_b]),
+        repository = SimpleNamespace()
+        sparse = SimpleNamespace(
+            search=AsyncMock(return_value=[sparse_a, sparse_b])
         )
         dense = SimpleNamespace(search=AsyncMock(return_value=[dense_a, dense_c]))
         result = await HybridEvidenceRetriever(
             repository,
             dense,
+            sparse_retriever=sparse,
             rrf_k=60,
             sparse_weight=1,
             dense_weight=1,
@@ -161,9 +144,9 @@ def test_hybrid_retriever_releases_both_sparse_and_dense_read_transactions() -> 
     async def exercise() -> None:
         row = SimpleNamespace(evidence_id="ev_a")
         repository = SimpleNamespace(
-            search=AsyncMock(return_value=[row]),
             release_read_transaction=AsyncMock(),
         )
+        sparse = SimpleNamespace(search=AsyncMock(return_value=[row]))
         dense = SimpleNamespace(
             search=AsyncMock(
                 return_value=[
@@ -172,7 +155,9 @@ def test_hybrid_retriever_releases_both_sparse_and_dense_read_transactions() -> 
             )
         )
 
-        await HybridEvidenceRetriever(repository, dense).search(
+        await HybridEvidenceRetriever(
+            repository, dense, sparse_retriever=sparse
+        ).search(
             workspace_id="ws_a",
             query="RAG",
             top_k=5,
@@ -187,9 +172,8 @@ def test_hybrid_retriever_weights_sparse_as_authoritative_anchor() -> None:
     async def exercise() -> None:
         sparse_first = SimpleNamespace(evidence_id="ev_sparse")
         dense_first = SimpleNamespace(evidence_id="ev_dense")
-        repository = SimpleNamespace(
-            search=AsyncMock(return_value=[sparse_first]),
-        )
+        repository = SimpleNamespace()
+        sparse = SimpleNamespace(search=AsyncMock(return_value=[sparse_first]))
         dense = SimpleNamespace(
             search=AsyncMock(
                 return_value=[
@@ -205,6 +189,7 @@ def test_hybrid_retriever_weights_sparse_as_authoritative_anchor() -> None:
         result = await HybridEvidenceRetriever(
             repository,
             dense,
+            sparse_retriever=sparse,
             sparse_weight=3,
             dense_weight=1,
         ).search(workspace_id="ws_a", query="RAG", top_k=2)
@@ -221,8 +206,9 @@ def test_hybrid_retriever_preserves_configured_sparse_prefix() -> None:
     async def exercise() -> None:
         sparse_a = SimpleNamespace(evidence_id="ev_a")
         sparse_b = SimpleNamespace(evidence_id="ev_b")
-        repository = SimpleNamespace(
-            search=AsyncMock(return_value=[sparse_a, sparse_b]),
+        repository = SimpleNamespace()
+        sparse = SimpleNamespace(
+            search=AsyncMock(return_value=[sparse_a, sparse_b])
         )
         dense = SimpleNamespace(
             search=AsyncMock(
@@ -235,6 +221,7 @@ def test_hybrid_retriever_preserves_configured_sparse_prefix() -> None:
         result = await HybridEvidenceRetriever(
             repository,
             dense,
+            sparse_retriever=sparse,
             sparse_weight=1,
             dense_weight=100,
             sparse_anchor_k=2,
@@ -248,13 +235,14 @@ def test_hybrid_retriever_preserves_configured_sparse_prefix() -> None:
 def test_hybrid_retriever_falls_back_to_sparse_when_dense_fails() -> None:
     async def exercise() -> None:
         row = SimpleNamespace(evidence_id="ev_sparse")
-        repository = SimpleNamespace(
-            search=AsyncMock(return_value=[row]),
-        )
+        repository = SimpleNamespace()
+        sparse = SimpleNamespace(search=AsyncMock(return_value=[row]))
         dense = SimpleNamespace(
             search=AsyncMock(side_effect=RuntimeError("qdrant down"))
         )
-        result = await HybridEvidenceRetriever(repository, dense).search(
+        result = await HybridEvidenceRetriever(
+            repository, dense, sparse_retriever=sparse
+        ).search(
             workspace_id="ws_a", query="RAG", top_k=5
         )
         assert result.degraded_mode == "sparse_only"
@@ -265,14 +253,17 @@ def test_hybrid_retriever_falls_back_to_sparse_when_dense_fails() -> None:
 
 def test_hybrid_retriever_reports_when_both_branches_fail() -> None:
     async def exercise() -> None:
-        repository = SimpleNamespace(
-            search=AsyncMock(side_effect=RuntimeError("postgres down"))
+        repository = SimpleNamespace()
+        sparse = SimpleNamespace(
+            search=AsyncMock(side_effect=RuntimeError("qdrant bm25 down"))
         )
         dense = SimpleNamespace(
             search=AsyncMock(side_effect=RuntimeError("qdrant down"))
         )
         with pytest.raises(HybridEvidenceUnavailable):
-            await HybridEvidenceRetriever(repository, dense).search(
+            await HybridEvidenceRetriever(
+                repository, dense, sparse_retriever=sparse
+            ).search(
                 workspace_id="ws_a", query="RAG", top_k=5
             )
 
@@ -288,7 +279,7 @@ def test_qdrant_projection_identity_is_incremental_and_hash_sensitive() -> None:
         "version_id": "kver_1",
         "content_hash": "hash-1",
         "embedding_model": "text-embedding-v4",
-        "embedding_version": "phase2-qdrant-v1",
+        "embedding_version": EMBEDDING_VERSION,
         "status": "active",
     }
     assert _is_current(payload, row, "text-embedding-v4")

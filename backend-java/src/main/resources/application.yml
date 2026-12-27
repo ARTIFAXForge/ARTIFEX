@@ -15,10 +15,10 @@ spring:
     serialization:
       write-dates-as-timestamps: false
   datasource:
-    url: jdbc:postgresql://${ARTIFEX_POSTGRES_HOST:127.0.0.1}:${ARTIFEX_POSTGRES_PORT:5432}/${ARTIFEX_POSTGRES_DB:artifex}
-    username: ${ARTIFEX_POSTGRES_USER:artifex_local}
-    password: ${ARTIFEX_POSTGRES_PASSWORD:}
-    driver-class-name: org.postgresql.Driver
+    url: jdbc:mysql://${ARTIFEX_MYSQL_HOST:127.0.0.1}:${ARTIFEX_MYSQL_PORT:3306}/${ARTIFEX_MYSQL_DB:artifex}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&rewriteBatchedStatements=true
+    username: ${ARTIFEX_MYSQL_USER:artifex}
+    password: ${ARTIFEX_MYSQL_PASSWORD:artifex_local_pass}
+    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       pool-name: artifex-hikari
       maximum-pool-size: ${ARTIFEX_DB_POOL_MAX:20}
@@ -26,6 +26,11 @@ spring:
       connection-timeout: 10000
       idle-timeout: 300000
       max-lifetime: 1200000
+      data-source-properties:
+        cachePrepStmts: true
+        prepStmtCacheSize: 250
+        prepStmtCacheSqlLimit: 2048
+        useServerPrepStmts: true
   data:
     redis:
       host: ${ARTIFEX_REDIS_HOST:127.0.0.1}
@@ -42,9 +47,10 @@ spring:
       properties:
         enable.idempotence: true
     consumer:
-      group-id: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-graph-projector}
+      group-id: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-cdc-aggregator}
       auto-offset-reset: earliest
       enable-auto-commit: false
+      max-poll-records: ${ARTIFEX_CDC_BATCH_SIZE:200}
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
     listener:
@@ -93,15 +99,15 @@ artifex:
     cypher-dir: ${ARTIFEX_NEO4J_CYPHER_DIR:../database/neo4j/queries}
   kafka:
     enabled: ${ARTIFEX_KAFKA_ENABLED:false}
-    graph-events-topic: ${ARTIFEX_KAFKA_GRAPH_TOPIC:artifex.graph.events}
-    retrieval-events-topic: ${ARTIFEX_KAFKA_RETRIEVAL_TOPIC:artifex.retrieval.events}
-    dlq-topic: ${ARTIFEX_KAFKA_DLQ_TOPIC:artifex.graph.events.DLQ}
-    consumer-group: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-graph-projector}
-  outbox:
-    relay-enabled: ${ARTIFEX_OUTBOX_RELAY_ENABLED:false}
-    poll-interval-ms: ${ARTIFEX_OUTBOX_POLL_INTERVAL_MS:500}
-    batch-size: ${ARTIFEX_OUTBOX_BATCH_SIZE:100}
-    lease-seconds: ${ARTIFEX_OUTBOX_LEASE_SECONDS:120}
+    binlog-topic: ${ARTIFEX_KAFKA_BINLOG_TOPIC:artifex.canal.binlog}
+    dlq-topic: ${ARTIFEX_KAFKA_DLQ_TOPIC:artifex.canal.binlog.DLQ}
+    consumer-group: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-cdc-aggregator}
+  cdc:
+    enabled: ${ARTIFEX_CDC_ENABLED:true}
+    target-database: ${ARTIFEX_MYSQL_DB:artifex}
+    batch-size: ${ARTIFEX_CDC_BATCH_SIZE:200}
+    max-retries: ${ARTIFEX_CDC_MAX_RETRIES:3}
+    reconcile-on-startup: ${ARTIFEX_CDC_RECONCILE_ON_STARTUP:false}
   evaluation:
     global-max-concurrency: ${ARTIFEX_EVAL_GLOBAL_MAX_CONCURRENCY:12}
     workspace-max-concurrency: ${ARTIFEX_EVAL_WORKSPACE_MAX_CONCURRENCY:4}

@@ -1,24 +1,24 @@
 name: ${COMPOSE_PROJECT_NAME:-artifex-data}
 
 services:
-  postgres:
-    image: ${ARTIFEX_POSTGRES_IMAGE:-postgres:17-alpine}
+  mysql:
+    image: ${ARTIFEX_MYSQL_IMAGE:-mysql:8.4}
     environment:
-      POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
-      POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set-ARTIFEX_POSTGRES_PASSWORD}
-      POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+      MYSQL_ROOT_PASSWORD: ${ARTIFEX_MYSQL_ROOT_PASSWORD:?set-ARTIFEX_MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: ${ARTIFEX_MYSQL_USER:-artifex}
+      MYSQL_PASSWORD: ${ARTIFEX_MYSQL_PASSWORD:?set-ARTIFEX_MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${ARTIFEX_MYSQL_DB:-artifex}
     ports:
-      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:5432:5432"
+      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:3306:3306"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - mysql-data:/var/lib/mysql
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+        - mysqladmin ping -h 127.0.0.1 -u"$${MYSQL_USER}" -p"$${MYSQL_PASSWORD}" --silent
       interval: 5s
       timeout: 5s
-      retries: 20
-    shm_size: 128mb
+      retries: 30
     restart: unless-stopped
 
   neo4j:
@@ -50,7 +50,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: ${ARTIFEX_QDRANT_IMAGE:-qdrant/qdrant:v1.15.5}
+    image: ${ARTIFEX_QDRANT_IMAGE:-qdrant/qdrant:v1.21.0}
     environment:
       QDRANT__SERVICE__API_KEY: ${ARTIFEX_QDRANT_API_KEY:?set-ARTIFEX_QDRANT_API_KEY}
     ports:
@@ -72,7 +72,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres-data:
+  mysql-data:
   neo4j-data:
   neo4j-logs:
   qdrant-data:

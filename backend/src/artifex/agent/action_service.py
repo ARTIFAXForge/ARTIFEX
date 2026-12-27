@@ -54,7 +54,6 @@ from artifex.models.agent_action import (
 from artifex.models.identity import User, Workspace, WorkspaceMembership
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
@@ -135,7 +134,6 @@ class AgentActionService:
         self,
         repository: AgentActionRepository,
         control_repository: AgentControlRepository,
-        outbox_repository: OutboxRepository,
         session: AsyncSession,
         readiness: AgentRuntimeReadiness,
         *,
@@ -145,7 +143,6 @@ class AgentActionService:
     ) -> None:
         self._repository = repository
         self._control_repository = control_repository
-        self._outbox_repository = outbox_repository
         self._session = session
         self._readiness = readiness
         self._environment = environment
@@ -367,7 +364,6 @@ class AgentActionService:
             request_id=command.request_id,
             now=now,
         )
-        self._outbox_repository.enqueue_agent_run_wakeup(run.run_id)
         await self._repository.flush()
         return _action_snapshot(action, invocation, decision)
 

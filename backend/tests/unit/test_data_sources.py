@@ -41,7 +41,6 @@ from artifex.storage.postgres.data_sources import (
     DataSourceRepository,
     SourceJobPartition,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 
 
@@ -419,12 +418,10 @@ def test_archive_and_unarchive_restore_original_job_state() -> None:
     repository.list_job_archive_states_for_update = AsyncMock(return_value=[])
     discovery = MagicMock(spec=SourceDiscoveryRepository)
     discovery.suspend_source_work = AsyncMock(return_value=(1, 2))
-    outbox = MagicMock(spec=OutboxRepository)
     service = DataSourceService(
         repository,
         session,
         discovery,
-        outbox,
     )
 
     archived = asyncio.run(service.archive(source.source_id))
@@ -436,10 +433,6 @@ def test_archive_and_unarchive_restore_original_job_state() -> None:
     assert version.review_status == "archived"
     state = repository.add_job_archive_state.call_args.args[0]
     assert state.job_status == "published"
-    outbox.enqueue_job_archived.assert_called_once_with(
-        job_id=job.job_id,
-        job_version_id=version.job_version_id,
-    )
 
     repository.list_job_archive_states_for_update = AsyncMock(return_value=[state])
     repository.list_current_jobs_for_update = AsyncMock(return_value=[(job, version)])
@@ -450,10 +443,6 @@ def test_archive_and_unarchive_restore_original_job_state() -> None:
     assert job.status == "published"
     assert job.published_version == 1
     assert version.review_status == "published"
-    outbox.enqueue_job_published.assert_called_once_with(
-        job_id=job.job_id,
-        job_version_id=version.job_version_id,
-    )
 
 
 def test_service_translates_duplicate_constraint_and_rolls_back() -> None:

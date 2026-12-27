@@ -28,7 +28,7 @@ class DynamicKnowledgeService:
     """Coordinates LLM extraction, Gate validation and accepted persistence.
 
     The caller owns the session transaction.  This service never commits,
-    talks to Neo4j, or bypasses the existing Outbox boundary.
+    talks to Neo4j, or publishes CDC messages.
     """
 
     def __init__(

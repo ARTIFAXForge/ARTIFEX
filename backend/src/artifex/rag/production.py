@@ -45,7 +45,6 @@ from artifex.rag.contracts import (
 )
 from artifex.rag.errors import DynamicKnowledgeError, KnowledgeStoreError
 from artifex.storage.postgres.knowledge_store import KnowledgeStoreRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 class DynamicKnowledgeClaim(BaseModel):
@@ -226,17 +225,15 @@ class PersistedDynamicKnowledge:
     entities: tuple[KnowledgeEntity, ...]
     relation: KnowledgeRelation
     evidence: tuple[EntityEvidence, ...]
-    outbox_event_id: str
 
 
 class PostgresVersionedKnowledgeStore:
     """Accepted-only adapter over the repository's existing knowledge tables."""
 
     def __init__(
-        self, repository: KnowledgeStoreRepository, outbox: OutboxRepository
+        self, repository: KnowledgeStoreRepository
     ) -> None:
         self._repository = repository
-        self._outbox = outbox
 
     async def persist(
         self,
@@ -359,23 +356,11 @@ class PostgresVersionedKnowledgeStore:
         for item in evidence_rows:
             self._repository.add_evidence(item)
         await self._repository.flush()
-        await self._outbox.enqueue_knowledge_projection_required(
-            workspace_id=workspace_id,
-            version_id=version.version_id,
-            document_id=knowledge_document.document_id,
-        )
-        await self._outbox.enqueue_evidence_projection_required(
-            workspace_id=workspace_id,
-            version_id=version.version_id,
-            document_id=knowledge_document.document_id,
-        )
-        await self._outbox.flush()
         return PersistedDynamicKnowledge(
             version=version,
             entities=entities,
             relation=relation,
             evidence=evidence_rows,
-            outbox_event_id=f"evt_knowledge_projection_{version.version_id}",
         )
 
     async def _ensure_knowledge_source(

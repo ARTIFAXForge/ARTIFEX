@@ -663,9 +663,6 @@ def test_settings_require_llm_routing_and_connection_fields(
         "neo4j_user",
         "neo4j_password",
         "neo4j_db",
-        "postgres_user",
-        "postgres_password",
-        "postgres_db",
     } <= missing_fields
 
 

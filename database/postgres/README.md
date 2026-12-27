@@ -1,6 +1,8 @@
-# PostgreSQL 数据设计
+# PostgreSQL 数据设计（历史归档）
 
-PostgreSQL 是 ARTIFEX 的事实数据库，用于保存可追溯的业务数据和处理状态，包括数据源、导入任务、原始岗位、LLM 抽取记录、证据、岗位版本、技能词典、历史状态和审计日志。
+> **架构迁移说明**：自 MySQL 8.4 + Canal + Kafka 增量聚合迁移后，系统事实数据库已全面迁移至 **MySQL 8.4**（见 [`database/mysql/README.md`](../mysql/README.md) 与 [`database/mysql/schema.sql`](../mysql/schema.sql)），`outbox_events` / `outbox_dlq_events` 已下线。本目录中的历史 PostgreSQL Alembic 迁移链仅作归档参考。
+
+PostgreSQL 是 ARTIFEX 迁移前的历史事实数据库，用于保存可追溯的业务数据和处理状态，包括数据源、导入任务、原始岗位、LLM 抽取记录、证据、岗位版本、技能词典、历史状态和审计日志。
 
 Neo4j 只保存由 PostgreSQL 派生出的岗位能力图谱。AI 输出先经过 JSON/Pydantic、Evidence、规范化和技能去重等确定性校验，校验成功后直接写入当前抽取 Revision；概念岗位和全局 Skill 的人工审核仍是独立工作流。
 

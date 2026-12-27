@@ -86,6 +86,7 @@ from artifex.storage.postgres.ecosystem_skill_candidates import (
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 from artifex.websearch import WebSearchService
 
@@ -733,17 +734,25 @@ class DirectedJobGenerationService:
 
     async def _lock_generation_request(self, key: str) -> None:
         workspace_id = get_workspace_scope(self._session)
+        lock_key = f"{workspace_id}:{key}"
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, [lock_key])
+            return
         await self._session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-            {"key": f"{workspace_id}:{key}"},
+            {"key": lock_key},
         )
 
     async def _ensure_generation_source(self) -> DataSourceResult:
         workspace_id = get_workspace_scope(self._session)
-        await self._session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-            {"key": f"{workspace_id}:directed-job-generation-source"},
-        )
+        lock_key = f"{workspace_id}:directed-job-generation-source"
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, [lock_key])
+        else:
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                {"key": lock_key},
+            )
         return await self._data_source_service.ensure_available_in_transaction(
             CreateDataSourceCommand(
                 name=GENERATION_SOURCE_NAME,

@@ -11,8 +11,6 @@ from artifex.models.source_discovery import (
     CrawlRunType,
     CrawlTriggerType,
 )
-from artifex.models.outbox import OutboxEventType
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     CrawlRunRecord,
     DiscoveryImportReviewConflictError,
@@ -115,10 +113,8 @@ class SourceDiscoveryService:
     def __init__(
         self,
         repository: SourceDiscoveryRepository,
-        outbox_repository: OutboxRepository | None = None,
     ) -> None:
         self._repository = repository
-        self._outbox_repository = outbox_repository
 
     async def start_probe(self, source_id: str) -> DiscoveryRunAccepted:
         return await self._start_control_run(
@@ -383,20 +379,6 @@ class SourceDiscoveryService:
             ),
         )
         source.status = DataSourceStatus.PENDING_PROBE.value
-        if (
-            run_type == CrawlRunType.REPROFILE
-            and self._outbox_repository is not None
-        ):
-            self._outbox_repository.enqueue(
-                event_type=OutboxEventType.SOURCE_REPROFILE_REQUESTED,
-                aggregate_type="data_source",
-                aggregate_id=source.source_id,
-                payload={
-                    "source_id": source.source_id,
-                    "crawl_run_id": run.run_id,
-                    "reason": reason,
-                },
-            )
         return DiscoveryRunAccepted(run_id=run.run_id, status=run.status)
 
     async def _validate_endpoint_ids(

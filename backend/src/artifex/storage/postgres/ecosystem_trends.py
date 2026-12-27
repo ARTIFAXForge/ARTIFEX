@@ -10,6 +10,7 @@ import unicodedata
 import zlib
 
 from sqlalchemy import Float, Integer, func, or_, select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +49,7 @@ from artifex.storage.postgres.ecosystem_skill_candidates import (
     EcosystemSkillCandidateRepository,
 )
 from artifex.models.extraction import Evidence
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 
 TAXONOMY_VERSION = "ecosystem-topics/open-world-2.1"
@@ -72,8 +74,20 @@ class EcosystemTrendRepository:
             select(EcosystemTrendScanRun)
             .where(EcosystemTrendScanRun.status.in_(("succeeded", "partial")))
             .order_by(
-                EcosystemTrendScanRun.finished_at.desc().nullslast(),
-                EcosystemTrendScanRun.created_at.desc(),
+                *(
+                    (
+                        *mysql_null_ordering(
+                            EcosystemTrendScanRun.finished_at,
+                            descending=True,
+                        ),
+                        EcosystemTrendScanRun.created_at.desc(),
+                    )
+                    if is_mysql(self._session)
+                    else (
+                        EcosystemTrendScanRun.finished_at.desc().nullslast(),
+                        EcosystemTrendScanRun.created_at.desc(),
+                    )
+                )
             )
             .limit(1)
         )
@@ -327,30 +341,38 @@ class EcosystemTrendRepository:
         requested_sources: Iterable[str],
     ) -> bool:
         previous = await self.latest_scan_run()
+        scan_values = {
+            "scan_run_id": scan_run_id,
+            "previous_scan_run_id": (
+                previous.scan_run_id if previous is not None else None
+            ),
+            "status": "running",
+            "taxonomy_version": TAXONOMY_VERSION,
+            "source_policy_version": SOURCE_POLICY_VERSION,
+            "requested_sources": sorted(set(requested_sources)),
+            "source_results": [],
+            "evidence_count": 0,
+            "matched_evidence_count": 0,
+            "topic_count": 0,
+            "fetch_request_count": 0,
+            "web_request_count": 0,
+            "cache_hit_count": 0,
+            "llm_request_count": 0,
+            "llm_tokens": 0,
+            "duration_ms": 0,
+            "stage_timings_ms": {},
+            "started_at": started_at,
+        }
+        if is_mysql(self._session):
+            result = await self._session.execute(
+                mysql_insert(EcosystemTrendScanRun)
+                .prefix_with("IGNORE")
+                .values(**scan_values)
+            )
+            return int(result.rowcount or 0) == 1
         statement = (
             postgres_insert(EcosystemTrendScanRun)
-            .values(
-                scan_run_id=scan_run_id,
-                previous_scan_run_id=(
-                    previous.scan_run_id if previous is not None else None
-                ),
-                status="running",
-                taxonomy_version=TAXONOMY_VERSION,
-                source_policy_version=SOURCE_POLICY_VERSION,
-                requested_sources=sorted(set(requested_sources)),
-                source_results=[],
-                evidence_count=0,
-                matched_evidence_count=0,
-                topic_count=0,
-                fetch_request_count=0,
-                web_request_count=0,
-                cache_hit_count=0,
-                llm_request_count=0,
-                llm_tokens=0,
-                duration_ms=0,
-                stage_timings_ms={},
-                started_at=started_at,
-            )
+            .values(**scan_values)
             .on_conflict_do_nothing(index_elements=[EcosystemTrendScanRun.scan_run_id])
             .returning(EcosystemTrendScanRun.scan_run_id)
         )
@@ -550,30 +572,48 @@ class EcosystemTrendRepository:
         await self._session.flush()
 
         if evidence_values:
-            evidence_insert = postgres_insert(EcosystemTrendEvidence).values(
-                [_evidence_values(item) for item in evidence_values]
-            )
-            await self._session.execute(
-                evidence_insert.on_conflict_do_update(
-                    index_elements=[EcosystemTrendEvidence.evidence_id],
-                    set_={
-                        "last_seen_at": func.greatest(
+            evidence_rows = [_evidence_values(item) for item in evidence_values]
+            scan_evidence_rows = [
+                {"scan_run_id": scan_run_id, "evidence_id": item.evidence_id}
+                for item in evidence_values
+            ]
+            if is_mysql(self._session):
+                evidence_insert = mysql_insert(EcosystemTrendEvidence).values(
+                    evidence_rows
+                )
+                await self._session.execute(
+                    evidence_insert.on_duplicate_key_update(
+                        last_seen_at=func.greatest(
                             EcosystemTrendEvidence.last_seen_at,
-                            evidence_insert.excluded.last_seen_at,
+                            evidence_insert.inserted.last_seen_at,
                         )
-                    },
+                    )
                 )
-            )
-            await self._session.execute(
-                postgres_insert(EcosystemTrendScanEvidence)
-                .values(
-                    [
-                        {"scan_run_id": scan_run_id, "evidence_id": item.evidence_id}
-                        for item in evidence_values
-                    ]
+                await self._session.execute(
+                    mysql_insert(EcosystemTrendScanEvidence)
+                    .prefix_with("IGNORE")
+                    .values(scan_evidence_rows)
                 )
-                .on_conflict_do_nothing()
-            )
+            else:
+                evidence_insert = postgres_insert(EcosystemTrendEvidence).values(
+                    evidence_rows
+                )
+                await self._session.execute(
+                    evidence_insert.on_conflict_do_update(
+                        index_elements=[EcosystemTrendEvidence.evidence_id],
+                        set_={
+                            "last_seen_at": func.greatest(
+                                EcosystemTrendEvidence.last_seen_at,
+                                evidence_insert.excluded.last_seen_at,
+                            )
+                        },
+                    )
+                )
+                await self._session.execute(
+                    postgres_insert(EcosystemTrendScanEvidence)
+                    .values(scan_evidence_rows)
+                    .on_conflict_do_nothing()
+                )
 
         await self._save_topic_registry(
             definitions=discovery_values.registry_definitions,
@@ -621,11 +661,18 @@ class EcosystemTrendRepository:
                 for evidence_id in signal.evidence_ids
             ]
             if topic_evidence_values:
-                await self._session.execute(
-                    postgres_insert(EcosystemTrendTopicEvidence)
-                    .values(topic_evidence_values)
-                    .on_conflict_do_nothing()
-                )
+                if is_mysql(self._session):
+                    await self._session.execute(
+                        mysql_insert(EcosystemTrendTopicEvidence)
+                        .prefix_with("IGNORE")
+                        .values(topic_evidence_values)
+                    )
+                else:
+                    await self._session.execute(
+                        postgres_insert(EcosystemTrendTopicEvidence)
+                        .values(topic_evidence_values)
+                        .on_conflict_do_nothing()
+                    )
         await self._session.flush()
         return run
 
@@ -640,67 +687,97 @@ class EcosystemTrendRepository:
         aliases: list[dict[str, Any]] = []
         for definition in definitions:
             signal = signals_by_id.get(definition.topic_id)
-            insert = postgres_insert(EcosystemTrendTopic).values(
-                topic_id=definition.topic_id,
-                canonical_name=definition.canonical_name or definition.topic_name,
-                normalized_name=_normalize_alias(
+            topic_values = {
+                "topic_id": definition.topic_id,
+                "canonical_name": definition.canonical_name or definition.topic_name,
+                "normalized_name": _normalize_alias(
                     definition.canonical_name or definition.topic_name
                 ),
-                display_name=definition.topic_name,
-                description=definition.description,
-                topic_type=definition.topic_type,
-                parent_topic_id=definition.parent_topic_id,
-                embedding=list(definition.embedding),
-                ecosystems=list(definition.ecosystems),
-                categories=list(definition.categories),
-                concepts=list(definition.concepts),
-                use_cases=list(definition.use_cases),
-                lifecycle_state=(
+                "display_name": definition.topic_name,
+                "description": definition.description,
+                "topic_type": definition.topic_type,
+                "parent_topic_id": definition.parent_topic_id,
+                "embedding": list(definition.embedding),
+                "ecosystems": list(definition.ecosystems),
+                "categories": list(definition.categories),
+                "concepts": list(definition.concepts),
+                "use_cases": list(definition.use_cases),
+                "lifecycle_state": (
                     signal.lifecycle_state if signal is not None else "stable"
                 ),
-                confidence=(
+                "confidence": (
                     signal.confidence
                     if signal is not None
                     else definition.discovery_confidence
                 ),
-                created_by=definition.created_by,
-                discovery_method=definition.discovery_method,
-                first_seen_at=(
+                "created_by": definition.created_by,
+                "discovery_method": definition.discovery_method,
+                "first_seen_at": (
                     signal.first_seen_at if signal is not None else observed_at
                 ),
-                last_seen_at=(
+                "last_seen_at": (
                     signal.last_seen_at if signal is not None else observed_at
                 ),
-            )
-            await self._session.execute(
-                insert.on_conflict_do_update(
-                    index_elements=[EcosystemTrendTopic.topic_id],
-                    set_={
-                        "canonical_name": insert.excluded.canonical_name,
-                        "normalized_name": insert.excluded.normalized_name,
-                        "display_name": insert.excluded.display_name,
-                        "description": insert.excluded.description,
-                        "topic_type": insert.excluded.topic_type,
-                        "parent_topic_id": insert.excluded.parent_topic_id,
-                        "embedding": insert.excluded.embedding,
-                        "ecosystems": insert.excluded.ecosystems,
-                        "categories": insert.excluded.categories,
-                        "concepts": insert.excluded.concepts,
-                        "use_cases": insert.excluded.use_cases,
-                        "lifecycle_state": insert.excluded.lifecycle_state,
-                        "confidence": insert.excluded.confidence,
-                        "first_seen_at": func.least(
+            }
+            if is_mysql(self._session):
+                insert = mysql_insert(EcosystemTrendTopic).values(**topic_values)
+                await self._session.execute(
+                    insert.on_duplicate_key_update(
+                        canonical_name=insert.inserted.canonical_name,
+                        normalized_name=insert.inserted.normalized_name,
+                        display_name=insert.inserted.display_name,
+                        description=insert.inserted.description,
+                        topic_type=insert.inserted.topic_type,
+                        parent_topic_id=insert.inserted.parent_topic_id,
+                        embedding=insert.inserted.embedding,
+                        ecosystems=insert.inserted.ecosystems,
+                        categories=insert.inserted.categories,
+                        concepts=insert.inserted.concepts,
+                        use_cases=insert.inserted.use_cases,
+                        lifecycle_state=insert.inserted.lifecycle_state,
+                        confidence=insert.inserted.confidence,
+                        first_seen_at=func.least(
                             EcosystemTrendTopic.first_seen_at,
-                            insert.excluded.first_seen_at,
+                            insert.inserted.first_seen_at,
                         ),
-                        "last_seen_at": func.greatest(
+                        last_seen_at=func.greatest(
                             EcosystemTrendTopic.last_seen_at,
-                            insert.excluded.last_seen_at,
+                            insert.inserted.last_seen_at,
                         ),
-                        "updated_at": func.now(),
-                    },
+                        updated_at=func.now(),
+                    )
                 )
-            )
+            else:
+                insert = postgres_insert(EcosystemTrendTopic).values(**topic_values)
+                await self._session.execute(
+                    insert.on_conflict_do_update(
+                        index_elements=[EcosystemTrendTopic.topic_id],
+                        set_={
+                            "canonical_name": insert.excluded.canonical_name,
+                            "normalized_name": insert.excluded.normalized_name,
+                            "display_name": insert.excluded.display_name,
+                            "description": insert.excluded.description,
+                            "topic_type": insert.excluded.topic_type,
+                            "parent_topic_id": insert.excluded.parent_topic_id,
+                            "embedding": insert.excluded.embedding,
+                            "ecosystems": insert.excluded.ecosystems,
+                            "categories": insert.excluded.categories,
+                            "concepts": insert.excluded.concepts,
+                            "use_cases": insert.excluded.use_cases,
+                            "lifecycle_state": insert.excluded.lifecycle_state,
+                            "confidence": insert.excluded.confidence,
+                            "first_seen_at": func.least(
+                                EcosystemTrendTopic.first_seen_at,
+                                insert.excluded.first_seen_at,
+                            ),
+                            "last_seen_at": func.greatest(
+                                EcosystemTrendTopic.last_seen_at,
+                                insert.excluded.last_seen_at,
+                            ),
+                            "updated_at": func.now(),
+                        },
+                    )
+                )
             for alias in dict.fromkeys(
                 (definition.topic_name, definition.canonical_name, *definition.aliases)
             ):
@@ -726,13 +803,21 @@ class EcosystemTrendRepository:
             unique_aliases = {
                 (item["topic_id"], item["normalized_alias"]): item for item in aliases
             }
-            await self._session.execute(
-                postgres_insert(EcosystemTrendTopicAlias)
-                .values(list(unique_aliases.values()))
-                .on_conflict_do_nothing(
-                    constraint="uq_ecosystem_topic_aliases_topic_alias"
+            alias_rows = list(unique_aliases.values())
+            if is_mysql(self._session):
+                await self._session.execute(
+                    mysql_insert(EcosystemTrendTopicAlias)
+                    .prefix_with("IGNORE")
+                    .values(alias_rows)
                 )
-            )
+            else:
+                await self._session.execute(
+                    postgres_insert(EcosystemTrendTopicAlias)
+                    .values(alias_rows)
+                    .on_conflict_do_nothing(
+                        constraint="uq_ecosystem_topic_aliases_topic_alias"
+                    )
+                )
 
     async def _save_evidence_semantics(self, discovery: TopicDiscoveryReport) -> None:
         if not discovery.analyses:
@@ -758,47 +843,65 @@ class EcosystemTrendRepository:
             }
             for item in discovery.analyses
         ]
-        insert = postgres_insert(EcosystemTrendEvidenceSemantic).values(values)
-        await self._session.execute(
-            insert.on_conflict_do_update(
-                index_elements=[EcosystemTrendEvidenceSemantic.evidence_id],
-                set_={
-                    key: getattr(insert.excluded, key)
-                    for key in values[0]
-                    if key != "evidence_id"
-                },
+        if is_mysql(self._session):
+            insert = mysql_insert(EcosystemTrendEvidenceSemantic).values(values)
+            await self._session.execute(
+                insert.on_duplicate_key_update(
+                    **{
+                        key: getattr(insert.inserted, key)
+                        for key in values[0]
+                        if key != "evidence_id"
+                    }
+                )
             )
-        )
+        else:
+            insert = postgres_insert(EcosystemTrendEvidenceSemantic).values(values)
+            await self._session.execute(
+                insert.on_conflict_do_update(
+                    index_elements=[EcosystemTrendEvidenceSemantic.evidence_id],
+                    set_={
+                        key: getattr(insert.excluded, key)
+                        for key in values[0]
+                        if key != "evidence_id"
+                    },
+                )
+            )
 
     async def _save_novelty_candidates(
         self, *, scan_run_id: str, discovery: TopicDiscoveryReport
     ) -> None:
         if not discovery.novelty_candidates:
             return
-        await self._session.execute(
-            postgres_insert(EcosystemTrendNoveltyCandidate)
-            .values(
-                [
-                    {
-                        "candidate_id": _stable_id(
-                            "eco_novel",
-                            scan_run_id,
-                            item.evidence_id,
-                        ),
-                        "scan_run_id": scan_run_id,
-                        "evidence_id": item.evidence_id,
-                        "cluster_id": item.cluster_id,
-                        "status": item.status,
-                        "proposed_topic_id": item.proposed_topic_id,
-                        "confidence": item.confidence,
-                        "discovery_method": item.discovery_method,
-                        "reason_codes": list(item.reason_codes),
-                    }
-                    for item in discovery.novelty_candidates
-                ]
+        novelty_rows = [
+            {
+                "candidate_id": _stable_id(
+                    "eco_novel",
+                    scan_run_id,
+                    item.evidence_id,
+                ),
+                "scan_run_id": scan_run_id,
+                "evidence_id": item.evidence_id,
+                "cluster_id": item.cluster_id,
+                "status": item.status,
+                "proposed_topic_id": item.proposed_topic_id,
+                "confidence": item.confidence,
+                "discovery_method": item.discovery_method,
+                "reason_codes": list(item.reason_codes),
+            }
+            for item in discovery.novelty_candidates
+        ]
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(EcosystemTrendNoveltyCandidate)
+                .prefix_with("IGNORE")
+                .values(novelty_rows)
             )
-            .on_conflict_do_nothing(constraint="uq_ecosystem_novelty_scan_evidence")
-        )
+        else:
+            await self._session.execute(
+                postgres_insert(EcosystemTrendNoveltyCandidate)
+                .values(novelty_rows)
+                .on_conflict_do_nothing(constraint="uq_ecosystem_novelty_scan_evidence")
+            )
 
     async def get_cached_response(
         self,
@@ -885,23 +988,39 @@ class EcosystemTrendRepository:
             )
         if not rows:
             return
-        cache_insert = postgres_insert(EcosystemSourceResponseCache).values(rows)
-        await self._session.execute(
-            cache_insert.on_conflict_do_update(
-                index_elements=[EcosystemSourceResponseCache.cache_key],
-                set_={
-                    "final_url": cache_insert.excluded.final_url,
-                    "status_code": cache_insert.excluded.status_code,
-                    "content_type": cache_insert.excluded.content_type,
-                    "body": cache_insert.excluded.body,
-                    "body_encoding": cache_insert.excluded.body_encoding,
-                    "content_digest": cache_insert.excluded.content_digest,
-                    "fetched_at": cache_insert.excluded.fetched_at,
-                    "expires_at": cache_insert.excluded.expires_at,
-                    "updated_at": func.now(),
-                },
+        if is_mysql(self._session):
+            cache_insert = mysql_insert(EcosystemSourceResponseCache).values(rows)
+            await self._session.execute(
+                cache_insert.on_duplicate_key_update(
+                    final_url=cache_insert.inserted.final_url,
+                    status_code=cache_insert.inserted.status_code,
+                    content_type=cache_insert.inserted.content_type,
+                    body=cache_insert.inserted.body,
+                    body_encoding=cache_insert.inserted.body_encoding,
+                    content_digest=cache_insert.inserted.content_digest,
+                    fetched_at=cache_insert.inserted.fetched_at,
+                    expires_at=cache_insert.inserted.expires_at,
+                    updated_at=func.now(),
+                )
             )
-        )
+        else:
+            cache_insert = postgres_insert(EcosystemSourceResponseCache).values(rows)
+            await self._session.execute(
+                cache_insert.on_conflict_do_update(
+                    index_elements=[EcosystemSourceResponseCache.cache_key],
+                    set_={
+                        "final_url": cache_insert.excluded.final_url,
+                        "status_code": cache_insert.excluded.status_code,
+                        "content_type": cache_insert.excluded.content_type,
+                        "body": cache_insert.excluded.body,
+                        "body_encoding": cache_insert.excluded.body_encoding,
+                        "content_digest": cache_insert.excluded.content_digest,
+                        "fetched_at": cache_insert.excluded.fetched_at,
+                        "expires_at": cache_insert.excluded.expires_at,
+                        "updated_at": func.now(),
+                    },
+                )
+            )
 
     async def get_semantic_cache(
         self,
@@ -934,21 +1053,29 @@ class EcosystemTrendRepository:
         output_tokens: int,
         latency_ms: int,
     ) -> None:
-        await self._session.execute(
-            postgres_insert(EcosystemSemanticCache)
-            .values(
-                cache_key=cache_key,
-                purpose=purpose,
-                input_digest=input_digest,
-                prompt_version=prompt_version,
-                model_name=model_name,
-                result_payload=result_payload,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                latency_ms=latency_ms,
+        cache_values = {
+            "cache_key": cache_key,
+            "purpose": purpose,
+            "input_digest": input_digest,
+            "prompt_version": prompt_version,
+            "model_name": model_name,
+            "result_payload": result_payload,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "latency_ms": latency_ms,
+        }
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(EcosystemSemanticCache)
+                .prefix_with("IGNORE")
+                .values(**cache_values)
             )
-            .on_conflict_do_nothing(constraint="uq_ecosystem_semantic_cache_identity")
-        )
+        else:
+            await self._session.execute(
+                postgres_insert(EcosystemSemanticCache)
+                .values(**cache_values)
+                .on_conflict_do_nothing(constraint="uq_ecosystem_semantic_cache_identity")
+            )
 
 
 def _evidence_values(item: EcosystemEvidence) -> dict[str, Any]:

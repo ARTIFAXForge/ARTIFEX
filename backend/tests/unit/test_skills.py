@@ -134,53 +134,27 @@ class FakeAuditLogRepository:
         )
 
 
-class FakeOutboxRepository:
-    def __init__(self) -> None:
-        self.skill_merged: tuple[str, list[str], str] | None = None
-        self.skill_archived: str | None = None
-        self.skill_published: str | None = None
-
-    def enqueue_skill_archived(self, skill_id: str) -> None:
-        self.skill_archived = skill_id
-
-    def enqueue_skill_published(self, skill_id: str) -> None:
-        self.skill_published = skill_id
-
-    def enqueue_skill_merged(
-        self,
-        *,
-        target_skill_id: str,
-        merged_skill_ids: list[str],
-        reason: str,
-    ) -> None:
-        self.skill_merged = (target_skill_id, merged_skill_ids, reason)
-
-
 def make_service(
     repository: FakeSkillRepository | None = None,
 ) -> tuple[
     SkillService,
     FakeSkillRepository,
     FakeAuditLogRepository,
-    FakeOutboxRepository,
 ]:
     skill_repository = repository or FakeSkillRepository()
     audit_repository = FakeAuditLogRepository()
-    outbox_repository = FakeOutboxRepository()
     return (
         SkillService(
             skill_repository,
             audit_repository,
-            outbox_repository,
         ),
         skill_repository,
         audit_repository,
-        outbox_repository,
     )
 
 
 def test_create_skill_normalizes_names_and_preserves_aliases() -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
 
     result = asyncio.run(
         service.create_skill(
@@ -203,8 +177,8 @@ def test_create_skill_normalizes_names_and_preserves_aliases() -> None:
     ]
 
 
-def test_archive_skill_sets_archived_status_and_enqueues_outbox_event() -> None:
-    service, repository, _, outbox = make_service()
+def test_archive_skill_sets_archived_status() -> None:
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_python",
         name="Python",
@@ -220,11 +194,10 @@ def test_archive_skill_sets_archived_status_and_enqueues_outbox_event() -> None:
     assert result.status == ReviewStatus.ARCHIVED.value
     assert skill.status == ReviewStatus.ARCHIVED.value
     assert repository.flush_count == 1
-    assert outbox.skill_archived == skill.skill_id
 
 
 def test_archive_skill_is_idempotent_for_an_already_archived_skill() -> None:
-    service, repository, _, outbox = make_service()
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_archived",
         name="Archived skill",
@@ -238,18 +211,17 @@ def test_archive_skill_is_idempotent_for_an_already_archived_skill() -> None:
 
     assert result.status == ReviewStatus.ARCHIVED.value
     assert repository.flush_count == 1
-    assert outbox.skill_archived is None
 
 
 def test_archive_skill_rejects_a_missing_skill() -> None:
-    service, _, _, _ = make_service()
+    service, _, _ = make_service()
 
     with pytest.raises(SkillNotFoundError):
         asyncio.run(service.archive_skill("skill_missing"))
 
 
-def test_unarchive_skill_publishes_and_enqueues_outbox_event() -> None:
-    service, repository, _, outbox = make_service()
+def test_unarchive_skill_publishes_status() -> None:
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_archived",
         name="Archived skill",
@@ -265,11 +237,10 @@ def test_unarchive_skill_publishes_and_enqueues_outbox_event() -> None:
     assert result.status == ReviewStatus.PUBLISHED.value
     assert skill.status == ReviewStatus.PUBLISHED.value
     assert repository.flush_count == 1
-    assert outbox.skill_published == skill.skill_id
 
 
 def test_unarchive_skill_is_idempotent_for_a_published_skill() -> None:
-    service, repository, _, outbox = make_service()
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_published",
         name="Published skill",
@@ -283,11 +254,10 @@ def test_unarchive_skill_is_idempotent_for_a_published_skill() -> None:
 
     assert result.status == ReviewStatus.PUBLISHED.value
     assert repository.flush_count == 0
-    assert outbox.skill_published is None
 
 
 def test_unarchive_skill_rejects_a_merged_source_skill() -> None:
-    service, repository, _, outbox = make_service()
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_merged_source",
         name="Merged source",
@@ -302,11 +272,10 @@ def test_unarchive_skill_rejects_a_merged_source_skill() -> None:
         asyncio.run(service.unarchive_skill(skill.skill_id))
 
     assert repository.flush_count == 0
-    assert outbox.skill_published is None
 
 
 def test_unarchive_skill_rejects_a_non_archived_skill() -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
     skill = Skill(
         skill_id="skill_draft",
         name="Draft skill",
@@ -343,7 +312,7 @@ def test_unarchive_endpoint_maps_transition_conflict() -> None:
 def test_create_skill_rejects_semantically_duplicate_names(
     aliases: list[str],
 ) -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
 
     with pytest.raises(SkillValidationError):
         asyncio.run(
@@ -361,7 +330,7 @@ def test_create_skill_rejects_semantically_duplicate_names(
 
 
 def test_create_skill_checks_canonical_and_alias_namespaces_together() -> None:
-    service, _, _, _ = make_service(FakeSkillRepository(names_in_use=True))
+    service, _, _ = make_service(FakeSkillRepository(names_in_use=True))
 
     with pytest.raises(SkillConflictError, match="已被占用"):
         asyncio.run(
@@ -410,7 +379,7 @@ def test_create_skill_request_rejects_oversized_mutation_inputs(
 
 
 def test_create_skill_service_rejects_too_many_aliases_before_repository_work() -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
 
     with pytest.raises(SkillValidationError, match="aliases"):
         asyncio.run(
@@ -452,7 +421,7 @@ def test_generated_openapi_marks_skill_arrays_unique() -> None:
 
 
 def test_merge_skills_rejects_target_in_sources() -> None:
-    service, _, _, _ = make_service()
+    service, _, _ = make_service()
 
     with pytest.raises(SkillValidationError):
         asyncio.run(
@@ -515,7 +484,7 @@ def test_merge_skill_request_rejects_oversized_mutation_inputs(
 def test_merge_skill_service_rejects_invalid_source_count_before_locking(
     merged_skill_ids: list[str],
 ) -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
 
     with pytest.raises(SkillValidationError, match="merged_skill_ids"):
         asyncio.run(
@@ -532,8 +501,8 @@ def test_merge_skill_service_rejects_invalid_source_count_before_locking(
     assert repository.merged is None
 
 
-def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
-    service, repository, audit, outbox = make_service()
+def test_merge_skills_records_reason_in_audit() -> None:
+    service, repository, audit = make_service()
 
     result = asyncio.run(
         service.merge_skills(
@@ -559,17 +528,12 @@ def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
     )
     assert audit.skill_merge[4] == "req_skill_merge_001"
     assert audit.skill_merge[5:] == ("user", "usr_editor")
-    assert outbox.skill_merged == (
-        "skill_python",
-        ["skill_py_dev"],
-        "synonym",
-    )
     assert repository.resolution_run_lock_attempts == 1
 
 
 def test_manual_merge_rejects_when_global_resolution_run_is_busy() -> None:
     repository = FakeSkillRepository(resolution_run_lock_acquired=False)
-    service, repository, audit, outbox = make_service(repository)
+    service, repository, audit = make_service(repository)
 
     with pytest.raises(SkillMergeInProgressError, match="正在运行"):
         asyncio.run(
@@ -584,11 +548,10 @@ def test_manual_merge_rejects_when_global_resolution_run_is_busy() -> None:
 
     assert repository.merged is None
     assert audit.skill_merge is None
-    assert outbox.skill_merged is None
 
 
 def test_automatic_merge_reuses_outer_resolution_run_lock() -> None:
-    service, repository, _, _ = make_service()
+    service, repository, _ = make_service()
 
     result = asyncio.run(
         service.merge_skills(

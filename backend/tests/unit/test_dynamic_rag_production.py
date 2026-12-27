@@ -174,18 +174,6 @@ class MemoryRepository:
         return None
 
 
-class MemoryOutbox:
-    def __init__(self):
-        self.events = []
-
-    async def enqueue_knowledge_projection_required(self, **kwargs):
-        self.events.append(("graph", kwargs))
-
-    async def enqueue_evidence_projection_required(self, **kwargs):
-        self.events.append(("evidence", kwargs))
-
-    async def flush(self):
-        return None
 
 
 def _accepted() -> KnowledgeCandidate:
@@ -206,8 +194,7 @@ def _accepted() -> KnowledgeCandidate:
 
 def test_postgres_adapter_reuses_entities_and_closes_previous_version():
     repository = MemoryRepository()
-    outbox = MemoryOutbox()
-    store = PostgresVersionedKnowledgeStore(repository, outbox)
+    store = PostgresVersionedKnowledgeStore(repository)
     first = asyncio.run(
         store.persist(workspace_id="ws", candidate=_accepted(), evidence=_evidence())
     )
@@ -227,13 +214,6 @@ def test_postgres_adapter_reuses_entities_and_closes_previous_version():
     assert repository.documents[next(iter(repository.documents))].source_id == source_id
     assert len([r for r in repository.relations if r.valid_to is None]) == 1
     assert len(repository.evidence) == 6
-    assert len(outbox.events) == 4
-    assert [kind for kind, _ in outbox.events] == [
-        "graph",
-        "evidence",
-        "graph",
-        "evidence",
-    ]
 
 
 def test_unaccepted_candidate_is_not_persisted_or_published():
@@ -248,10 +228,10 @@ def test_unaccepted_candidate_is_not_persisted_or_published():
             for field in __import__("dataclasses").fields(candidate)
         }
     )
-    repository, outbox = MemoryRepository(), MemoryOutbox()
+    repository = MemoryRepository()
     try:
         asyncio.run(
-            PostgresVersionedKnowledgeStore(repository, outbox).persist(
+            PostgresVersionedKnowledgeStore(repository).persist(
                 workspace_id="ws", candidate=candidate, evidence=_evidence()
             )
         )
@@ -260,4 +240,3 @@ def test_unaccepted_candidate_is_not_persisted_or_published():
     else:
         raise AssertionError("未接受候选不应写入")
     assert not repository.documents
-    assert not outbox.events

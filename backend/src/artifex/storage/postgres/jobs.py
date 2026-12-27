@@ -32,6 +32,7 @@ from artifex.models.graph_projection import (
 from artifex.models.occupation_field import OccupationField
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill, SkillAlias
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -341,6 +342,7 @@ class JobRepository:
         if job_ids:
             filters.append(Job.job_id.in_(job_ids))
         name_terms: tuple[str, ...] = ()
+        mysql = is_mysql(self._session)
         if normalized_name_query is not None:
             name_terms = _job_search_terms(normalized_name_query)
 
@@ -350,8 +352,10 @@ class JobRepository:
                         f"%{_escape_like(normalized_name_query)}%",
                         escape="\\",
                     ),
-                    column.op("%")(
-                        normalized_name_query,
+                    *(
+                        []
+                        if mysql
+                        else [column.op("%")(normalized_name_query)]
                     ),
                     *(
                         column.ilike(f"%{_escape_like(term)}%", escape="\\")
@@ -394,10 +398,18 @@ class JobRepository:
                 )
             filters.append(JobVersion.job_version_id.in_(eligible_versions))
 
-        ordering = [
-            JobVersion.published_at.desc().nullslast(),
-            Job.job_id,
-        ]
+        ordering = (
+            [
+                JobVersion.published_at.is_(None).asc(),
+                JobVersion.published_at.desc(),
+                Job.job_id,
+            ]
+            if is_mysql(self._session)
+            else [
+                JobVersion.published_at.desc().nullslast(),
+                Job.job_id,
+            ]
+        )
         if normalized_name_query is not None:
             prefix = f"{_escape_like(normalized_name_query)}%"
             name_rank = case(
@@ -430,10 +442,11 @@ class JobRepository:
                     for term in name_terms
                 )
                 ordering.insert(1, matched_term_count.desc())
-            ordering.insert(
-                2 if name_terms else 1,
-                func.similarity(Job.normalized_name, normalized_name_query).desc(),
-            )
+            if not mysql:
+                ordering.insert(
+                    2 if name_terms else 1,
+                    func.similarity(Job.normalized_name, normalized_name_query).desc(),
+                )
         statement = (
             select(
                 Job.job_id.label("job_id"),
@@ -663,6 +676,11 @@ class JobRepository:
     async def lock_job_identity(self, job_id: str) -> None:
         """Serialize creation/versioning for one workspace-scoped Job identity."""
         workspace_id = get_workspace_scope(self._session)
+        if is_mysql(self._session):
+            await acquire_transaction_locks(
+                self._session, [f"job-id:{workspace_id}:{job_id}"]
+            )
+            return
         await self._session.execute(
             _LOCK_JOB_ID,
             {"job_id": f"{workspace_id}:{job_id}"},

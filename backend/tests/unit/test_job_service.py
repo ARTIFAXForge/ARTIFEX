@@ -1223,10 +1223,9 @@ def test_service_unarchives_job_and_publishes_current_version() -> None:
     repository.get_by_id_for_update = AsyncMock(return_value=job)
     repository.get_current_version = AsyncMock(return_value=version)
     repository.flush = AsyncMock()
-    outbox = MagicMock()
 
     result = asyncio.run(
-        JobService(repository, MagicMock(), outbox).unarchive_job(job.job_id)
+        JobService(repository, MagicMock()).unarchive_job(job.job_id)
     )
 
     assert result.status == ReviewStatus.PUBLISHED.value
@@ -1234,10 +1233,6 @@ def test_service_unarchives_job_and_publishes_current_version() -> None:
     assert job.published_version == version.version
     assert version.review_status == ReviewStatus.PUBLISHED.value
     repository.flush.assert_awaited_once_with()
-    outbox.enqueue_job_published.assert_called_once_with(
-        job_id=job.job_id,
-        job_version_id=version.job_version_id,
-    )
 
 
 def test_service_unarchive_job_is_idempotent_for_published_job() -> None:
@@ -1248,15 +1243,13 @@ def test_service_unarchive_job_is_idempotent_for_published_job() -> None:
     repository.get_by_id_for_update = AsyncMock(return_value=job)
     repository.get_current_version = AsyncMock(return_value=version)
     repository.flush = AsyncMock()
-    outbox = MagicMock()
 
     result = asyncio.run(
-        JobService(repository, MagicMock(), outbox).unarchive_job(job.job_id)
+        JobService(repository, MagicMock()).unarchive_job(job.job_id)
     )
 
     assert result.status == ReviewStatus.PUBLISHED.value
     repository.flush.assert_not_awaited()
-    outbox.enqueue_job_published.assert_not_called()
 
 
 def test_service_unarchive_job_rejects_non_archived_job() -> None:

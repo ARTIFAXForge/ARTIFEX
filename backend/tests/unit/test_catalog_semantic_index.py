@@ -8,6 +8,9 @@ import pytest
 from qdrant_client.http import models as qdrant_models
 
 from artifex.storage.qdrant.catalog import (
+    CATALOG_BM25_MODEL,
+    CATALOG_BM25_VECTOR_NAME,
+    CATALOG_DENSE_VECTOR_NAME,
     CATALOG_PROJECTION_VERSION,
     CatalogCorpus,
     CatalogDocument,
@@ -43,10 +46,17 @@ def _client(*, exists: bool = True) -> SimpleNamespace:
             return_value=SimpleNamespace(
                 config=SimpleNamespace(
                     params=SimpleNamespace(
-                        vectors=SimpleNamespace(
-                            size=3,
-                            distance=qdrant_models.Distance.COSINE,
-                        )
+                        vectors={
+                            CATALOG_DENSE_VECTOR_NAME: qdrant_models.VectorParams(
+                                size=3,
+                                distance=qdrant_models.Distance.COSINE,
+                            )
+                        },
+                        sparse_vectors={
+                            CATALOG_BM25_VECTOR_NAME: qdrant_models.SparseVectorParams(
+                                modifier=qdrant_models.Modifier.IDF,
+                            )
+                        },
                     )
                 )
             )
@@ -116,14 +126,20 @@ def test_catalog_upsert_creates_projection_payload_in_corpus_collection() -> Non
         call = client.upsert.await_args.kwargs
         assert call["collection_name"] == "jobs"
         point = call["points"][0]
-        assert point.vector == [1.0, 0.0, 0.0]
+        assert point.vector[CATALOG_DENSE_VECTOR_NAME] == [1.0, 0.0, 0.0]
+        bm25 = point.vector[CATALOG_BM25_VECTOR_NAME]
+        assert isinstance(bm25, qdrant_models.Document)
+        assert bm25.model == CATALOG_BM25_MODEL
+        assert bm25.text == "岗位：向量检索工程师"
         assert point.payload == {
             "corpus": "job",
             "workspace_id": "ws_a",
             "document_id": "job_1",
             "version_id": "jobv_1",
             "content_hash": "hash-job_1",
+            "search_text": "岗位：向量检索工程师",
             "embedding_model": "local-test",
+            "bm25_model": CATALOG_BM25_MODEL,
             "projection_version": CATALOG_PROJECTION_VERSION,
             "status": "active",
             "metadata": {"field": "artificial_intelligence"},

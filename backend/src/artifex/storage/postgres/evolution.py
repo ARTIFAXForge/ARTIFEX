@@ -47,6 +47,7 @@ from artifex.models.job import (
 )
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill, SkillAlias
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 CURATED_STATUSES = (
     ReviewStatus.PUBLISHED.value,
@@ -124,9 +125,28 @@ class JobEvolutionRepository:
             .order_by(
                 RawJobPosting.raw_posting_id,
                 JobVersionSource.job_version_id,
-                ExtractionRun.finished_at.desc().nullslast(),
-                ExtractionRun.created_at.desc().nullslast(),
-                ExtractionRun.extraction_id.desc().nullslast(),
+                *(
+                    (
+                        *mysql_null_ordering(
+                            ExtractionRun.finished_at,
+                            descending=True,
+                        ),
+                        *mysql_null_ordering(
+                            ExtractionRun.created_at,
+                            descending=True,
+                        ),
+                        *mysql_null_ordering(
+                            ExtractionRun.extraction_id,
+                            descending=True,
+                        ),
+                    )
+                    if is_mysql(self._session)
+                    else (
+                        ExtractionRun.finished_at.desc().nullslast(),
+                        ExtractionRun.created_at.desc().nullslast(),
+                        ExtractionRun.extraction_id.desc().nullslast(),
+                    )
+                ),
             )
         )
         if source_ids:

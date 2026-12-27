@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
@@ -76,31 +76,100 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 
 async def _set_local_search_path(
     bind: AsyncConnection,
-    quoted_schema: str,
+    quoted_schema: str | None,
 ) -> None:
+    if not quoted_schema or bind.dialect.name == "mysql":
+        return
     await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
 
 
 async def _set_session_search_path(
     session: AsyncSession,
-    quoted_schema: str,
+    quoted_schema: str | None,
 ) -> None:
+    if not quoted_schema or session.get_bind().dialect.name == "mysql":
+        return
     await session.execute(text(f"SET search_path TO {quoted_schema}"))
+
+
+async def _seed_status_fixtures(connection) -> None:
+    await connection.execute(
+        Organization.__table__.insert().values(
+            organization_id=DEFAULT_ORGANIZATION_ID,
+            name="ARTIFEX",
+            slug="default",
+        )
+    )
+    await connection.execute(
+        Workspace.__table__.insert().values(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            organization_id=DEFAULT_ORGANIZATION_ID,
+            name="Default Workspace",
+            slug="default",
+        )
+    )
+    await connection.execute(
+        DataSource.__table__.insert().values(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            source_id="src_jobs",
+            name="Fixture Jobs",
+            source_type="job_board",
+            trust_level="high",
+            status="active",
+        )
+    )
+    await connection.execute(
+        RawJobPosting.__table__.insert().values(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            raw_posting_id="raw_job_001",
+            source_id="src_jobs",
+            external_id="job-123",
+            title="高级后端工程师",
+            company="示例科技",
+            raw_text="负责后端系统开发。",
+            source_url="https://jobs.example.com/job/job-123",
+            content_hash="a" * 64,
+            published_at=NOW - timedelta(days=1),
+            collected_at=NOW,
+            processing_status="completed",
+        )
+    )
+
+
+async def _reset_mysql_tables(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in _TEST_TABLES:
+            await connection.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     engine = create_postgres_engine(_postgres_test_settings())
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_tables(engine)
+        try:
+            async with engine.begin() as connection:
+                await _seed_status_fixtures(connection)
+            yield engine, ""
+        finally:
+            await _reset_mysql_tables(engine)
+            await engine.dispose()
+        return
     schema = f"artifex_status_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema)
     created = False
@@ -114,47 +183,7 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
                     tables=list(_TEST_TABLES),
                 )
             )
-            await connection.execute(
-                Organization.__table__.insert().values(
-                    organization_id=DEFAULT_ORGANIZATION_ID,
-                    name="ARTIFEX",
-                    slug="default",
-                )
-            )
-            await connection.execute(
-                Workspace.__table__.insert().values(
-                    workspace_id=DEFAULT_WORKSPACE_ID,
-                    organization_id=DEFAULT_ORGANIZATION_ID,
-                    name="Default Workspace",
-                    slug="default",
-                )
-            )
-            await connection.execute(
-                DataSource.__table__.insert().values(
-                    workspace_id=DEFAULT_WORKSPACE_ID,
-                    source_id="src_jobs",
-                    name="Fixture Jobs",
-                    source_type="job_board",
-                    trust_level="high",
-                    status="active",
-                )
-            )
-            await connection.execute(
-                RawJobPosting.__table__.insert().values(
-                    workspace_id=DEFAULT_WORKSPACE_ID,
-                    raw_posting_id="raw_job_001",
-                    source_id="src_jobs",
-                    external_id="job-123",
-                    title="高级后端工程师",
-                    company="示例科技",
-                    raw_text="负责后端系统开发。",
-                    source_url="https://jobs.example.com/job/job-123",
-                    content_hash="a" * 64,
-                    published_at=NOW - timedelta(days=1),
-                    collected_at=NOW,
-                    processing_status="completed",
-                )
-            )
+            await _seed_status_fixtures(connection)
         created = True
         yield engine, quoted_schema
     finally:
@@ -436,7 +465,7 @@ def test_postgres_allows_same_evidence_in_new_attempt_but_bounds_payload() -> No
                 invalid = _observation("jobobs_large", "jdrfr_large", NOW)
                 invalid.evidence_payload = {"excerpt": "x" * 9000}
                 oversized.add(invalid)
-                with pytest.raises(IntegrityError):
+                with pytest.raises((IntegrityError, OperationalError)):
                     await oversized.commit()
                 await oversized.rollback()
 

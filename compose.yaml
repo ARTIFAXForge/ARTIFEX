@@ -19,42 +19,42 @@ x-backend-environment: &backend-environment
   ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: ${ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE:-agent-eval-judge}
   ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: ${ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE:-offline-skill-evaluation}
   ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: ${ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE:-offline-training-relabel}
-  # 评测页真实验收的专用路由；留空沿用 JOB_EXTRACTION / RESUME_EXTRACTION。
   ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE: ${ARTIFEX_LLM_ACCEPTANCE_JD_PROFILE:-}
   ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE: ${ARTIFEX_LLM_ACCEPTANCE_RESUME_PROFILE:-}
   ARTIFEX_EMBEDDED_WORKERS_ENABLED: ${ARTIFEX_EMBEDDED_WORKERS_ENABLED:-true}
-  # 当 backend-java 接管 Outbox Relay + Kafka 投影消费时，关闭 Python 侧 GraphSyncWorker 避免双消费者竞争。
-  ARTIFEX_GRAPH_SYNC_WORKER_ENABLED: ${ARTIFEX_GRAPH_SYNC_WORKER_ENABLED:-false}
   ARTIFEX_REDIS_HOST: redis
   ARTIFEX_REDIS_PORT: "6379"
   ARTIFEX_RESUME_WORKER_CONCURRENCY: ${ARTIFEX_RESUME_WORKER_CONCURRENCY:-4}
-  # 「Agent 工作台」是前端的置顶导航项；Worker 关掉时它的所有写请求都是 503，
-  # 按部署说明起来的系统里点开就报错。本栈的 migration 服务已经跑过
-  # setup_agent_checkpoints.py，而 backend 又 depends_on 它 completed_successfully，
-  # 所以 Checkpoint schema 在 backend 启动前必定就绪，可以安全地默认打开。
-  ARTIFEX_AGENT_WORKER_ENABLED: ${ARTIFEX_AGENT_WORKER_ENABLED:-true}
-  # 开放世界生态趋势扫描（17 源采集 → 新技能/新岗位候选）。未透出时 settings 默认 false，
-  # 整条“新岗位/新技能发现”链路在随附部署里永远不会有数据。
+  ARTIFEX_AGENT_WORKER_ENABLED: ${ARTIFEX_AGENT_WORKER_ENABLED:-false}
   ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED: ${ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED:-false}
-  # 语义召回参与匹配：embedding 服务随本栈一起启动，默认 active；未透出时会落到 shadow
-  # （分算了却不参与结果）。
   ARTIFEX_MATCHING_SEMANTIC_RETRIEVAL_MODE: ${ARTIFEX_MATCHING_SEMANTIC_RETRIEVAL_MODE:-active}
   ARTIFEX_AUTH_MODE: ${ARTIFEX_AUTH_MODE:-dev_auto_login}
   ARTIFEX_AUTH_COOKIE_SECURE: ${ARTIFEX_AUTH_COOKIE_SECURE:-false}
-  ARTIFEX_POSTGRES_HOST: postgres
-  ARTIFEX_POSTGRES_PORT: "5432"
-  ARTIFEX_POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
-  ARTIFEX_POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
-  ARTIFEX_POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+  # Authoritative relational store: MySQL 8.4 (InnoDB + ROW Binlog for Canal CDC)
+  ARTIFEX_DB_DIALECT: mysql
+  ARTIFEX_MYSQL_HOST: mysql
+  ARTIFEX_MYSQL_PORT: "3306"
+  ARTIFEX_MYSQL_USER: ${ARTIFEX_MYSQL_USER:-artifex}
+  ARTIFEX_MYSQL_PASSWORD: ${ARTIFEX_MYSQL_PASSWORD:?set ARTIFEX_MYSQL_PASSWORD in deployments/docker/.env}
+  ARTIFEX_MYSQL_DB: ${ARTIFEX_MYSQL_DB:-artifex}
   ARTIFEX_NEO4J_URI: bolt://neo4j:7687
   ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
   ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set ARTIFEX_NEO4J_PASSWORD in deployments/docker/.env}
   ARTIFEX_NEO4J_DB: ${ARTIFEX_NEO4J_DB:-neo4j}
+  # Qdrant v1.21.0 with native sparse BM25 (Modifier.IDF + Qdrant/bm25) + dense vectors
   ARTIFEX_QDRANT_HOST: qdrant
   ARTIFEX_QDRANT_PORT: "6333"
   ARTIFEX_QDRANT_GRPC_PORT: "6334"
   ARTIFEX_QDRANT_PREFER_GRPC: "false"
   ARTIFEX_QDRANT_HTTPS: "false"
+  ARTIFEX_QDRANT_SPARSE_BM25_ENABLED: "true"
+  ARTIFEX_QDRANT_BM25_MODEL: "Qdrant/bm25"
+  # Apache Kafka (KRaft) CDC & Async Task Event Bus (Qdrant Indexer Consumer Group)
+  ARTIFEX_KAFKA_ENABLED: ${ARTIFEX_KAFKA_ENABLED:-true}
+  ARTIFEX_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ARTIFEX_KAFKA_BINLOG_TOPIC: artifex.canal.binlog
+  ARTIFEX_KAFKA_QDRANT_CONSUMER_GROUP: artifex-qdrant-indexer
+  ARTIFEX_KAFKA_QDRANT_DLQ_TOPIC: artifex.qdrant.indexer.DLQ
   ARTIFEX_EMBEDDING_ENABLED: ${ARTIFEX_EMBEDDING_ENABLED:-true}
   ARTIFEX_EMBEDDING_BACKEND: openai
   ARTIFEX_EMBEDDING_BASE_URL: http://embedding:80/v1
@@ -70,21 +70,27 @@ x-backend-environment: &backend-environment
   ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS: ${ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS:-30000}
 
 services:
-  postgres:
-    image: postgres:17-alpine
+  mysql:
+    image: mysql:8.4
     environment:
-      POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
-      POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
-      POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+      MYSQL_ROOT_PASSWORD: ${ARTIFEX_MYSQL_ROOT_PASSWORD:-artifex_root_secret}
+      MYSQL_DATABASE: ${ARTIFEX_MYSQL_DB:-artifex}
+      MYSQL_USER: ${ARTIFEX_MYSQL_USER:-artifex}
+      MYSQL_PASSWORD: ${ARTIFEX_MYSQL_PASSWORD:?set ARTIFEX_MYSQL_PASSWORD in deployments/docker/.env}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - mysql-data:/var/lib/mysql
+      - ./database/mysql/my.cnf:/etc/mysql/conf.d/artifex.cnf:ro
+      - ./database/mysql/init/01_canal_user.sql:/docker-entrypoint-initdb.d/01_canal_user.sql:ro
+      - ./database/mysql/schema.sql:/docker-entrypoint-initdb.d/02_schema.sql:ro
+      - ./database/mysql/02_async_tasks.sql:/docker-entrypoint-initdb.d/03_async_tasks.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+        - mysqladmin ping -h 127.0.0.1 -u"$${MYSQL_USER}" -p"$${MYSQL_PASSWORD}" --silent
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
+      start_period: 15s
     restart: unless-stopped
 
   neo4j:
@@ -114,7 +120,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: qdrant/qdrant:v1.15.5
+    image: ${ARTIFEX_QDRANT_IMAGE:-qdrant/qdrant:v1.21.0}
     volumes:
       - qdrant-data:/qdrant/storage
     healthcheck:
@@ -165,6 +171,50 @@ services:
       timeout: 10s
       retries: 20
       start_period: 20s
+    restart: unless-stopped
+
+  canal-server:
+    image: canal/canal-server:v1.1.8
+    environment:
+      TZ: UTC
+    volumes:
+      - ./deployments/canal/canal.properties:/home/admin/canal-server/conf/canal.properties:ro
+      - ./deployments/canal/artifex/instance.properties:/home/admin/canal-server/conf/artifex/instance.properties:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/11111'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  canal-adapter:
+    # Upstream Canal Adapter 1.1.8 has no Kafka output plugin; this image
+    # builds deployments/canal-adapter/kafka-plugin and adds it to
+    # /home/admin/canal-adapter/plugin so CDC stays MySQL -> Canal Server ->
+    # Canal Adapter -> Kafka.
+    image: artifex-canal-adapter:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deployments/canal-adapter/Dockerfile
+    environment:
+      TZ: UTC
+    volumes:
+      - ./deployments/canal-adapter/application.yml:/home/admin/canal-adapter/conf/application.yml:ro
+    depends_on:
+      canal-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8082'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
     restart: unless-stopped
 
   embedding:
@@ -259,7 +309,7 @@ services:
     volumes:
       - artifex-runtime:/opt/artifex/runtime
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
       neo4j:
         condition: service_healthy
@@ -267,10 +317,9 @@ services:
       - /bin/sh
       - -ec
       - |
-        alembic upgrade head
-        python tools/setup_agent_checkpoints.py
         python tools/neo4j_migrate.py upgrade head
         python tools/neo4j_migrate.py check
+        python tools/setup_agent_checkpoints.py
     restart: "no"
 
   backend:
@@ -292,6 +341,8 @@ services:
     depends_on:
       migration:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
       qdrant:
         condition: service_healthy
       embedding:
@@ -308,17 +359,20 @@ services:
     environment:
       SERVER_PORT: "8081"
       ARTIFEX_AUTH_MODE: ${ARTIFEX_AUTH_MODE:-dev_auto_login}
-      ARTIFEX_POSTGRES_HOST: postgres
-      ARTIFEX_POSTGRES_PORT: "5432"
-      ARTIFEX_POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
-      ARTIFEX_POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
-      ARTIFEX_POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+      ARTIFEX_MYSQL_HOST: mysql
+      ARTIFEX_MYSQL_PORT: "3306"
+      ARTIFEX_MYSQL_USER: ${ARTIFEX_MYSQL_USER:-artifex}
+      ARTIFEX_MYSQL_PASSWORD: ${ARTIFEX_MYSQL_PASSWORD:?set ARTIFEX_MYSQL_PASSWORD in deployments/docker/.env}
+      ARTIFEX_MYSQL_DB: ${ARTIFEX_MYSQL_DB:-artifex}
       ARTIFEX_REDIS_ENABLED: "true"
       ARTIFEX_REDIS_HOST: redis
       ARTIFEX_REDIS_PORT: "6379"
       ARTIFEX_KAFKA_ENABLED: "true"
       ARTIFEX_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      ARTIFEX_OUTBOX_RELAY_ENABLED: "true"
+      ARTIFEX_KAFKA_BINLOG_TOPIC: artifex.canal.binlog
+          ARTIFEX_KAFKA_DLQ_TOPIC: artifex.canal.binlog.DLQ
+      ARTIFEX_KAFKA_CONSUMER_GROUP: artifex-cdc-aggregator
+      ARTIFEX_CDC_ENABLED: "true"
       ARTIFEX_NEO4J_ENABLED: "true"
       ARTIFEX_NEO4J_URI: bolt://neo4j:7687
       ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
@@ -334,6 +388,10 @@ services:
       redis:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      canal-server:
+        condition: service_healthy
+      canal-adapter:
         condition: service_healthy
       neo4j:
         condition: service_healthy
@@ -364,7 +422,7 @@ volumes:
   artifex-runtime:
   neo4j-data:
   neo4j-logs:
-  postgres-data:
+  mysql-data:
   qdrant-data:
   redis-data:
   kafka-data:

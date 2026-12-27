@@ -44,10 +44,7 @@ from artifex.models.matching_evidence import (
     CandidateExperienceEpisode,
     EvidenceBuildStatus,
 )
-from artifex.models.outbox import (
-    RESUME_FILE_DELETION_MAX_OBJECT_KEYS,
-    OutboxEventType,
-)
+from artifex.models.resume import Resume, ResumeFileDeletion, ResumeParseRun
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.ontology.resume_skill import (
     normalize_resume_skill_name,
@@ -56,7 +53,6 @@ from artifex.ontology.resume_skill import (
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres import AsyncSessionFactory
-from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
 from artifex.storage.postgres.resumes import (
     ResumeAutoSkillProposal,
     ResumeParseClaim,
@@ -78,10 +74,6 @@ _RESUME_STAGE_PROGRESS = {
     ResumeParseStage.POST_PROCESSING: Decimal("0.8500"),
     ResumeParseStage.PERSISTING: Decimal("0.9500"),
 }
-_RESUME_FILE_DELETION_EVENT_TYPES = (OutboxEventType.RESUME_FILE_DELETION_REQUESTED,)
-_RESUME_FILE_DELETION_MAX_RETRIES = 100
-_RESUME_FILE_DELETION_MAX_RETRY_DELAY_SECONDS = 300
-_RESUME_FILE_DELETION_MAX_OBJECT_KEYS = RESUME_FILE_DELETION_MAX_OBJECT_KEYS
 
 
 class ResumeWorker:
@@ -213,95 +205,160 @@ class ResumeWorker:
             await _cancel_tasks(stop_waiter)
 
     async def _cleanup_next_file(self) -> bool:
-        claim = await self._claim_next_file_deletion()
-        if claim is None:
+        claimed = await self._claim_file_deletion()
+        if claimed is None:
             return False
-        await self._process_file_deletion(claim)
+        (
+            deletion_id,
+            workspace_id,
+            resume_id,
+            object_key,
+            attempt,
+        ) = claimed
+        if not _owned_object_key(workspace_id, resume_id, object_key):
+            logger.error(
+                "Resume file deletion rejected with invalid ownership: "
+                "deletion_id={}, workspace_id={}, resume_id={}, object_key={}",
+                deletion_id,
+                workspace_id,
+                resume_id,
+                object_key,
+            )
+            await self._settle_file_deletion(
+                deletion_id=deletion_id,
+                workspace_id=workspace_id,
+                attempt=attempt,
+                error=None,
+            )
+            return True
+        # Storage keys predate tenant prefixes, so the reference check must be
+        # global across tenants: a surviving resume/parse run with the same
+        # key or resume id still owns the file.
+        if await self._object_key_referenced(
+            resume_id=resume_id,
+            object_key=object_key,
+        ):
+            logger.info(
+                "Resume file deletion skipped because the key is still referenced: "
+                "deletion_id={}, workspace_id={}, resume_id={}, object_key={}",
+                deletion_id,
+                workspace_id,
+                resume_id,
+                object_key,
+            )
+            await self._settle_file_deletion(
+                deletion_id=deletion_id,
+                workspace_id=workspace_id,
+                attempt=attempt,
+                error=None,
+            )
+            return True
+        error: str | None = None
+        try:
+            await self._file_storage.delete(object_key)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"[:1000]
+            logger.warning(
+                "Resume file deletion deferred: deletion_id={}, error_type={}",
+                deletion_id,
+                type(exc).__name__,
+            )
+        await self._settle_file_deletion(
+            deletion_id=deletion_id,
+            workspace_id=workspace_id,
+            attempt=attempt,
+            error=error,
+        )
         return True
 
-    async def _claim_next_file_deletion(self) -> OutboxEventClaim | None:
+    async def _claim_file_deletion(
+        self,
+    ) -> tuple[str, str, str, str, int] | None:
+        now = datetime.now(UTC)
+        async with self._session_factory() as session, session.begin():
+            set_workspace_scope_bypass(session)
+            item = await session.scalar(
+                select(ResumeFileDeletion)
+                .where(ResumeFileDeletion.due_at <= now)
+                .order_by(
+                    ResumeFileDeletion.due_at,
+                    ResumeFileDeletion.deletion_id,
+                )
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if item is None:
+                return None
+            item.attempts += 1
+            item.due_at = now + timedelta(seconds=self._lease_seconds)
+            return (
+                str(item.deletion_id),
+                str(item.workspace_id or ""),
+                str(item.resume_id),
+                str(item.object_key),
+                int(item.attempts),
+            )
+
+    async def _object_key_referenced(
+        self,
+        *,
+        resume_id: str,
+        object_key: str,
+    ) -> bool:
         async with self._session_factory() as session:
             set_workspace_scope_bypass(session)
-            async with session.begin():
-                return await OutboxRepository(session).claim_next_event_with_lease(
-                    event_types=_RESUME_FILE_DELETION_EVENT_TYPES,
-                    worker_id=self._worker_id,
-                    lease_duration=timedelta(seconds=self._lease_seconds),
+            resume_reference = await session.scalar(
+                select(Resume.resume_id)
+                .where(
+                    (Resume.resume_id == resume_id)
+                    | (Resume.object_key == object_key)
                 )
-
-    async def _process_file_deletion(self, claim: OutboxEventClaim) -> None:
-        try:
-            object_keys = _resume_file_deletion_object_keys(claim)
-            for object_key in object_keys:
-                await self._file_storage.delete(object_key)
-        except ValueError as error:
-            await self._settle_file_deletion(
-                claim,
-                error=error,
-                retryable=False,
+                .limit(1)
             )
-            logger.opt(exception=error).error(
-                "Invalid resume file deletion event: event_id={}",
-                claim.event_id,
+            if resume_reference is not None:
+                return True
+            parse_reference = await session.scalar(
+                select(ResumeParseRun.parse_run_id)
+                .where(
+                    (ResumeParseRun.resume_id == resume_id)
+                    | (ResumeParseRun.source_object_key == object_key)
+                )
+                .limit(1)
             )
-        except Exception as error:
-            await self._settle_file_deletion(
-                claim,
-                error=error,
-                retryable=True,
-            )
-            logger.opt(exception=error).error(
-                "Resume file deletion failed and was scheduled for retry: event_id={}",
-                claim.event_id,
-            )
-        else:
-            await self._settle_file_deletion(claim)
+            return parse_reference is not None
 
     async def _settle_file_deletion(
         self,
-        claim: OutboxEventClaim,
         *,
-        error: BaseException | None = None,
-        retryable: bool = True,
+        deletion_id: str,
+        workspace_id: str,
+        attempt: int,
+        error: str | None,
     ) -> None:
-        settled_at = datetime.now(UTC)
-        async with self._session_factory() as session:
-            set_workspace_scope(session, claim.workspace_id)
-            async with session.begin():
-                repository = OutboxRepository(session)
-                event = await repository.lock_active_claim(
-                    event_id=claim.event_id,
-                    worker_id=self._worker_id,
-                    attempt_count=claim.attempt_count,
-                    now=settled_at,
+        async with self._session_factory() as session, session.begin():
+            if workspace_id:
+                set_workspace_scope(session, workspace_id)
+            else:
+                set_workspace_scope_bypass(session)
+            item = await session.scalar(
+                select(ResumeFileDeletion)
+                .where(
+                    ResumeFileDeletion.deletion_id == deletion_id,
+                    ResumeFileDeletion.attempts == attempt,
                 )
-                if event is None:
-                    logger.warning(
-                        "Resume file deletion claim was lost before settlement: "
-                        "event_id={}, worker_id={}, attempt_count={}",
-                        claim.event_id,
-                        self._worker_id,
-                        claim.attempt_count,
-                    )
-                    return
-                if error is None:
-                    repository.mark_processed(event, now=settled_at)
-                elif retryable:
-                    repository.mark_retry_or_failed(
-                        event,
-                        error=error,
-                        max_retries=_RESUME_FILE_DELETION_MAX_RETRIES,
-                        retry_delay=timedelta(
-                            seconds=min(
-                                2 ** min(claim.retry_count, 8),
-                                _RESUME_FILE_DELETION_MAX_RETRY_DELAY_SECONDS,
-                            )
-                        ),
-                        now=settled_at,
-                    )
-                else:
-                    repository.mark_failed(event, error=error)
-                await repository.flush()
+                .with_for_update()
+            )
+            if item is None:
+                return
+            if error is None:
+                await session.delete(item)
+                return
+            item.last_error = error
+            item.due_at = datetime.now(UTC) + timedelta(
+                seconds=min(2 ** min(attempt, 9), 300)
+            )
 
     async def _claim_next(self) -> ResumeParseClaim | None:
         async with self._session_factory() as session:
@@ -803,38 +860,15 @@ async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
         await cancel_and_wait(task)
 
 
-def _resume_file_deletion_object_keys(
-    claim: OutboxEventClaim,
-) -> tuple[str, ...]:
-    if claim.event_type != OutboxEventType.RESUME_FILE_DELETION_REQUESTED.value:
-        raise ValueError("Unsupported resume file deletion event type")
-    if claim.aggregate_type != "resume" or claim.aggregate_id != claim.payload.get(
-        "resume_id"
-    ):
-        raise ValueError("Resume file deletion event identity is invalid")
-    if claim.payload.get("schema_version") != 1:
-        raise ValueError("Resume file deletion event schema is unsupported")
-    raw_keys = claim.payload.get("object_keys")
-    if not isinstance(raw_keys, list) or not raw_keys:
-        raise ValueError("Resume file deletion event has no object keys")
-    if len(raw_keys) > _RESUME_FILE_DELETION_MAX_OBJECT_KEYS:
-        raise ValueError("Resume file deletion event has too many object keys")
-    object_keys: list[str] = []
-    for raw_key in raw_keys:
-        if not isinstance(raw_key, str) or not raw_key.strip():
-            raise ValueError(
-                "Resume file deletion event contains an invalid object key"
-            )
-        pure_key = PurePosixPath(raw_key)
-        if (
-            pure_key.is_absolute()
-            or ".." in pure_key.parts
-            or len(pure_key.parts) < 3
-            or pure_key.parts[:2] != ("resumes", claim.aggregate_id)
-        ):
-            raise ValueError("Resume file deletion object key is outside its resume")
-        object_keys.append(raw_key)
-    return tuple(dict.fromkeys(object_keys))
-
-
-__all__ = ["ResumeWorker"]
+def _owned_object_key(workspace_id: str, resume_id: str, key: str) -> bool:
+    path = PurePosixPath(key)
+    return bool(
+        workspace_id
+        and resume_id
+        and key == str(path)
+        and not path.is_absolute()
+        and ".." not in path.parts
+        and "\\" not in key
+        and len(path.parts) >= 3
+        and path.parts[:2] == ("resumes", resume_id)
+    )

@@ -27,7 +27,6 @@ from artifex.ontology.skill_service import ListSkillsCommand, SkillService
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skills import SkillRepository
 
 
@@ -82,7 +81,6 @@ class SkillSearchHandler(
         service = SkillService(
             SkillRepository(session),
             AuditLogRepository(session),
-            OutboxRepository(session),
         )
         page = await service.list_skills(
             ListSkillsCommand(

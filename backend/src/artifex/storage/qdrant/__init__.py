@@ -19,6 +19,8 @@ from artifex.storage.qdrant.evidence import (
     EvidenceQdrantIndexManager,
     EvidenceVectorConsistencyReport,
     EvidenceVectorProjectionBuilder,
+    QdrantHybridEvidenceRetriever,
+    SparseBm25EvidenceRetriever,
     validate_evidence_vector_index,
 )
 
@@ -39,5 +41,7 @@ __all__ = [
     "EvidenceQdrantIndexManager",
     "EvidenceVectorConsistencyReport",
     "EvidenceVectorProjectionBuilder",
+    "QdrantHybridEvidenceRetriever",
+    "SparseBm25EvidenceRetriever",
     "validate_evidence_vector_index",
 ]

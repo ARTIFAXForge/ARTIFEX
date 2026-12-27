@@ -122,7 +122,7 @@ public class EvaluationService {
                                     run_id, workspace_id, dataset_id, evaluation_type, model_version,
                                     status, metrics, thresholds, primary_metric, metric_policy_version,
                                     sample_count, notes, started_at, created_at
-                                ) VALUES (?, ?, ?, ?, ?, 'running', '{}'::jsonb, CAST(? AS jsonb), 'f1', 'v1', ?, ?, NOW(), NOW())
+                                ) VALUES (?, ?, ?, ?, ?, 'running', CAST('{}' AS JSON), CAST(? AS JSON), 'f1', 'v1', ?, ?, NOW(), NOW())
                                 """,
                                 runId,
                                 workspaceId,
@@ -163,7 +163,7 @@ public class EvaluationService {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 """
                 SELECT run_id, evaluation_type, dataset_id, model_version, status,
-                       metrics::text AS metrics, thresholds::text AS thresholds,
+                       metrics, thresholds,
                        primary_metric, metric_policy_version, sample_count, passed,
                        error_message, started_at, finished_at, created_at
                 FROM evaluation_runs

@@ -75,7 +75,7 @@ NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
         ),
         (
             "graphs.generate_job",
-            "96caf8b12070eaa337cfc5d710695cd66b00d1318285b470451684cbd8c7cca5",
+            "a28395d32da1b9b1c0c5cbf05d2c488ecd7235917b0b011086542124e5b8325a",
         ),
         (
             "job_postings.import",

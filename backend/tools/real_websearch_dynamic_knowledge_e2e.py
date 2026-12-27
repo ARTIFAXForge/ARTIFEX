@@ -59,7 +59,6 @@ from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 
 
 # Psycopg's async implementation does not support Windows' default
@@ -282,7 +281,7 @@ async def run() -> dict[str, Any]:
         workspace_id = settings.auth_dev_workspace_id or "default"
         session_factory = create_postgres_session_factory(engine, workspace_id=workspace_id)
         session = session_factory()
-        store = RecordingStore(PostgresVersionedKnowledgeStore(KnowledgeStoreRepository(session), OutboxRepository(session)))
+        store = RecordingStore(PostgresVersionedKnowledgeStore(KnowledgeStoreRepository(session)))
         service = KnowledgeDiscoveryService(
             interpreter,
             planner,
@@ -311,7 +310,7 @@ async def run() -> dict[str, Any]:
         report["stages"]["KNOWLEDGE_GATE"] = _stage("PASS", stage_started, details={"gate_profile": gate_config.name, "accepted": result.accepted_count, "review_required": result.review_required_count, "rejected": result.rejected_count})
         report["stages"]["POSTGRES_PERSISTENCE"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details={"persisted": len(store.persisted)})
         report["stages"]["KNOWLEDGE_VERSION"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details=[item.version for item in store.persisted])
-        report["stages"]["OUTBOX"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details=[item.outbox_event_id for item in store.persisted])
+        report["stages"]["CDC"] = _stage("PASS" if store.persisted else "NOT_REACHED", stage_started, details=[item.version.version_id for item in store.persisted])
         report["search_urls"] = [hit.url for item in provider.responses for hit in item["response"].results]
         report["fetched_documents"] = [item for item in fetcher.documents]
         report["evidence"] = [evidence for item in extractor.calls for evidence in item["evidence"]]

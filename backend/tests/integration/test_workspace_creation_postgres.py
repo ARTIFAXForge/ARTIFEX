@@ -58,25 +58,97 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 
 async def _set_search_path(
     bind: AsyncConnection | AsyncSession,
-    quoted_schema: str,
+    quoted_schema: str | None,
 ) -> None:
+    if not quoted_schema:
+        return
+    dialect = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect is None:
+        dialect = bind.get_bind().dialect.name
+    if dialect == "mysql":
+        return
     await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
+
+
+async def _reset_mysql_tables(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in _TEST_TABLES:
+            await connection.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+        await connection.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
+async def _seed_mysql(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            User.__table__.insert().values(
+                user_id=_USER_ID,
+                email="workspace-creator@example.com",
+                email_normalized="workspace-creator@example.com",
+                display_name="Workspace Creator",
+                created_via="password",
+                status="active",
+            )
+        )
+        await connection.execute(
+            Organization.__table__.insert().values(
+                organization_id=_ORGANIZATION_ID,
+                name="Workspace Creation Integration",
+                slug="workspace-creation-integration",
+                created_by_user_id=_USER_ID,
+            )
+        )
+        await connection.execute(
+            OrganizationMembership.__table__.insert().values(
+                organization_id=_ORGANIZATION_ID,
+                user_id=_USER_ID,
+                role="owner",
+            )
+        )
+        await connection.execute(
+            Workspace.__table__.insert().values(
+                workspace_id=_EXISTING_WORKSPACE_ID,
+                organization_id=_ORGANIZATION_ID,
+                name="Existing Workspace",
+                slug="existing-workspace",
+                reviewer_can_run_agent=False,
+            )
+        )
+        await connection.execute(
+            WorkspaceMembership.__table__.insert().values(
+                workspace_id=_EXISTING_WORKSPACE_ID,
+                user_id=_USER_ID,
+                role="owner",
+            )
+        )
 
 
 @asynccontextmanager
 async def _isolated_postgres() -> AsyncIterator[tuple[Settings, AsyncEngine, str]]:
     settings = _postgres_test_settings()
     engine = create_postgres_engine(settings)
+    if engine.dialect.name == "mysql":
+        await _reset_mysql_tables(engine)
+        try:
+            await _seed_mysql(engine)
+            yield settings, engine, ""
+        finally:
+            await _reset_mysql_tables(engine)
+            await engine.dispose()
+        return
     schema = f"artifex_test_{uuid4().hex}"
     quoted_schema = engine.dialect.identifier_preparer.quote(schema)
     created = False
@@ -294,6 +366,12 @@ def test_workspace_creation_advisory_lock_exposes_receipt_after_commit() -> None
 
                     await first.commit()
                     await asyncio.wait_for(lock_waiter, timeout=10)
+                    if engine.dialect.name == "mysql":
+                        # InnoDB REPEATABLE READ keeps the earlier pre-lock
+                        # snapshot until this transaction ends; a real second
+                        # creator starts with the lock write and therefore gets
+                        # a fresh read view on its first consistent read.
+                        await second.commit()
                     visible = (
                         await second_repository.get_workspace_creation_idempotency(
                             _ORGANIZATION_ID,

@@ -24,9 +24,7 @@ from artifex.models.source_discovery import (
     LocatorStatus,
     LocatorType,
 )
-from artifex.models.outbox import OutboxEventType
 from artifex.storage.postgres import AsyncSessionFactory
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
     LocatorRecord,
@@ -577,19 +575,6 @@ class JobLocatorService:
                     resolved_url=resolved_url,
                     now=datetime.now(UTC),
                 )
-                if selected is not None:
-                    OutboxRepository(session).enqueue(
-                        event_type=OutboxEventType.JOB_LOCATOR_UPDATED,
-                        aggregate_type="job_source_binding",
-                        aggregate_id=context.binding_id,
-                        payload={
-                            "job_id": context.job_id,
-                            "binding_id": context.binding_id,
-                            "locator_id": selected,
-                            "source_id": context.source_id,
-                            "reason": "locator_resolved",
-                        },
-                    )
                 await session.commit()
                 return selected
             except BaseException:
@@ -643,18 +628,6 @@ class JobLocatorService:
                         run_id = run.run_id
                     else:
                         run_id = existing.run_id
-                OutboxRepository(session).enqueue(
-                    event_type=OutboxEventType.JOB_LOCATOR_UNRESOLVED,
-                    aggregate_type="job_source_binding",
-                    aggregate_id=context.binding_id,
-                    payload={
-                        "job_id": context.job_id,
-                        "binding_id": context.binding_id,
-                        "source_id": context.source_id,
-                        "failed_locator_ids": sorted(set(failed_locator_ids)),
-                        "repair_run_id": run_id,
-                    },
-                )
                 await session.commit()
                 return run_id
             except BaseException:

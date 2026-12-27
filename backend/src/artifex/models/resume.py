@@ -28,6 +28,18 @@ from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
+class ResumeFileDeletion(WorkspaceScoped, Base):
+    """Object ownership retained through hard deletion until storage confirms removal."""
+    __tablename__ = "resume_file_deletions"
+    __table_args__ = (Index("ix_resume_cleanup_due", "due_at"),)
+    deletion_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    resume_id: Mapped[str] = mapped_column(String(128))
+    object_key: Mapped[str] = mapped_column(String(512))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+    attempts: Mapped[int] = mapped_column(Integer,default=0,server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
 class ResumeParseStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"

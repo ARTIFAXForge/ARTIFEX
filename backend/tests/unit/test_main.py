@@ -16,7 +16,6 @@ from artifex.core.health import HealthCheckService
 from artifex.core.logging import redact_log_message
 from artifex.core.settings import Settings
 from artifex.graph.projection_worker import GraphProjectionWorker
-from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity.bootstrap import (
     BootstrapCredentials,
     BootstrapCredentialsLogHandler,
@@ -416,8 +415,6 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     job_quality_scoring_worker.run = AsyncMock()
     skill_resolution_worker = MagicMock(spec=SkillResolutionWorker)
     skill_resolution_worker.run = AsyncMock()
-    graph_sync_worker = MagicMock(spec=GraphSyncWorker)
-    graph_sync_worker.run = AsyncMock()
     graph_projection_worker = MagicMock(spec=GraphProjectionWorker)
     graph_projection_worker.run = AsyncMock()
     resume_worker = MagicMock(spec=ResumeWorker)
@@ -446,7 +443,6 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
             import_worker,
             job_quality_scoring_worker,
             skill_resolution_worker,
-            graph_sync_worker,
             graph_projection_worker,
             resume_worker,
             status_refresh_worker,
@@ -484,8 +480,6 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     job_quality_scoring_worker.stop.assert_called_once_with()
     skill_resolution_worker.run.assert_awaited_once_with()
     skill_resolution_worker.stop.assert_called_once_with()
-    graph_sync_worker.run.assert_awaited_once_with()
-    graph_sync_worker.stop.assert_called_once_with()
     graph_projection_worker.run.assert_awaited_once_with()
     graph_projection_worker.stop.assert_called_once_with()
     resume_worker.run.assert_awaited_once_with()

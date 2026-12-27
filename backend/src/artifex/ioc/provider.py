@@ -63,7 +63,6 @@ from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.evaluation import JobQualityEvaluator
 from artifex.graph.projection_worker import GraphProjectionWorker
-from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.identity import (
     AuthService,
     AuthAuditService,
@@ -171,6 +170,7 @@ from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalReposit
 from artifex.storage.qdrant.evidence import (
     DenseEvidenceRetriever,
     EvidenceVectorProjectionBuilder,
+    SparseBm25EvidenceRetriever,
 )
 from artifex.storage.qdrant.catalog import CatalogCorpus, CatalogSemanticIndex
 from artifex.rag.catalog_projection import CatalogProjectionBuilder
@@ -216,7 +216,6 @@ from artifex.storage.postgres.job_comprehensive_quality import (
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.matching import MatchingRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
     discard_post_commit_callbacks,
     discard_rollback_callbacks,
@@ -278,16 +277,35 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.REQUEST)
+    def provide_sparse_bm25_evidence_retriever(
+        self,
+        repository: EvidenceRetrievalRepository,
+        qdrant_manager: QdrantClientManager,
+        settings: Settings,
+        telemetry: RetrievalTelemetry,
+    ) -> SparseBm25EvidenceRetriever:
+        return SparseBm25EvidenceRetriever(
+            repository,
+            qdrant_manager,
+            collection_name=settings.evidence_qdrant_collection_name,
+            bm25_model=settings.qdrant_bm25_model,
+            sparse_vector_name=settings.qdrant_bm25_vector_name,
+            telemetry=telemetry,
+        )
+
+    @provide(scope=Scope.REQUEST)
     def provide_hybrid_evidence_retriever(
         self,
         repository: EvidenceRetrievalRepository,
         dense_retriever: DenseEvidenceRetriever,
+        sparse_retriever: SparseBm25EvidenceRetriever,
         settings: Settings,
         telemetry: RetrievalTelemetry,
     ) -> HybridEvidenceRetriever:
         return HybridEvidenceRetriever(
             repository,
             dense_retriever,
+            sparse_retriever=sparse_retriever,
             sparse_top_k=settings.evidence_sparse_top_k,
             dense_top_k=settings.evidence_dense_top_k,
             rrf_k=settings.evidence_rrf_k,
@@ -874,13 +892,11 @@ class AppProvider(Provider):
         session: AsyncSession,
         repository: ExtractionRepository,
         audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
     ) -> ExtractionRevisionService:
         return ExtractionRevisionService(
             session,
             repository,
             audit_repository,
-            outbox_repository,
         )
 
     @provide(scope=Scope.APP)
@@ -892,7 +908,6 @@ class AppProvider(Provider):
                 session,
                 ExtractionRepository(session),
                 AuditLogRepository(session),
-                OutboxRepository(session),
             )
 
         return factory
@@ -1015,13 +1030,6 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> JobStatusRepository:
         return JobStatusRepository(session)
-
-    @provide(scope=Scope.REQUEST)
-    def provide_outbox_repository(
-        self,
-        session: AsyncSession,
-    ) -> OutboxRepository:
-        return OutboxRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_source_discovery_repository(
@@ -1221,7 +1229,6 @@ class AppProvider(Provider):
 
         def factory(session: AsyncSession) -> DirectedJobGenerationService:
             quality_evaluations = JobQualityEvaluationRepository(session)
-            outbox = OutboxRepository(session)
             return DirectedJobGenerationService(
                 session=session,
                 discovery=EmergingRoleDiscoveryRepository(session),
@@ -1229,7 +1236,6 @@ class AppProvider(Provider):
                 job_service=JobService(
                     JobRepository(session),
                     session,
-                    outbox,
                     quality_evaluation_repository=quality_evaluations,
                     status_repository=JobStatusRepository(session),
                     comprehensive_quality_repository=(
@@ -1240,14 +1246,12 @@ class AppProvider(Provider):
                     DataSourceRepository(session),
                     session,
                     SourceDiscoveryRepository(session),
-                    outbox,
                 ),
                 ecosystem=EcosystemTrendRepository(session),
                 revisions=ExtractionRevisionService(
                     session,
                     ExtractionRepository(session),
                     AuditLogRepository(session),
-                    outbox,
                 ),
                 generator=generator,
                 web_search=web_search,
@@ -1283,23 +1287,20 @@ class AppProvider(Provider):
         self,
         repository: DataSourceRepository,
         discovery_repository: SourceDiscoveryRepository,
-        outbox_repository: OutboxRepository,
         session: AsyncSession,
     ) -> DataSourceService:
         return DataSourceService(
             repository,
             session,
             discovery_repository,
-            outbox_repository,
         )
 
     @provide(scope=Scope.REQUEST)
     def provide_source_discovery_service(
         self,
         repository: SourceDiscoveryRepository,
-        outbox_repository: OutboxRepository,
     ) -> SourceDiscoveryService:
-        return SourceDiscoveryService(repository, outbox_repository)
+        return SourceDiscoveryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_dashboard_service(
@@ -1361,7 +1362,6 @@ class AppProvider(Provider):
     def provide_run_control_service(
         self,
         repository: AgentControlRepository,
-        outbox_repository: OutboxRepository,
         readiness: AgentRuntimeReadiness,
         settings: Settings,
     ) -> RunControlService:
@@ -1379,7 +1379,6 @@ class AppProvider(Provider):
             )
         return RunControlService(
             repository,
-            outbox_repository,
             readiness,
             default_model=llm_profile.model,
             default_model_label=llm_profile.name or llm_profile.model,
@@ -1393,7 +1392,6 @@ class AppProvider(Provider):
         self,
         repository: AgentActionRepository,
         control_repository: AgentControlRepository,
-        outbox_repository: OutboxRepository,
         session: AsyncSession,
         readiness: AgentRuntimeReadiness,
         settings: Settings,
@@ -1401,7 +1399,6 @@ class AppProvider(Provider):
         return AgentActionService(
             repository,
             control_repository,
-            outbox_repository,
             session,
             readiness,
             environment=settings.environment,
@@ -1438,7 +1435,6 @@ class AppProvider(Provider):
         self,
         repository: JobRepository,
         session: AsyncSession,
-        outbox_repository: OutboxRepository,
         quality_evaluation_repository: JobQualityEvaluationRepository,
         comprehensive_quality_repository: JobComprehensiveQualityRepository,
         status_repository: JobStatusRepository,
@@ -1446,7 +1442,6 @@ class AppProvider(Provider):
         return JobService(
             repository,
             session,
-            outbox_repository,
             quality_evaluation_repository=quality_evaluation_repository,
             status_repository=status_repository,
             comprehensive_quality_repository=comprehensive_quality_repository,
@@ -1494,9 +1489,8 @@ class AppProvider(Provider):
         self,
         repository: SkillRepository,
         audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
     ) -> SkillService:
-        return SkillService(repository, audit_repository, outbox_repository)
+        return SkillService(repository, audit_repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_audit_log_service(
@@ -1513,7 +1507,6 @@ class AppProvider(Provider):
         file_storage: ResumeFileStorage,
         extractor: ResumeExtractor,
         settings: Settings,
-        outbox_repository: OutboxRepository,
     ) -> ResumeService:
         return ResumeService(
             repository,
@@ -1521,7 +1514,6 @@ class AppProvider(Provider):
             file_storage,
             extractor,
             settings.resume_max_file_size_bytes,
-            outbox_repository=outbox_repository,
         )
 
     @provide(scope=Scope.REQUEST)
@@ -1793,19 +1785,6 @@ class AppProvider(Provider):
         )
 
     @provide(scope=Scope.APP)
-    def provide_graph_sync_worker(
-        self,
-        postgres_session_factory: AsyncSessionFactory,
-        neo4j_session_factory: Neo4jSessionFactory,
-        settings: Settings,
-    ) -> GraphSyncWorker:
-        return GraphSyncWorker(
-            postgres_session_factory,
-            neo4j_session_factory,
-            settings,
-        )
-
-    @provide(scope=Scope.APP)
     def provide_graph_projection_worker(
         self,
         postgres_session_factory: AsyncSessionFactory,
@@ -1907,7 +1886,6 @@ class AppProvider(Provider):
             session_factory,
             graph_runner,
             poll_interval=settings.agent_worker_poll_interval_seconds,
-            recovery_interval=settings.agent_recovery_sweep_interval_seconds,
             run_lease_duration=timedelta(seconds=settings.agent_run_lease_seconds),
             heartbeat_interval=(settings.agent_run_lease_renew_interval_seconds),
             max_recoveries=settings.agent_run_max_recoveries,

@@ -63,8 +63,8 @@ public class JobService {
             params.add(level);
         }
         if (keyword != null && !keyword.isBlank()) {
-            String pattern = "%" + keyword.trim() + "%";
-            where.append(" AND (j.normalized_name ILIKE ? OR jv.job_name ILIKE ? OR j.job_number ILIKE ?) ");
+            String pattern = "%" + keyword.trim().toLowerCase() + "%";
+            where.append(" AND (LOWER(j.normalized_name) LIKE ? OR LOWER(jv.job_name) LIKE ? OR LOWER(j.job_number) LIKE ?) ");
             params.add(pattern);
             params.add(pattern);
             params.add(pattern);
@@ -363,9 +363,9 @@ public class JobService {
                 sources,
                 requiredSkills,
                 preferredSkills,
-                toInstant((Timestamp) row.get("created_at")),
-                toInstant((Timestamp) row.get("published_at")),
-                toInstant((Timestamp) row.get("updated_at"))
+                toInstant(row.get("created_at")),
+                toInstant(row.get("published_at")),
+                toInstant(row.get("updated_at"))
         );
 
         cacheService.put(
@@ -377,7 +377,19 @@ public class JobService {
         return Optional.of(detail);
     }
 
-    private static Instant toInstant(Timestamp ts) {
-        return ts == null ? null : ts.toInstant();
+    private static Instant toInstant(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Timestamp ts) {
+            return ts.toInstant();
+        }
+        if (raw instanceof java.time.LocalDateTime ldt) {
+            return ldt.toInstant(java.time.ZoneOffset.UTC);
+        }
+        if (raw instanceof Instant instant) {
+            return instant;
+        }
+        return Instant.parse(raw.toString());
     }
 }

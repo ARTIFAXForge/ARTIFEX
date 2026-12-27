@@ -44,7 +44,6 @@ from artifex.models.job import (
 )
 from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.occupation_field import OccupationField
-from artifex.models.outbox import OutboxEvent
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
 from artifex.models.source_discovery import JobSourceBinding
@@ -58,7 +57,6 @@ from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from tests.fakes import FakeStructuredLLMRuntime
@@ -77,9 +75,11 @@ def _settings() -> Settings:
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
         pytest.fail("岗位生成集成测试拒绝生产环境")
-    if settings.postgres_host not in {"", "localhost", "127.0.0.1", "::1"}:
-        pytest.fail("岗位生成集成测试拒绝远程 PostgreSQL")
-    if "test" not in settings.postgres_db.casefold():
+    host = settings.mysql_host if settings.db_dialect == "mysql" else settings.postgres_host
+    database = settings.mysql_db if settings.db_dialect == "mysql" else settings.postgres_db
+    if host not in {"", "localhost", "127.0.0.1", "::1"}:
+        pytest.fail("岗位生成集成测试拒绝远程数据库")
+    if "test" not in database.casefold():
         pytest.fail("岗位生成集成测试要求数据库名称包含 test")
     return settings
 
@@ -486,7 +486,6 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                     )
                 )
                 jobs = JobRepository(session)
-                outbox = OutboxRepository(session)
                 quality_evaluations = JobQualityEvaluationRepository(session)
                 discovery = EmergingRoleDiscoveryRepository(session)
                 data_sources = DataSourceRepository(session)
@@ -494,7 +493,6 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                     data_sources,
                     session,
                     SourceDiscoveryRepository(session),
-                    outbox,
                 )
                 service = DirectedJobGenerationService(
                     session=session,
@@ -503,7 +501,6 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                     job_service=JobService(
                         jobs,
                         session,
-                        outbox,
                         quality_evaluation_repository=quality_evaluations,
                     ),
                     data_source_service=data_source_service,
@@ -512,7 +509,6 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                         session,
                         ExtractionRepository(session),
                         AuditLogRepository(session),
-                        outbox,
                     ),
                     generator=DirectedJobGenerator(
                         runtime,
@@ -573,13 +569,6 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                         GraphProjectionState.resource_id == result.job_id
                     )
                 )
-                events = (
-                    await session.scalars(
-                        select(OutboxEvent).where(
-                            OutboxEvent.aggregate_id == result.job_id
-                        )
-                    )
-                ).all()
                 audit = await session.scalar(
                     select(AuditLog).where(
                         AuditLog.resource_id == result.extraction_revision_id
@@ -612,11 +601,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 assert job.current_extraction_revision_id == revision.revision_id
                 assert graph is not None
                 assert graph.desired_revision_no == 1
-                assert {event.event_type for event in events} == {
-                    "job.published",
-                    "extraction.revision.changed",
-                    "job.retrieval.updated",
-                }
+                assert revision.source == "ai"
                 assert audit is not None
                 assert audit.action == "extraction_revision.created"
                 assert audit.after_data["job_id"] == result.job_id

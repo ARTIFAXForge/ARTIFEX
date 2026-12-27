@@ -21,3 +21,6 @@
 !database/neo4j/migrations/**
 !database/neo4j/queries/
 !database/neo4j/queries/**
+!deployments/
+!deployments/canal-adapter/
+!deployments/canal-adapter/**

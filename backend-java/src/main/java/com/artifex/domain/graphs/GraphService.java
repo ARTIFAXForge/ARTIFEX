@@ -84,7 +84,7 @@ public class GraphService {
                 cacheKey,
                 new TypeReference<Map<String, Object>>() {},
                 ttl,
-                () -> Optional.of(buildDashboardGraphFromPg(workspaceId, field, level, category, jobLimit, edgeLimit, jobOffset))
+                () -> Optional.of(buildDashboardGraphFromMysql(workspaceId, field, level, category, jobLimit, edgeLimit, jobOffset))
         ).orElseThrow();
     }
 
@@ -98,7 +98,7 @@ public class GraphService {
     ) {
         String workspaceId = WorkspaceContext.requireWorkspaceId();
         List<Map<String, Object>> matches = new ArrayList<>();
-        String pattern = (q == null || q.isBlank()) ? "%" : "%" + q.trim() + "%";
+        String pattern = (q == null || q.isBlank()) ? "%" : "%" + q.trim().toLowerCase() + "%";
 
         if (category == null || category.isBlank()) {
             StringBuilder jobSql = new StringBuilder("""
@@ -114,7 +114,7 @@ public class GraphService {
                      AND jv.version = COALESCE(j.published_version, j.current_version)
                     WHERE j.workspace_id = ?
                       AND j.status = 'published'
-                      AND (jv.job_name ILIKE ? OR j.normalized_name ILIKE ?)
+                      AND (LOWER(jv.job_name) LIKE ? OR LOWER(j.normalized_name) LIKE ?)
                     """);
             List<Object> params = new ArrayList<>(List.of(workspaceId, pattern, pattern));
             if (field != null && !field.isBlank()) {
@@ -138,7 +138,7 @@ public class GraphService {
                     FROM skills
                     WHERE workspace_id = ?
                       AND status = 'published'
-                      AND (name ILIKE ? OR normalized_name ILIKE ?)
+                      AND (LOWER(name) LIKE ? OR LOWER(normalized_name) LIKE ?)
                     """);
             List<Object> params = new ArrayList<>(List.of(workspaceId, pattern, pattern));
             if (category != null && !category.isBlank()) {
@@ -162,7 +162,7 @@ public class GraphService {
                 return fromNeo4j;
             }
         }
-        return buildJobGraphFromPg(workspaceId, jobId);
+        return buildJobGraphFromMysql(workspaceId, jobId);
     }
 
     private Optional<Map<String, Object>> loadFieldGraph(String workspaceId, String fieldCode) {
@@ -196,14 +196,14 @@ public class GraphService {
                 fieldCode
         );
         Map<String, Object> graph = new LinkedHashMap<>();
-        graph.put("source", "postgres_projection");
+        graph.put("source", "mysql_projection");
         graph.put("field", fields.getFirst());
         graph.put("jobs", jobs);
         graph.put("as_of", Instant.now());
         return Optional.of(graph);
     }
 
-    private Optional<Map<String, Object>> buildJobGraphFromPg(String workspaceId, String jobId) {
+    private Optional<Map<String, Object>> buildJobGraphFromMysql(String workspaceId, String jobId) {
         List<Map<String, Object>> jobRows = jdbcTemplate.queryForList(
                 """
                 SELECT j.job_id,
@@ -303,7 +303,7 @@ public class GraphService {
         ));
 
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("source", "postgres_projection");
+        out.put("source", "mysql_projection");
         out.put("job", job);
         out.put("nodes", nodes);
         out.put("edges", edges);
@@ -311,7 +311,7 @@ public class GraphService {
         return Optional.of(out);
     }
 
-    private Map<String, Object> buildDashboardGraphFromPg(
+    private Map<String, Object> buildDashboardGraphFromMysql(
             String workspaceId,
             String field,
             String level,

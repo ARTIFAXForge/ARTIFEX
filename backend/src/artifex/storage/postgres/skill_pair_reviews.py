@@ -5,10 +5,12 @@ from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.skill_pair_review import SkillPairReviewRecord
 from artifex.ontology.skill_resolver import SkillPairReview, SkillRelation
+from artifex.storage.postgres.sql_dialect import is_mysql
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -92,6 +94,13 @@ class SkillPairReviewRepository:
             }
             for review in reviews
         ]
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(SkillPairReviewRecord)
+                .prefix_with("IGNORE")
+                .values(values)
+            )
+            return
         statement = (
             insert(SkillPairReviewRecord)
             .values(values)

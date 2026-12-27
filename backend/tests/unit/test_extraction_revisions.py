@@ -221,7 +221,6 @@ def test_revision_service_rejects_oversized_payload_before_database_read() -> No
         MagicMock(),
         repository,
         MagicMock(),
-        MagicMock(),
     )
     candidate = payload()
     candidate["definition"]["text"] = "定" * (MAX_EXTRACTION_TEXT_CHARS + 1)  # type: ignore[index]
@@ -247,7 +246,6 @@ def test_revision_service_rejects_oversized_reason_before_database_read() -> Non
     service = ExtractionRevisionService(
         MagicMock(),
         repository,
-        MagicMock(),
         MagicMock(),
     )
 
@@ -329,7 +327,6 @@ def test_evidence_validation_rejects_ids_not_owned_by_the_job() -> None:
         session,
         MagicMock(),
         MagicMock(),
-        MagicMock(),
     )
     candidate = payload(skills=[])
     candidate["definition"]["evidence_ids"] = ["ev_other_job"]  # type: ignore[index]
@@ -361,7 +358,6 @@ def test_evidence_validation_accepts_ids_from_the_job_sources() -> None:
         session,
         MagicMock(),
         MagicMock(),
-        MagicMock(),
     )
     candidate = payload(skills=[])
     candidate["definition"]["evidence_ids"] = ["ev_own_job"]  # type: ignore[index]
@@ -381,7 +377,6 @@ def test_evidence_validation_accepts_ids_linked_to_the_job_skills() -> None:
     )
     service = ExtractionRevisionService(
         session,
-        MagicMock(),
         MagicMock(),
         MagicMock(),
     )
@@ -413,7 +408,6 @@ def test_evidence_validation_accepts_verified_ecosystem_candidate_binding() -> N
     )
     service = ExtractionRevisionService(
         session,
-        MagicMock(),
         MagicMock(),
         MagicMock(),
     )
@@ -451,7 +445,6 @@ def test_evidence_validation_rejects_unverified_ecosystem_candidate() -> None:
     )
     service = ExtractionRevisionService(
         session,
-        MagicMock(),
         MagicMock(),
         MagicMock(),
     )
@@ -606,8 +599,7 @@ def test_human_noop_is_idempotent_and_does_not_emit_side_effects() -> None:
     repository.add_idempotency = MagicMock()
     repository.flush = AsyncMock()
     audit = MagicMock()
-    outbox = MagicMock()
-    service = ExtractionRevisionService(session, repository, audit, outbox)
+    service = ExtractionRevisionService(session, repository, audit)
 
     result = asyncio.run(
         service.create_human_revision(
@@ -625,7 +617,6 @@ def test_human_noop_is_idempotent_and_does_not_emit_side_effects() -> None:
     repository.add_revision.assert_not_called()
     repository.add_idempotency.assert_called_once()
     audit.record_extraction_revision.assert_not_called()
-    outbox.enqueue_extraction_revision_changed.assert_not_called()
 
 
 def test_idempotency_replay_returns_original_job_version_snapshot() -> None:
@@ -671,7 +662,6 @@ def test_idempotency_replay_returns_original_job_version_snapshot() -> None:
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     request_digest = service._request_digest(
@@ -766,7 +756,9 @@ def test_human_write_fails_closed_on_stale_if_match() -> None:
         return_value=MagicMock(revision_no=3, revision_id="exrev_3")
     )
     service = ExtractionRevisionService(
-        MagicMock(), repository, MagicMock(), MagicMock()
+        MagicMock(),
+        repository,
+        MagicMock(),
     )
 
     with pytest.raises(ExtractionRevisionConflictError):
@@ -815,7 +807,6 @@ def test_relational_projection_rejects_archived_catalog_skill() -> None:
         session,
         repository,
         MagicMock(),
-        MagicMock(),
     )
     job = Job(
         job_id="job_1",
@@ -860,7 +851,6 @@ def test_relational_projection_rejects_archived_occupation_field() -> None:
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     job = Job(
@@ -923,7 +913,6 @@ def test_revision_rejects_unknown_job_version_before_writing() -> None:
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     candidate = payload(skills=[])
@@ -994,7 +983,6 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     job = Job(
@@ -1076,7 +1064,6 @@ def test_relational_projection_creates_missing_ai_skill() -> None:
         session,
         repository,
         MagicMock(),
-        MagicMock(),
     )
     job = Job(
         job_id="job_1",
@@ -1137,7 +1124,6 @@ def test_relational_projection_locks_catalog_skills_in_one_query() -> None:
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     job = Job(
@@ -1202,7 +1188,6 @@ def test_relational_projection_rejects_missing_human_skill_before_writing() -> N
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     job = Job(
@@ -1281,8 +1266,7 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
     repository.upsert_graph_projection_state = AsyncMock()
     repository.flush = AsyncMock()
     audit = MagicMock()
-    outbox = MagicMock()
-    service = ExtractionRevisionService(session, repository, audit, outbox)
+    service = ExtractionRevisionService(session, repository, audit)
     service._apply_relational_projection = AsyncMock(return_value="jobv_2")
     candidate = payload(skills=[])
     candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
@@ -1304,6 +1288,7 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
     assert result.current is revision
     assert result.revision is revision
     assert result.job_version_id == "jobv_2"
+    assert revision.quality_status == "pending"
     assert revision.revision_no == 2
     assert revision.parent_revision_id == "exrev_1"
     assert revision.source_revision_id == "source_1"
@@ -1316,20 +1301,6 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
         revision_id=revision.revision_id,
     )
     audit.record_extraction_revision.assert_called_once()
-    outbox.enqueue_extraction_revision_changed.assert_called_once_with(
-        job_id="job_1",
-        revision_id=revision.revision_id,
-        revision_no=2,
-    )
-    outbox.enqueue_job_published.assert_called_once_with(
-        job_id="job_1",
-        job_version_id="jobv_2",
-    )
-    outbox.enqueue_job_quality_scoring_requested.assert_called_once_with(
-        job_id="job_1",
-        job_version_id="jobv_2",
-        revision_id=revision.revision_id,
-    )
     idempotency = repository.add_idempotency.call_args.args[0]
     assert idempotency.response["job_version_id"] == "jobv_2"
     assert repository.flush.await_count == 2
@@ -1385,7 +1356,6 @@ def test_revision_allocation_uses_persisted_max_when_current_pointer_lags() -> N
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     service._apply_relational_projection = AsyncMock(return_value="jobv_4")
@@ -1450,7 +1420,6 @@ def test_revision_rolls_back_when_projection_validation_fails_after_flush() -> N
     service = ExtractionRevisionService(
         session,
         repository,
-        MagicMock(),
         MagicMock(),
     )
     service._apply_relational_projection = AsyncMock(

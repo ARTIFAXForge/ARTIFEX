@@ -1248,7 +1248,7 @@ async def get_agent_rollout_state(
     description=(
         "提交正式 Human Decision。请求必须绑定当前 Action 版本和 SHA-256 摘要；"
         "服务端重新校验本人身份、agent.run、Tool 业务权限和持久化契约后，"
-        "在同一事务写入 Decision、RunEvent 与 Outbox。审批成功不直接在 HTTP 请求中执行 Tool。"
+        "在同一事务写入 Decision、RunEvent 与 Run 调度状态。审批成功不直接在 HTTP 请求中执行 Tool。"
     ),
     status_code=status.HTTP_202_ACCEPTED,
     response_model=AgentActionResponse,

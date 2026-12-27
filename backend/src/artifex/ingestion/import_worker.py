@@ -91,7 +91,6 @@ from artifex.storage.postgres.job_status import (
     JobStatusRepository,
     status_observation_input,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
@@ -108,7 +107,6 @@ ExtractionRepositoryFactory = Callable[[AsyncSession], ExtractionRepository]
 JobSkillRepositoryFactory = Callable[[AsyncSession], JobSkillRepository]
 JobServiceFactory = Callable[[AsyncSession], JobService]
 OccupationFieldRepositoryFactory = Callable[[AsyncSession], OccupationFieldRepository]
-OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 ExtractionRevisionServiceFactory = Callable[[AsyncSession], ExtractionRevisionService]
 JobQualityEvaluationRepositoryFactory = Callable[
     [AsyncSession], JobQualityEvaluationRepository
@@ -163,7 +161,6 @@ class ImportWorker:
         occupation_field_repository_factory: OccupationFieldRepositoryFactory = (
             OccupationFieldRepository
         ),
-        outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
         extraction_revision_service_factory: ExtractionRevisionServiceFactory
         | None = None,
         quality_evaluation_repository_factory: (
@@ -190,12 +187,10 @@ class ImportWorker:
         self._import_repository_factory = import_repository_factory
         self._extraction_repository_factory = extraction_repository_factory
         self._job_skill_repository_factory = job_skill_repository_factory
-        self._outbox_repository_factory = outbox_repository_factory
         self._job_service_factory = job_service_factory or (
             lambda session: JobService(
                 JobRepository(session),
                 session,
-                self._outbox_repository_factory(session),
             )
         )
         self._occupation_field_repository_factory = occupation_field_repository_factory
@@ -1448,10 +1443,6 @@ class ImportWorker:
         ) as (session, _wait_ms):
             repository = self._import_repository_factory(session)
             became_terminal = await repository.refresh_task_progress(task_id)
-            if became_terminal:
-                self._outbox_repository_factory(
-                    session
-                ).enqueue_skill_resolution_requested(task_id)
             await session.commit()
         if became_terminal and self._skill_resolution_notifier is not None:
             self._skill_resolution_notifier()

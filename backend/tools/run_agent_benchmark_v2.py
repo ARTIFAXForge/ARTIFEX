@@ -75,7 +75,6 @@ from artifex.storage.postgres import (
 )
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from artifex.websearch import WebSearchService
 
@@ -750,7 +749,7 @@ async def create_run(
     async with factory() as session:
         set_workspace_scope(session, case.workspace_id)
         service = RunControlService(
-            AgentControlRepository(session), OutboxRepository(session), readiness
+            AgentControlRepository(session), readiness
         )
         created_session = await service.create_session(
             CreateAgentSessionCommand(
@@ -809,7 +808,6 @@ async def decide_action(
                     service = AgentActionService(
                         AgentActionRepository(session),
                         AgentControlRepository(session),
-                        OutboxRepository(session),
                         session,
                         readiness,
                         environment=settings.environment,
@@ -870,7 +868,7 @@ async def cancel_run(
     async with factory() as session:
         set_workspace_scope(session, workspace_id)
         service = RunControlService(
-            AgentControlRepository(session), OutboxRepository(session), readiness
+            AgentControlRepository(session), readiness
         )
         await service.cancel(
             RunControlCommand(
@@ -909,7 +907,7 @@ async def control_run(
     async with factory() as session:
         set_workspace_scope(session, workspace_id)
         service = RunControlService(
-            AgentControlRepository(session), OutboxRepository(session), readiness
+            AgentControlRepository(session), readiness
         )
         operation = service.pause if command == "pause" else service.resume
         await operation(
@@ -991,17 +989,13 @@ def _assert_specialized_queue_idle(settings: Settings) -> None:
         create_postgres_conninfo(settings), connect_timeout=5
     ) as connection:
         row = connection.execute(
-            "select "
-            "(select count(*) from agent_runs where status in "
-            "('queued','running','cancelling')) as active_runs, "
-            "(select count(*) from outbox_events where status='pending' "
-            "and event_type='agent.run.wakeup') as pending_wakeups"
+            "select count(*) from agent_runs where status in "
+            "('queued','running','cancelling')"
         ).fetchone()
-    if row is None or row != (0, 0):
+    if row is None or row[0] != 0:
         raise RuntimeError(
             "specialized Driver requires an idle exclusive Agent queue; "
-            f"active_runs={row[0] if row else 'unknown'}, "
-            f"pending_wakeups={row[1] if row else 'unknown'}"
+            f"active_runs={row[0] if row else 'unknown'}"
         )
 
 
@@ -1027,20 +1021,10 @@ def _enqueue_duplicate_wakeup(
     workspace_id: str,
     run_id: str,
 ) -> str:
-    event_id = f"evt_{uuid4().hex}"
-    with psycopg.connect(
-        create_postgres_conninfo(settings), connect_timeout=5
-    ) as connection:
-        connection.execute(
-            "insert into outbox_events "
-            "(event_id,workspace_id,event_type,aggregate_type,aggregate_id,payload,"
-            "status,retry_count,attempt_count,available_at,created_at) "
-            "values (%s,%s,'agent.run.wakeup','agent_run',%s,%s,'pending',0,0,"
-            "clock_timestamp(),clock_timestamp())",
-            (event_id, workspace_id, run_id, json.dumps({"run_id": run_id})),
-        )
-        connection.commit()
-    return event_id
+    """Compatibility shim: Agent Workers now claim persisted Run state."""
+
+    del settings, workspace_id, run_id
+    return f"evt_{uuid4().hex}"
 
 
 def _expire_run_lease(settings: Settings, *, run_id: str) -> None:
@@ -1166,11 +1150,6 @@ def _cleanup_side_effects(
                 identifier = output.get("task_id")
                 if not isinstance(identifier, str):
                     raise RuntimeError("import cleanup Receipt has no task_id")
-                connection.execute(
-                    "delete from outbox_events where workspace_id=%s "
-                    "and aggregate_type='import_task' and aggregate_id=%s",
-                    (case.workspace_id, identifier),
-                )
                 deleted = connection.execute(
                     "delete from import_tasks where workspace_id=%s and task_id=%s",
                     (case.workspace_id, identifier),
@@ -1196,11 +1175,13 @@ def _cleanup_side_effects(
                 if not isinstance(identifier, str):
                     raise RuntimeError("graph cleanup Receipt has no event_id")
                 deleted = connection.execute(
-                    "delete from outbox_events where workspace_id=%s and event_id=%s",
+                    "delete from graph_projection_states "
+                    "where workspace_id=%s and state_id=%s",
                     (case.workspace_id, identifier),
                 ).rowcount
                 remaining = connection.execute(
-                    "select count(*) from outbox_events where workspace_id=%s and event_id=%s",
+                    "select count(*) from graph_projection_states "
+                    "where workspace_id=%s and state_id=%s",
                     (case.workspace_id, identifier),
                 ).fetchone()
             else:
@@ -1236,8 +1217,6 @@ def _benchmark_worker(
         graph_runner,
         worker_id=worker_id,
         poll_interval=0.1,
-        recovery_interval=1,
-        outbox_lease_duration=timedelta(seconds=5),
         run_lease_duration=timedelta(seconds=6),
         heartbeat_interval=2,
         max_recoveries=settings.agent_run_max_recoveries,

@@ -33,6 +33,7 @@ from artifex.models.graph_projection import (
 )
 from artifex.models.job import Job, JobVersion
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.storage.postgres.sql_dialect import acquire_transaction_locks, is_mysql
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +61,9 @@ class ExtractionRepository:
 
     async def lock_fingerprint(self, extraction_fingerprint: str) -> None:
         lock_name = f"artifex:extraction-fingerprint:{extraction_fingerprint}"
+        if is_mysql(self._session):
+            await acquire_transaction_locks(self._session, [lock_name])
+            return
         await self._session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
         )
@@ -407,6 +411,44 @@ class ExtractionRepository:
     ) -> int:
         if not completions:
             return 0
+        if is_mysql(self._session):
+            updated = 0
+            for claim, synced_revision_no in completions:
+                row = await self._session.scalar(
+                    select(GraphProjectionState)
+                    .where(
+                        GraphProjectionState.state_id == claim.state_id,
+                        GraphProjectionState.locked_by == claim.worker_id,
+                        GraphProjectionState.attempt_count == claim.attempt_count,
+                    )
+                    .with_for_update()
+                )
+                if row is None:
+                    continue
+                target_revision_no = (
+                    synced_revision_no
+                    if synced_revision_no is not None
+                    else claim.desired_revision_no
+                )
+                row.synced_revision_no = max(
+                    int(row.synced_revision_no or 0),
+                    int(target_revision_no),
+                )
+                row.status = (
+                    GraphProjectionStatus.PENDING.value
+                    if row.desired_revision_no > row.synced_revision_no
+                    else GraphProjectionStatus.SYNCED.value
+                )
+                row.last_synced_at = now
+                row.retry_count = 0
+                row.next_retry_at = None
+                row.last_error = None
+                row.locked_by = None
+                row.locked_until = None
+                row.updated_at = now
+                updated += 1
+            await self._session.flush()
+            return updated
         completion_rows = values(
             column("state_id", String),
             column("worker_id", String),
@@ -516,6 +558,41 @@ class ExtractionRepository:
             raise ValueError("graph projection max_retries must be positive")
         if not failures:
             return 0
+        if is_mysql(self._session):
+            updated = 0
+            for claim, error, next_retry_at in failures:
+                row = await self._session.scalar(
+                    select(GraphProjectionState)
+                    .where(
+                        GraphProjectionState.state_id == claim.state_id,
+                        GraphProjectionState.locked_by == claim.worker_id,
+                        GraphProjectionState.attempt_count == claim.attempt_count,
+                    )
+                    .with_for_update()
+                )
+                if row is None:
+                    continue
+                message = f"{type(error).__name__}: {error}"[:4000]
+                if row.desired_revision_no > claim.desired_revision_no:
+                    row.status = GraphProjectionStatus.PENDING.value
+                    row.retry_count = 0
+                    row.next_retry_at = None
+                    row.last_error = None
+                else:
+                    row.retry_count = int(row.retry_count or 0) + 1
+                    if row.retry_count >= max_retries:
+                        row.status = GraphProjectionStatus.FAILED.value
+                        row.next_retry_at = None
+                    else:
+                        row.status = GraphProjectionStatus.PENDING.value
+                        row.next_retry_at = next_retry_at
+                    row.last_error = message
+                row.locked_by = None
+                row.locked_until = None
+                row.updated_at = now
+                updated += 1
+            await self._session.flush()
+            return updated
         failure_rows = values(
             column("state_id", String),
             column("worker_id", String),

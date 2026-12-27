@@ -257,12 +257,21 @@ class WorkspaceRetrievalReadinessService:
                     )
                 valid = int(await session.scalar(valid_statement) or 0)
                 repository = EvidenceRetrievalRepository(session)
+                from artifex.storage.qdrant.evidence import (
+                    SparseBm25EvidenceRetriever,
+                )
+
+                sparse_retriever = SparseBm25EvidenceRetriever(
+                    repository,
+                    self._qdrant,
+                    collection_name=self._evidence_collection_name,
+                )
                 sparse_matches = 0
                 sparse_ready = False
                 for query in ("RAG", "Python", "检索"):
                     try:
                         sparse_matches += len(
-                            await repository.search(
+                            await sparse_retriever.search(
                                 workspace_id=workspace_id,
                                 query=query,
                                 top_k=5,

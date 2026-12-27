@@ -40,9 +40,9 @@ def test_provenance_validator_reports_missing_source_and_status() -> None:
                 dialect=postgresql.dialect()
             )
         )
-        assert "dynamic_knowledge_entity_evidence" in sql
-        assert "dynamic_knowledge_versions" in sql
-        assert "dynamic_knowledge_documents" in sql
+        assert "entity_evidences" in sql
+        assert "knowledge_versions" in sql
+        assert "knowledge_documents" in sql
         assert "knowledge_sources" in sql
 
     asyncio.run(exercise())

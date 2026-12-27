@@ -20,6 +20,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.mysql.aio import AIOMySQLSaver
+from sqlalchemy.engine import make_url
+import aiomysql
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -193,6 +196,25 @@ async def probe_agent_checkpoint_schema(
     )
 
 
+async def mysql_checkpoint_pool(conninfo, *, min_size, max_size, timeout):
+    url = make_url(conninfo)
+    return await aiomysql.create_pool(host=url.host,port=url.port or 3306,
+        user=url.username,password=url.password or "",db=url.database,autocommit=True,
+        minsize=min_size,maxsize=max_size,connect_timeout=timeout)
+
+
+async def probe_mysql_checkpoints(pool, *, timeout):
+    async with asyncio.timeout(timeout), pool.acquire() as connection, connection.cursor() as cursor:
+        await cursor.execute("SELECT v FROM checkpoint_migrations ORDER BY v")
+        versions = [row[0] for row in await cursor.fetchall()]
+        for table in ("checkpoints","checkpoint_blobs","checkpoint_writes"):
+            await cursor.execute(f"SELECT 1 FROM {table} LIMIT 0")
+    expected = len(AIOMySQLSaver.MIGRATIONS)
+    ready = versions == list(range(expected))
+    return AgentCheckpointReadiness(ready, expected-1, versions[-1] if versions else None,
+                                     None if ready else "schema_version_mismatch")
+
+
 class AgentCheckpointSaverResource:
     """Own one APP-lifetime pool and create strict per-Run Savers."""
 
@@ -220,6 +242,7 @@ class AgentCheckpointSaverResource:
             )
         if connect_timeout <= 0 or probe_timeout <= 0 or close_timeout <= 0:
             raise ValueError("Agent checkpoint pool timeouts must be positive")
+        self._mysql = conninfo.startswith("mysql")
         self._conninfo = conninfo
         self._min_size = min_size
         self._max_size = max_size
@@ -229,7 +252,7 @@ class AgentCheckpointSaverResource:
         self._allowed_modules = tuple(allowed_modules)
         self._pool_factory = pool_factory
         self._saver_factory = saver_factory
-        self._readiness_probe = readiness_probe
+        self._readiness_probe = probe_mysql_checkpoints if self._mysql else readiness_probe
         self._pool: AsyncConnectionPool | None = None
         self._closed = False
         self._readiness = _not_ready("not_started")
@@ -255,6 +278,8 @@ class AgentCheckpointSaverResource:
         pool = self._pool
         if not self.ready or pool is None or self._closed:
             raise AgentCheckpointSchemaNotReadyError(self._readiness)
+        if self._mysql:
+            return AIOMySQLSaver(pool,serde=create_strict_checkpoint_serializer(allowed_modules=self._allowed_modules))
         return self._saver_factory(
             pool,
             allowed_modules=self._allowed_modules,
@@ -268,15 +293,19 @@ class AgentCheckpointSaverResource:
                 raise RuntimeError("Agent checkpoint resource is already closed")
             if self.ready:
                 return
-            pool = self._pool_factory(
+            factory = mysql_checkpoint_pool if self._mysql else self._pool_factory
+            pool = factory(
                 self._conninfo,
                 min_size=self._min_size,
                 max_size=self._max_size,
                 timeout=self._connect_timeout,
             )
+            if self._mysql:
+                pool = await pool
             self._pool = pool
             try:
-                await pool.open(wait=True, timeout=self._connect_timeout)
+                if not self._mysql:
+                    await pool.open(wait=True, timeout=self._connect_timeout)
                 readiness = await self._probe_readiness_unlocked()
                 if not readiness.ready:
                     raise AgentCheckpointSchemaNotReadyError(readiness)
@@ -291,7 +320,7 @@ class AgentCheckpointSaverResource:
                     )
                 self._pool = None
                 try:
-                    await pool.close(timeout=self._close_timeout)
+                    await self._close_pool(pool)
                 except Exception:
                     pass
                 raise
@@ -338,6 +367,13 @@ class AgentCheckpointSaverResource:
         self._readiness = readiness
         return readiness
 
+    async def _close_pool(self,pool):
+        if self._mysql:
+            pool.close()
+            await asyncio.wait_for(pool.wait_closed(), timeout=self._close_timeout)
+        else:
+            await pool.close(timeout=self._close_timeout)
+
     async def close(self) -> None:
         """Fail closed first, then release the caller-owned Saver pool."""
 
@@ -347,7 +383,7 @@ class AgentCheckpointSaverResource:
             pool = self._pool
             self._pool = None
             if pool is not None:
-                await pool.close(timeout=self._close_timeout)
+                await self._close_pool(pool)
 
 
 @asynccontextmanager

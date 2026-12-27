@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.extraction.limits import MAX_EXTRACTION_MUTATION_REASON_CHARS
@@ -49,7 +50,7 @@ from artifex.models.skill import Skill
 from artifex.ontology import normalize_ontology_name
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
-from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.sql_dialect import is_mysql
 
 
 class ExtractionNotFoundError(LookupError):
@@ -115,12 +116,10 @@ class ExtractionRevisionService:
         session: AsyncSession,
         repository: ExtractionRepository,
         audit_repository: AuditLogRepository,
-        outbox_repository: OutboxRepository,
     ) -> None:
         self._session = session
         self._repository = repository
         self._audit_repository = audit_repository
-        self._outbox_repository = outbox_repository
 
     async def get_current(self, job_id: str) -> ExtractionRevision:
         current = await self._repository.get_current_revision(job_id)
@@ -741,21 +740,8 @@ class ExtractionRevisionService:
             request_id=request_id,
             actor_type="system" if created_by is None else "user",
         )
-        self._outbox_repository.enqueue_extraction_revision_changed(
-            job_id=job_id,
-            revision_id=revision.revision_id,
-            revision_no=revision.revision_no,
-        )
         if created_new_job_version:
-            self._outbox_repository.enqueue_job_published(
-                job_id=job_id,
-                job_version_id=effective_job_version_id,
-            )
-            self._outbox_repository.enqueue_job_quality_scoring_requested(
-                job_id=job_id,
-                job_version_id=effective_job_version_id,
-                revision_id=revision.revision_id,
-            )
+            revision.quality_status = "pending"
 
         result = ExtractionMutationResult(
             changed=True,
@@ -1013,11 +999,18 @@ class ExtractionRevisionService:
                 for evidence_id in evidence_ids
             )
         if values:
-            await self._session.execute(
-                postgres_insert(JobVersionSkillEcosystemEvidence)
-                .values(values)
-                .on_conflict_do_nothing()
-            )
+            if is_mysql(self._session):
+                await self._session.execute(
+                    mysql_insert(JobVersionSkillEcosystemEvidence)
+                    .prefix_with("IGNORE")
+                    .values(values)
+                )
+            else:
+                await self._session.execute(
+                    postgres_insert(JobVersionSkillEcosystemEvidence)
+                    .values(values)
+                    .on_conflict_do_nothing()
+                )
 
     async def _archive_other_published_versions(
         self,

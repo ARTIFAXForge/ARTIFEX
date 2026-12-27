@@ -136,7 +136,6 @@ from artifex.models.matching_evidence import (
     RequirementNecessity,
     RequirementVerdict,
 )
-from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.models.skill_pair_review import SkillPairReviewRecord
 from artifex.models.occupation_field import OccupationField
@@ -163,6 +162,7 @@ from artifex.models.source_discovery import (
 )
 from artifex.models.resume import (
     Resume,
+    ResumeFileDeletion,
     ResumeJobSkillMapping,
     ResumeJobSkillMappingType,
     ResumeParseRun,
@@ -364,11 +364,9 @@ __all__ = [
     "WorkspaceInvitation",
     "WorkspaceInviteLink",
     "WorkspaceMembership",
-    "OutboxEvent",
-    "OutboxEventType",
-    "OutboxStatus",
     "OccupationField",
     "Resume",
+    "ResumeFileDeletion",
     "ResumeJobSkillMapping",
     "ResumeJobSkillMappingType",
     "ResumeParseRun",

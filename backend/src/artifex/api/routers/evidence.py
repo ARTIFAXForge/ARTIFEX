@@ -28,6 +28,7 @@ from artifex.storage.postgres.evidence_retrieval import (
 from artifex.storage.qdrant.evidence import (
     DenseEvidenceRetriever,
     DenseEvidenceUnavailable,
+    SparseBm25EvidenceRetriever,
 )
 from artifex.rag.hybrid_retrieval import (
     HybridEvidenceRetriever,
@@ -137,6 +138,7 @@ async def search_dynamic_evidence(
     payload: EvidenceSearchRequest,
     repository: FromDishka[EvidenceRetrievalRepository],
     dense_retriever: FromDishka[DenseEvidenceRetriever],
+    sparse_retriever: FromDishka[SparseBm25EvidenceRetriever],
     hybrid_retriever: FromDishka[HybridEvidenceRetriever],
     evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
     evidence_reranker: FromDishka[EvidenceReranker],
@@ -302,12 +304,21 @@ async def search_dynamic_evidence(
             ],
         )
         return api_success(data.model_dump(mode="json"))
-    rows = await repository.search(
-        workspace_id=payload.workspace_id,
-        query=payload.query,
-        top_k=payload.top_k,
-        version_id=payload.version_id,
-    )
+    try:
+        rows = await sparse_retriever.search(
+            workspace_id=payload.workspace_id,
+            query=payload.query,
+            top_k=payload.top_k,
+            version_id=payload.version_id,
+        )
+    except Exception as error:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=api_error(
+                "SPARSE_RETRIEVAL_UNAVAILABLE",
+                f"{type(error).__name__}: {error}",
+            ),
+        )
     data = EvidenceSearchData(
         query=payload.query,
         retrieval_mode="sparse",

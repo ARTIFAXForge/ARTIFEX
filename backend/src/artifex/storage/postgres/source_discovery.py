@@ -20,6 +20,7 @@ from sqlalchemy import (
     true,
     update,
 )
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,7 @@ from artifex.storage.postgres.job_status import (
     JobStatusRepository,
 )
 from artifex.storage.postgres.workspace_scope import SKIP_WORKSPACE_SCOPE
+from artifex.storage.postgres.sql_dialect import is_mysql, mysql_null_ordering
 
 
 @dataclass(frozen=True, slots=True)
@@ -946,9 +948,25 @@ class SourceDiscoveryRepository:
                     ),
                 )
                 .order_by(
-                    last_full_runs.c.last_full_attempt_at.asc().nullsfirst(),
-                    DataSource.next_discovery_at.asc().nullsfirst(),
-                    DataSource.source_id.asc(),
+                    *(
+                        (
+                            *mysql_null_ordering(
+                                last_full_runs.c.last_full_attempt_at,
+                                descending=True,
+                            ),
+                            *mysql_null_ordering(
+                                DataSource.next_discovery_at,
+                                descending=True,
+                            ),
+                            DataSource.source_id.asc(),
+                        )
+                        if is_mysql(self._session)
+                        else (
+                            last_full_runs.c.last_full_attempt_at.asc().nullsfirst(),
+                            DataSource.next_discovery_at.asc().nullsfirst(),
+                            DataSource.source_id.asc(),
+                        )
+                    )
                 )
                 .with_for_update(of=DataSource, skip_locked=True)
                 .limit(limit)
@@ -993,11 +1011,16 @@ class SourceDiscoveryRepository:
                     seconds=source.crawl_interval_seconds
                 )
         if run_values:
-            await self._session.execute(
-                postgres_insert(CrawlRun)
-                .values(run_values)
-                .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
-            )
+            if is_mysql(self._session):
+                await self._session.execute(
+                    mysql_insert(CrawlRun).prefix_with("IGNORE").values(run_values)
+                )
+            else:
+                await self._session.execute(
+                    postgres_insert(CrawlRun)
+                    .values(run_values)
+                    .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
+                )
         return len(rows)
 
     async def package_discovered_candidates(
@@ -1141,20 +1164,38 @@ class SourceDiscoveryRepository:
             JobCandidate.source_job_key,
             literal(ImportItemStatus.PENDING_REVIEW.value),
         )
-        await self._session.execute(
-            postgres_insert(ImportTaskItem)
-            .from_select(
-                (
-                    "workspace_id",
-                    "task_id",
-                    "candidate_id",
-                    "external_id",
-                    "status",
-                ),
-                item_source,
+        if is_mysql(self._session):
+            item_statement = (
+                mysql_insert(ImportTaskItem)
+                .prefix_with("IGNORE")
+                .from_select(
+                    (
+                        "workspace_id",
+                        "task_id",
+                        "candidate_id",
+                        "external_id",
+                        "status",
+                    ),
+                    item_source,
+                )
             )
-            .on_conflict_do_nothing(constraint="uq_import_task_items_candidate")
-            .execution_options(**{SKIP_WORKSPACE_SCOPE: True})
+        else:
+            item_statement = (
+                postgres_insert(ImportTaskItem)
+                .from_select(
+                    (
+                        "workspace_id",
+                        "task_id",
+                        "candidate_id",
+                        "external_id",
+                        "status",
+                    ),
+                    item_source,
+                )
+                .on_conflict_do_nothing(constraint="uq_import_task_items_candidate")
+            )
+        await self._session.execute(
+            item_statement.execution_options(**{SKIP_WORKSPACE_SCOPE: True})
         )
         task_candidate_ids = select(ImportTaskItem.candidate_id).where(
             ImportTaskItem.task_id == task_id,
@@ -1263,12 +1304,32 @@ class SourceDiscoveryRepository:
             await self._session.execute(
                 select(
                     func.count(ImportTaskItem.item_id),
-                    func.count(ImportTaskItem.item_id).filter(
-                        and_(
-                            ImportTaskItem.status
-                            == ImportItemStatus.PENDING_REVIEW.value,
-                            JobCandidate.candidate_status
-                            == CandidateStatus.PENDING_REVIEW.value,
+                    (
+                        func.coalesce(
+                            func.sum(
+                                case(
+                                    (
+                                        and_(
+                                            ImportTaskItem.status
+                                            == ImportItemStatus.PENDING_REVIEW.value,
+                                            JobCandidate.candidate_status
+                                            == CandidateStatus.PENDING_REVIEW.value,
+                                        ),
+                                        1,
+                                    ),
+                                    else_=0,
+                                )
+                            ),
+                            0,
+                        )
+                        if is_mysql(self._session)
+                        else func.count(ImportTaskItem.item_id).filter(
+                            and_(
+                                ImportTaskItem.status
+                                == ImportItemStatus.PENDING_REVIEW.value,
+                                JobCandidate.candidate_status
+                                == CandidateStatus.PENDING_REVIEW.value,
+                            )
                         )
                     ),
                 )
@@ -1810,17 +1871,43 @@ class SourceDiscoveryRepository:
                 }
             )
         if pending_candidates:
-            statement = (
-                postgres_insert(JobCandidate)
-                .values(pending_candidates)
-                .on_conflict_do_nothing(
-                    constraint="uq_job_candidates_source_key",
+            if is_mysql(self._session):
+                candidate_ids = [str(item["candidate_id"]) for item in pending_candidates]
+                existing_candidate_ids = set(
+                    (
+                        await self._session.scalars(
+                            select(JobCandidate.candidate_id).where(
+                                JobCandidate.workspace_id == claim.workspace_id,
+                                JobCandidate.candidate_id.in_(candidate_ids),
+                            )
+                        )
+                    ).all()
                 )
-                .returning(JobCandidate.candidate_id)
-            )
-            inserted_candidates = await self._session.scalars(statement)
-            new_candidate_ids.extend(str(item) for item in inserted_candidates.all())
-            known_count += len(pending_candidates) - len(new_candidate_ids)
+                await self._session.execute(
+                    mysql_insert(JobCandidate)
+                    .prefix_with("IGNORE")
+                    .values(pending_candidates)
+                )
+                inserted_ids = [
+                    candidate_id
+                    for candidate_id in dict.fromkeys(candidate_ids)
+                    if candidate_id not in existing_candidate_ids
+                ]
+                new_candidate_ids.extend(inserted_ids)
+                known_count += len(pending_candidates) - len(inserted_ids)
+            else:
+                statement = (
+                    postgres_insert(JobCandidate)
+                    .values(pending_candidates)
+                    .on_conflict_do_nothing(
+                        constraint="uq_job_candidates_source_key",
+                    )
+                    .returning(JobCandidate.candidate_id)
+                )
+                inserted_candidates = await self._session.scalars(statement)
+                inserted_list = [str(item) for item in inserted_candidates.all()]
+                new_candidate_ids.extend(inserted_list)
+                known_count += len(pending_candidates) - len(inserted_list)
 
         active_status_count = await JobStatusRepository(
             self._session
@@ -1832,35 +1919,54 @@ class SourceDiscoveryRepository:
         checkpoint_id = _stable_id(
             "checkpoint", claim.workspace_id, endpoint.endpoint_id
         )
-        await self._session.execute(
-            postgres_insert(DiscoveryCheckpoint)
-            .values(
-                workspace_id=claim.workspace_id,
-                checkpoint_id=checkpoint_id,
-                endpoint_id=endpoint.endpoint_id,
-                profile_id=profile_id,
-                checkpoint_type=checkpoint_type,
-                checkpoint_json=deepcopy(checkpoint_json),
-                last_successful_run_id=claim.run_id,
-                last_full_scan_at=fetched_at if full_scan else None,
-                updated_at=fetched_at,
-            )
-            .on_conflict_do_update(
-                constraint="uq_discovery_checkpoints_endpoint",
-                set_={
-                    "profile_id": profile_id,
-                    "checkpoint_type": checkpoint_type,
-                    "checkpoint_json": deepcopy(checkpoint_json),
-                    "last_successful_run_id": claim.run_id,
-                    "last_full_scan_at": (
+        checkpoint_values = {
+            "workspace_id": claim.workspace_id,
+            "checkpoint_id": checkpoint_id,
+            "endpoint_id": endpoint.endpoint_id,
+            "profile_id": profile_id,
+            "checkpoint_type": checkpoint_type,
+            "checkpoint_json": deepcopy(checkpoint_json),
+            "last_successful_run_id": claim.run_id,
+            "last_full_scan_at": fetched_at if full_scan else None,
+            "updated_at": fetched_at,
+        }
+        if is_mysql(self._session):
+            await self._session.execute(
+                mysql_insert(DiscoveryCheckpoint)
+                .values(**checkpoint_values)
+                .on_duplicate_key_update(
+                    profile_id=profile_id,
+                    checkpoint_type=checkpoint_type,
+                    checkpoint_json=deepcopy(checkpoint_json),
+                    last_successful_run_id=claim.run_id,
+                    last_full_scan_at=(
                         fetched_at
                         if full_scan
-                        else DiscoveryCheckpoint.last_full_scan_at
+                        else DiscoveryCheckpoint.__table__.c.last_full_scan_at
                     ),
-                    "updated_at": fetched_at,
-                },
+                    updated_at=fetched_at,
+                )
             )
-        )
+        else:
+            await self._session.execute(
+                postgres_insert(DiscoveryCheckpoint)
+                .values(**checkpoint_values)
+                .on_conflict_do_update(
+                    constraint="uq_discovery_checkpoints_endpoint",
+                    set_={
+                        "profile_id": profile_id,
+                        "checkpoint_type": checkpoint_type,
+                        "checkpoint_json": deepcopy(checkpoint_json),
+                        "last_successful_run_id": claim.run_id,
+                        "last_full_scan_at": (
+                            fetched_at
+                            if full_scan
+                            else DiscoveryCheckpoint.last_full_scan_at
+                        ),
+                        "updated_at": fetched_at,
+                    },
+                )
+            )
         run.pages_fetched += 1
         run.items_discovered += len(observations)
         boundary_observed = boundary_job_key is not None and boundary_job_key in keys
@@ -2266,9 +2372,22 @@ class SourceDiscoveryRepository:
                         ),
                         else_=1,
                     ).asc(),
-                    JobCandidate.next_retry_at.asc().nullsfirst(),
-                    JobCandidate.first_discovered_at.asc(),
-                    JobCandidate.candidate_id.asc(),
+                    *(
+                        (
+                            *mysql_null_ordering(
+                                JobCandidate.next_retry_at,
+                                descending=True,
+                            ),
+                            JobCandidate.first_discovered_at.asc(),
+                            JobCandidate.candidate_id.asc(),
+                        )
+                        if is_mysql(self._session)
+                        else (
+                            JobCandidate.next_retry_at.asc().nullsfirst(),
+                            JobCandidate.first_discovered_at.asc(),
+                            JobCandidate.candidate_id.asc(),
+                        )
+                    ),
                 )
                 .with_for_update(of=JobCandidate, skip_locked=True)
                 .limit(1)
@@ -2649,10 +2768,24 @@ class SourceDiscoveryRepository:
                     select(JobLocator)
                     .where(JobLocator.binding_id == binding_id)
                     .order_by(
-                        JobLocator.priority.asc(),
-                        JobLocator.health_score.desc(),
-                        JobLocator.last_success_at.desc().nullslast(),
-                        JobLocator.locator_id.asc(),
+                        *(
+                            (
+                                JobLocator.priority.asc(),
+                                JobLocator.health_score.desc(),
+                                *mysql_null_ordering(
+                                    JobLocator.last_success_at,
+                                    descending=True,
+                                ),
+                                JobLocator.locator_id.asc(),
+                            )
+                            if is_mysql(self._session)
+                            else (
+                                JobLocator.priority.asc(),
+                                JobLocator.health_score.desc(),
+                                JobLocator.last_success_at.desc().nullslast(),
+                                JobLocator.locator_id.asc(),
+                            )
+                        )
                     )
                 )
             ).all()
@@ -2868,23 +3001,59 @@ class SourceDiscoveryRepository:
         binding_by_id: dict[str, JobSourceBinding],
         now: datetime,
     ) -> dict[tuple[str, str, str], JobLocator]:
-        insert = postgres_insert(JobLocator).values(list(values_by_key.values()))
-        result = await self._session.scalars(
-            insert.on_conflict_do_update(
-                constraint="uq_job_locators_binding_fingerprint",
-                set_={
-                    "priority": func.least(JobLocator.priority, insert.excluded.priority),
-                    "profile_id": func.coalesce(
-                        insert.excluded.profile_id,
+        if is_mysql(self._session):
+            mysql_statement = mysql_insert(JobLocator).values(list(values_by_key.values()))
+            await self._session.execute(
+                mysql_statement.on_duplicate_key_update(
+                    priority=func.least(
+                        JobLocator.priority,
+                        mysql_statement.inserted.priority,
+                    ),
+                    profile_id=func.coalesce(
+                        mysql_statement.inserted.profile_id,
                         JobLocator.profile_id,
                     ),
-                    "updated_at": now,
-                },
-            ).returning(JobLocator)
-        )
+                    updated_at=now,
+                )
+            )
+            candidates = (
+                await self._session.scalars(
+                    select(JobLocator).where(
+                        JobLocator.binding_id.in_(tuple(binding_by_id))
+                    )
+                )
+            ).all()
+            result_rows = [
+                locator
+                for locator in candidates
+                if (
+                    locator.binding_id,
+                    locator.locator_type,
+                    locator.locator_fingerprint,
+                )
+                in values_by_key
+            ]
+        else:
+            insert = postgres_insert(JobLocator).values(list(values_by_key.values()))
+            result = await self._session.scalars(
+                insert.on_conflict_do_update(
+                    constraint="uq_job_locators_binding_fingerprint",
+                    set_={
+                        "priority": func.least(
+                            JobLocator.priority, insert.excluded.priority
+                        ),
+                        "profile_id": func.coalesce(
+                            insert.excluded.profile_id,
+                            JobLocator.profile_id,
+                        ),
+                        "updated_at": now,
+                    },
+                ).returning(JobLocator)
+            )
+            result_rows = result.all()
         locator_by_key: dict[tuple[str, str, str], JobLocator] = {}
         detail_by_binding: dict[str, JobLocator] = {}
-        for locator in result.all():
+        for locator in result_rows:
             locator_by_key[
                 (
                     locator.binding_id,

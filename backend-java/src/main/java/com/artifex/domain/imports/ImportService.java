@@ -25,7 +25,10 @@ public class ImportService {
     private final JdbcTemplate jdbcTemplate;
     private final ImportCancelBroadcaster cancelBroadcaster;
 
-    public ImportService(JdbcTemplate jdbcTemplate, ImportCancelBroadcaster cancelBroadcaster) {
+    public ImportService(
+            JdbcTemplate jdbcTemplate,
+            ImportCancelBroadcaster cancelBroadcaster
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.cancelBroadcaster = cancelBroadcaster;
     }
@@ -135,12 +138,11 @@ public class ImportService {
 
             jdbcTemplate.update(
                     """
-                    INSERT INTO raw_job_postings (
+                    INSERT IGNORE INTO raw_job_postings (
                         raw_posting_id, workspace_id, source_id, external_id, title, company,
                         raw_text, source_url, content_hash, published_at, processing_status,
                         collected_at, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW(), NOW())
-                    ON CONFLICT DO NOTHING
                     """,
                     rawPostingId,
                     workspaceId,
@@ -238,12 +240,12 @@ public class ImportService {
         );
 
         SessionPrincipal principal = WorkspaceContext.getPrincipal();
+        String actorId = principal == null ? "system" : principal.actorId();
         boolean broadcasted = cancelBroadcaster.broadcastCancel(
                 workspaceId,
                 taskId,
-                principal == null ? "system" : principal.actorId()
+                actorId
         );
-
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("task_id", taskId);
         out.put("status", ImportStateMachine.CANCELLED);

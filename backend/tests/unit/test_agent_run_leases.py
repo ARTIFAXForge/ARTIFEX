@@ -265,7 +265,7 @@ def test_claim_runnable_run_uses_stable_locks_and_database_clock() -> None:
     assert "agent_runs.workspace_id = 'ws_001'" in compiled
     assert "agent_runs.run_id = 'agrun_001'" in compiled
     assert "agent_runs.status IN ('queued', 'running', 'cancelling')" in compiled
-    assert "agent_runs.next_attempt_at <= clock_timestamp()" in compiled
+    assert "agent_runs.next_attempt_at <= CURRENT_TIMESTAMP(6)" in compiled
     assert "ORDER BY agent_runs.next_attempt_at" in compiled
     for call in session.scalar.await_args_list[1:3]:
         assert call.args[0]._for_update_arg is not None
@@ -304,7 +304,7 @@ def test_recovery_scan_only_claims_due_runnable_expired_leases() -> None:
     compiled = _compile(session.scalar.await_args_list[0].args[0])
     assert "JOIN agent_run_leases" in compiled
     assert "agent_run_leases.locked_until IS NULL" in compiled
-    assert "agent_run_leases.locked_until <= clock_timestamp()" in compiled
+    assert "agent_run_leases.locked_until <= CURRENT_TIMESTAMP(6)" in compiled
     assert "agent_runs.status IN ('queued', 'running', 'cancelling')" in compiled
     assert "agent_runs.recovery_count < 10" in compiled
     assert session.scalar.await_args_list[0].args[0]._for_update_arg.skip_locked is True
@@ -384,7 +384,7 @@ def test_classify_wakeup_run_returns_claimable_from_one_read_only_snapshot() -> 
     compiled = _compile(statement)
     assert "LEFT OUTER JOIN agent_supervision_sessions" in compiled
     assert "LEFT OUTER JOIN agent_run_leases" in compiled
-    assert "clock_timestamp()" in compiled
+    assert "CURRENT_TIMESTAMP(6)" in compiled
     assert statement._for_update_arg is None
 
 
@@ -1077,7 +1077,7 @@ def test_recovery_sweep_selects_and_reconciles_exhausted_expired_run() -> None:
     compiled = _compile(selection)
     assert "JOIN agent_run_leases" in compiled
     assert "agent_runs.recovery_count >= 3" in compiled
-    assert "agent_run_leases.locked_until <= clock_timestamp()" in compiled
+    assert "agent_run_leases.locked_until <= CURRENT_TIMESTAMP(6)" in compiled
     assert selection._for_update_arg.skip_locked is True
 
 

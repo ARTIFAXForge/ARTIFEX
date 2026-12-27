@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
+from artifex.storage.postgres.sql_dialect import connection_dialect_name
+
 from artifex.models.import_task import ImportTaskItem
 from artifex.models.job import (
     Job,
@@ -67,7 +69,11 @@ class SkillResolutionRunLease:
             raise SkillResolutionRunLockLostError("技能解析全局锁连接已关闭")
         try:
             owned = bool(
-                await self._connection.scalar(_SKILL_RESOLUTION_RUN_LOCK_OWNED)
+                await self._connection.scalar(
+                    text("SELECT IS_USED_LOCK('skill-resolution-run') = CONNECTION_ID()")
+                    if connection_dialect_name(self._connection) == "mysql"
+                    else _SKILL_RESOLUTION_RUN_LOCK_OWNED
+                )
             )
             await self._connection.commit()
         except Exception as error:
@@ -95,9 +101,19 @@ class SkillResolutionRunLock:
         safe_to_pool = False
         try:
             acquired = bool(
-                await connection.scalar(_TRY_SESSION_LOCK_SKILL_RESOLUTION_RUN)
+                await connection.scalar(
+                    text("SELECT GET_LOCK('skill-resolution-run', 0)")
+                    if connection_dialect_name(connection) == "mysql"
+                    else _TRY_SESSION_LOCK_SKILL_RESOLUTION_RUN
+                )
             )
-            backend_pid = int(await connection.scalar(text("SELECT pg_backend_pid()")))
+            backend_pid = int(
+                await connection.scalar(
+                    text("SELECT CONNECTION_ID()")
+                    if connection_dialect_name(connection) == "mysql"
+                    else text("SELECT pg_backend_pid()")
+                )
+            )
             await connection.commit()
             if not acquired:
                 safe_to_pool = True
@@ -143,7 +159,13 @@ async def _invalidate_without_cancellation(connection: AsyncConnection) -> None:
 
 async def _release_connection_lock(connection: AsyncConnection) -> None:
     try:
-        unlocked = bool(await connection.scalar(_UNLOCK_SKILL_RESOLUTION_RUN))
+        unlocked = bool(
+            await connection.scalar(
+                text("SELECT RELEASE_LOCK('skill-resolution-run')")
+                if connection_dialect_name(connection) == "mysql"
+                else _UNLOCK_SKILL_RESOLUTION_RUN
+            )
+        )
         await connection.commit()
         if not unlocked:
             raise SkillResolutionRunLockLostError(
@@ -171,6 +193,13 @@ class SkillResolutionRepository:
 
     async def try_lock_run(self) -> bool:
         """Hold the cross-process run lock until this transaction ends."""
+        from artifex.storage.postgres.sql_dialect import is_mysql
+
+        if is_mysql(self._session):
+            holder = await self._session.scalar(
+                text("SELECT IS_USED_LOCK('skill-resolution-run')")
+            )
+            return holder is None
         return bool(await self._session.scalar(_TRY_LOCK_SKILL_RESOLUTION_RUN))
 
     async def skill_ids_for_import_tasks(

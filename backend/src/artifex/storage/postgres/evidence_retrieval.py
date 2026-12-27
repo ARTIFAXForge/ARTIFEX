@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import and_, case, func, literal, or_, select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -16,7 +16,6 @@ from artifex.models.knowledge_store import (
     KnowledgeSource,
     KnowledgeVersion,
 )
-from artifex.rag.sparse_query import SparseNormalizedQuery, SparseQueryNormalizer
 from artifex.rag.telemetry import RetrievalTelemetry
 from artifex.rag.contracts import RelationType
 
@@ -63,9 +62,6 @@ class EvidenceRetrievalRepository:
         workspace_id: str,
         evidence_id: str | None = None,
         version_id: str | None = None,
-        query: SparseNormalizedQuery | None = None,
-        limit: int | None = None,
-        include_score: bool = False,
     ):
         statement = (
             select(
@@ -109,97 +105,10 @@ class EvidenceRetrievalRepository:
             statement = statement.where(EntityEvidence.evidence_id == evidence_id)
         if version_id is not None:
             statement = statement.where(EntityEvidence.version_id == version_id)
-        if query is not None:
-            terms = query.primary_terms or query.all_terms
-            if not terms:
-                return (
-                    statement.where(literal(False)).limit(limit)
-                    if limit is not None
-                    else statement.where(literal(False))
-                )
-            tsquery = func.websearch_to_tsquery(
-                "simple",
-                " OR ".join(f'"{_escape_tsquery(term)}"' for term in query.all_terms),
-            )
-            primary_tsquery = func.websearch_to_tsquery(
-                "simple", " OR ".join(f'"{_escape_tsquery(term)}"' for term in terms)
-            )
-            fields = (
-                EntityEvidence.evidence_text,
-                KnowledgeDocument.title,
-                KnowledgeEntity.canonical_name,
-                KnowledgeSource.name,
-                EntityEvidence.source_url,
-            )
-            primary_matches = [
-                or_(
-                    *(
-                        field.ilike(f"%{_escape_like(term)}%", escape="\\")
-                        for field in fields
-                    )
-                )
-                for term in terms
-            ]
-            candidate_match = or_(*primary_matches)
-            lexical = EntityEvidence.search_vector.op("@@")(primary_tsquery)
-            title_bonus = sum(
-                case(
-                    (
-                        KnowledgeDocument.title.ilike(
-                            f"%{_escape_like(term)}%", escape="\\"
-                        ),
-                        1.0,
-                    ),
-                    else_=0.0,
-                )
-                for term in terms
-            )
-            evidence_bonus = sum(
-                case(
-                    (
-                        EntityEvidence.evidence_text.ilike(
-                            f"%{_escape_like(term)}%", escape="\\"
-                        ),
-                        0.4,
-                    ),
-                    else_=0.0,
-                )
-                for term in terms
-            )
-            context_bonus = sum(
-                case(
-                    (
-                        or_(
-                            *(
-                                field.ilike(f"%{_escape_like(term)}%", escape="\\")
-                                for field in fields
-                            )
-                        ),
-                        0.05,
-                    ),
-                    else_=0.0,
-                )
-                for term in query.context_terms
-            )
-            sparse_score = (
-                func.ts_rank_cd(EntityEvidence.search_vector, tsquery)
-                + title_bonus
-                + evidence_bonus
-                + context_bonus
-            )
-            if include_score:
-                statement = statement.add_columns(sparse_score.label("sparse_score"))
-            statement = statement.where(or_(candidate_match, lexical)).order_by(
-                sparse_score.desc(),
-                EntityEvidence.created_at.desc(),
-                EntityEvidence.evidence_id.asc(),
-            )
-        else:
-            statement = statement.order_by(
-                EntityEvidence.created_at.desc(),
-                EntityEvidence.evidence_id.asc(),
-            )
-        return statement.limit(limit) if limit is not None else statement
+        return statement.order_by(
+            EntityEvidence.created_at.desc(),
+            EntityEvidence.evidence_id.asc(),
+        )
 
     @staticmethod
     def _row(item: tuple[object, ...]) -> EvidenceRow:
@@ -247,35 +156,6 @@ class EvidenceRetrievalRepository:
                     "dropped_count": len(evidence_ids) - len(rows),
                 }
             )
-            return rows
-
-    async def search(
-        self,
-        *,
-        workspace_id: str,
-        query: str,
-        top_k: int,
-        version_id: str | None = None,
-    ) -> list[EvidenceRow]:
-        normalized = SparseQueryNormalizer().normalize(query)
-        with self._telemetry.span(
-            "sparse.retrieve",
-            {
-                "top_k": top_k,
-                "query_length": len(query),
-            },
-        ) as span:
-            result = await self._session.execute(
-                self._statement(
-                    workspace_id=workspace_id,
-                    query=normalized,
-                    version_id=version_id,
-                    limit=top_k,
-                    include_score=True,
-                )
-            )
-            rows = [self._row(item) for item in result.all()]
-            span.set_attribute("candidate_count", len(rows))
             return rows
 
     async def validate_graph_ids(
@@ -412,11 +292,3 @@ class EvidenceRetrievalRepository:
 
 
 __all__ = ["EvidenceRetrievalRepository", "EvidenceRow", "GraphIdValidation"]
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _escape_tsquery(value: str) -> str:
-    return value.replace('"', " ").replace("\\", " ").strip()

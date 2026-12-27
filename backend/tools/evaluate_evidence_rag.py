@@ -21,7 +21,7 @@ from artifex.storage.postgres.database import (
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
-from artifex.storage.qdrant import DenseEvidenceRetriever, create_qdrant_client
+from artifex.storage.qdrant import DenseEvidenceRetriever, SparseBm25EvidenceRetriever, create_qdrant_client
 
 if __import__("sys").platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -128,9 +128,17 @@ async def run(dataset_path: Path, output_path: Path) -> None:
                 dimension=settings.embedding_dimension,
                 collection_name=settings.evidence_qdrant_collection_name,
             )
+            sparse = SparseBm25EvidenceRetriever(
+                repository,
+                manager,
+                collection_name=settings.evidence_qdrant_collection_name,
+                bm25_model=settings.qdrant_bm25_model,
+                sparse_vector_name=settings.qdrant_bm25_vector_name,
+            )
             hybrid = HybridEvidenceRetriever(
                 repository,
                 dense,
+                sparse_retriever=sparse,
                 sparse_top_k=20,
                 dense_top_k=20,
                 rrf_k=settings.evidence_rrf_k,
@@ -139,7 +147,7 @@ async def run(dataset_path: Path, output_path: Path) -> None:
                 relevant = set(query["relevant_evidence_ids"])
                 runs: dict[str, dict[str, object]] = {}
                 started = perf_counter()
-                sparse_rows = await repository.search(
+                sparse_rows = await sparse.search(
                     workspace_id=dataset["workspace_id"], query=query["query"], top_k=5
                 )
                 sparse_latency_ms = round((perf_counter() - started) * 1000)

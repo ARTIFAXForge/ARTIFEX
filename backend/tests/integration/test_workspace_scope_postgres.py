@@ -36,11 +36,14 @@ def _postgres_test_settings() -> Settings:
         pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
-        pytest.fail("PostgreSQL integration tests refuse a production environment")
-    if "test" not in settings.postgres_db.casefold():
-        pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
-        )
+        pytest.fail("Integration tests refuse a production environment")
+    database = (
+        settings.mysql_db
+        if settings.db_dialect == "mysql"
+        else settings.postgres_db
+    )
+    if "test" not in database.casefold():
+        pytest.fail("Integration tests require the isolated database name to contain 'test'")
     return settings
 
 

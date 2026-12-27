@@ -45,10 +45,8 @@ from sqlalchemy import select
 
 from artifex.core.settings import Settings
 from artifex.models.base import DEFAULT_WORKSPACE_ID
-from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.ontology.skill_resolver import SkillObservation
 from artifex.storage.postgres import create_postgres_engine, create_postgres_session_factory
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import SkillResolutionRepository
 from artifex.storage.postgres.skills import SkillRepository
 
@@ -804,7 +802,6 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
         merges: list[dict[str, Any]] = []
         async with factory() as session:
             repository = SkillRepository(session)
-            outbox = OutboxRepository(session)
             for members in groups:
                 target = min(
                     members,
@@ -816,11 +813,6 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
                 stats = await repository.merge_skills(
                     target_skill_id=target,
                     merged_skill_ids=sources,
-                )
-                outbox.enqueue_skill_merged(
-                    target_skill_id=target,
-                    merged_skill_ids=sources,
-                    reason="paper_bidirectional_e5_esco_exact",
                 )
                 _progress(
                     "技能合并已写入 PostgreSQL",
@@ -834,25 +826,16 @@ async def _apply_paper_merges(settings: Any, task_id: str) -> dict[str, Any]:
                     "migrated_evidence_count": stats.migrated_evidence_count,
                     "collapsed_relation_count": stats.collapsed_relation_count,
                 })
-            event = await session.scalar(
-                select(OutboxEvent)
-                .where(
-                    OutboxEvent.event_type == OutboxEventType.SKILL_RESOLUTION_REQUESTED.value,
-                    OutboxEvent.aggregate_type == "import_task",
-                    OutboxEvent.aggregate_id == task_id,
-                )
-                .order_by(OutboxEvent.created_at.desc())
-                .limit(1)
+            from artifex.models.import_task import ImportTask
+
+            task = await session.scalar(
+                select(ImportTask)
+                .where(ImportTask.task_id == task_id)
+                .with_for_update()
             )
-            if event is not None:
-                event.status = OutboxStatus.PROCESSED.value
-                event.processed_at = datetime.now(UTC)
-                event.locked_by = None
-                event.locked_until = None
-            else:
-                raise RuntimeError(
-                    f"skill resolution outbox event not found for task_id={task_id}"
-                )
+            if task is not None:
+                task.resolution_status = "succeeded"
+                task.resolution_error = None
             await session.commit()
         _progress("技能合并事务提交完成", f"merge_count={len(merges)}")
         result = {

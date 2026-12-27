@@ -142,6 +142,12 @@ class ImportTask(WorkspaceScoped, Base):
         ),
     )
 
+    resolution_status: Mapped[str | None] = mapped_column(String(16))
+    resolution_page: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    resolution_retries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    resolution_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_error: Mapped[str | None] = mapped_column(Text)
+
     task_id: Mapped[str] = mapped_column(String, primary_key=True)
     source_id: Mapped[str] = mapped_column(
         ForeignKey("data_sources.source_id", ondelete="RESTRICT"),

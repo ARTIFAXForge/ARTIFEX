@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -295,7 +296,7 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260904_0099"]
+    assert script.get_heads() == ["20261216_0101"]
     assert script.get_revision("20260904_0099").down_revision == "20260904_0098"
     assert script.get_revision("20260904_0098").down_revision == "20260904_0097"
     assert script.get_revision("20260904_0097").down_revision == "20260904_0096"
@@ -871,6 +872,7 @@ def test_postgres_migrations_generate_offline_sql_through_extraction_head() -> N
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "ARTIFEX_DB_DIALECT": "postgresql"},
     )
 
     assert completed.returncode == 0, completed.stderr

@@ -127,8 +127,7 @@ JOB_GRAPH_GENERATE_TOOL = RegisteredTool(
         version="1",
         description=(
             "Queue regeneration of the Neo4j projection for one exact published "
-            "JobVersion. The Tool writes only a transactional outbox request; "
-            "the existing GraphSyncWorker performs the external graph write."
+            "JobVersion through its durable graph projection state."
         ),
         input_model=GenerateJobGraphToolInput,
         output_model=GenerateJobGraphToolOutput,

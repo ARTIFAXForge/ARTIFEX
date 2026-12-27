@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from artifex.models.knowledge_store import (
     EntityEvidence,
@@ -18,6 +19,7 @@ from artifex.models.knowledge_store import (
     KnowledgeEntityStatus,
 )
 from artifex.storage.postgres.knowledge_store import KnowledgeStoreRepository
+from artifex.storage.postgres.sql_dialect import is_mysql
 
 
 class EvidenceFirstValidationError(ValueError):
@@ -296,14 +298,29 @@ class KnowledgeFactsRepository:
             status=KnowledgeEntityStatus.ACTIVE.value,
             metadata_json={},
         )
-        statement = (
-            postgres_insert(KnowledgeEntity)
-            .values(**{column.name: getattr(entity, column.name) for column in KnowledgeEntity.__table__.columns})
-            .on_conflict_do_nothing(
-                index_elements=[KnowledgeEntity.workspace_id, KnowledgeEntity.canonical_name, KnowledgeEntity.entity_type]
+        entity_values = {
+            column.name: getattr(entity, column.name)
+            for column in KnowledgeEntity.__table__.columns
+        }
+        if is_mysql(getattr(self._repository, "_session", self._repository)):
+            await self._repository.execute(
+                mysql_insert(KnowledgeEntity)
+                .prefix_with("IGNORE")
+                .values(**entity_values)
             )
-        )
-        await self._repository.execute(statement)
+        else:
+            statement = (
+                postgres_insert(KnowledgeEntity)
+                .values(**entity_values)
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        KnowledgeEntity.workspace_id,
+                        KnowledgeEntity.canonical_name,
+                        KnowledgeEntity.entity_type,
+                    ]
+                )
+            )
+            await self._repository.execute(statement)
         await self._repository.flush()
         existing = await self._repository.get_entity(
             workspace_id=workspace_id,

@@ -77,7 +77,6 @@ from artifex.storage.postgres.job_status import (
     JobStatusRepository,
     status_observation_input,
 )
-from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -470,9 +469,24 @@ class JobNumberGenerator:
         self._session = session
 
     async def next(self) -> str:
-        value = await self._session.scalar(
-            text(f"SELECT nextval('{self._SEQUENCE_NAME}')")
-        )
+        from artifex.storage.postgres.sql_dialect import is_mysql
+
+        if is_mysql(self._session):
+            await self._session.execute(
+                text(
+                    "INSERT INTO artifex_sequence_counters "
+                    "(sequence_name, current_value) "
+                    "VALUES (:name, LAST_INSERT_ID(1)) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "current_value = LAST_INSERT_ID(current_value + 1)"
+                ),
+                {"name": self._SEQUENCE_NAME},
+            )
+            value = await self._session.scalar(text("SELECT LAST_INSERT_ID()"))
+        else:
+            value = await self._session.scalar(
+                text(f"SELECT nextval('{self._SEQUENCE_NAME}')")
+            )
         if value is None:
             raise RuntimeError("岗位编号序列未返回值")
         return f"{self._PREFIX}{int(value):0{self._WIDTH}d}"
@@ -483,7 +497,6 @@ class JobService:
         self,
         repository: JobRepository,
         session: AsyncSession,
-        outbox_repository: OutboxRepository | None = None,
         job_number_generator: JobNumberGenerator | None = None,
         quality_evaluation_repository: JobQualityEvaluationRepository | None = None,
         status_repository: JobStatusRepository | None = None,
@@ -493,7 +506,6 @@ class JobService:
     ) -> None:
         self._repository = repository
         self._session = session
-        self._outbox_repository = outbox_repository
         self._quality_evaluation_repository = quality_evaluation_repository
         self._comprehensive_quality_repository = (
             comprehensive_quality_repository
@@ -1059,11 +1071,6 @@ class JobService:
             or application_scenarios
         ):
             await self._repository.flush()
-        if self._outbox_repository is not None:
-            self._outbox_repository.enqueue_job_published(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
 
         return JobMutationResult(
             job_id=job.job_id,
@@ -1123,11 +1130,6 @@ class JobService:
         )
         self._repository.add_version(version)
         await self._repository.flush()
-        if self._outbox_repository is not None:
-            self._outbox_repository.enqueue_job_published(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
         return version
 
     async def update_note(
@@ -1171,18 +1173,9 @@ class JobService:
         if version is None:
             raise JobNotFoundError(job_id)
 
-        already_archived = (
-            job.status == ReviewStatus.ARCHIVED.value
-            and version.review_status == ReviewStatus.ARCHIVED.value
-        )
         job.status = ReviewStatus.ARCHIVED.value
         job.published_version = None
         version.review_status = ReviewStatus.ARCHIVED.value
-        if not already_archived and self._outbox_repository is not None:
-            self._outbox_repository.enqueue_job_archived(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
         await self._repository.flush()
         return JobArchiveResult(job_id=job.job_id, status=job.status)
 
@@ -1212,11 +1205,6 @@ class JobService:
         job.status = ReviewStatus.PUBLISHED.value
         job.published_version = version.version
         version.review_status = ReviewStatus.PUBLISHED.value
-        if self._outbox_repository is not None:
-            self._outbox_repository.enqueue_job_published(
-                job_id=job.job_id,
-                job_version_id=version.job_version_id,
-            )
         await self._repository.flush()
         return JobArchiveResult(job_id=job.job_id, status=job.status)
 
