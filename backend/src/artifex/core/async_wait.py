@@ -17,15 +17,17 @@ async def wait_for_event(event: asyncio.Event, *, timeout: float) -> bool:
 
 async def wait_for_any_event(
     stop_event: asyncio.Event,
-    wakeup_event: asyncio.Event,
+    wakeup_event: asyncio.Event | None,
     *,
     timeout: float,
 ) -> bool:
     """Wait until either ``stop_event`` or ``wakeup_event`` fires, or ``timeout`` expires.
 
-    When woken by ``wakeup_event`` (e.g. a Kafka task event), clears ``wakeup_event``
-    before returning ``True`` so the caller runs its claim loop immediately.
+    When ``wakeup_event`` is ``None`` (for example, in unit tests constructing a worker via
+    ``object.__new__``), falls back cleanly to waiting on ``stop_event`` alone.
     """
+    if wakeup_event is None:
+        return await wait_for_event(stop_event, timeout=timeout)
     if stop_event.is_set():
         return True
     if wakeup_event.is_set():

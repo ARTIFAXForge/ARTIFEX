@@ -266,14 +266,15 @@ class KafkaTaskEventConsumer:
                     INSERT INTO outbox_dlq_events (
                         dlq_id, event_id, workspace_id, source_topic, dlq_topic,
                         event_type, aggregate_id, payload, error_message,
-                        status, replay_count, created_at
+                        status, created_at, updated_at
                     ) VALUES (
                         :dlq_id, :event_id, :workspace_id, :source_topic, :dlq_topic,
                         :event_type, :aggregate_id, CAST(:payload AS JSON), :error_message,
-                        'pending_replay', 0, NOW(6)
+                        'pending_replay', NOW(6), NOW(6)
                     ) ON DUPLICATE KEY UPDATE
                         status = 'pending_replay',
-                        error_message = VALUES(error_message)
+                        error_message = VALUES(error_message),
+                        updated_at = NOW(6)
                     """
                 ),
                 {

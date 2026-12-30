@@ -89,7 +89,9 @@ class EvaluationAcceptanceWorker:
         self._wakeup_event = asyncio.Event()
 
     def notify_work_available(self) -> None:
-        self._wakeup_event.set()
+        wakeup = getattr(self, "_wakeup_event", None)
+        if wakeup is not None:
+            wakeup.set()
 
     async def run(self) -> None:
         logger.info(
@@ -107,7 +109,7 @@ class EvaluationAcceptanceWorker:
                 if not processed:
                     await wait_for_any_event(
                         self._stop_event,
-                        self._wakeup_event,
+                        getattr(self, "_wakeup_event", None),
                         timeout=self._poll_interval,
                     )
         finally:

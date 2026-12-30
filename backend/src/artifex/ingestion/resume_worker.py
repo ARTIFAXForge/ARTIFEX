@@ -103,7 +103,9 @@ class ResumeWorker:
         self._wakeup_event = asyncio.Event()
 
     def notify_work_available(self) -> None:
-        self._wakeup_event.set()
+        wakeup = getattr(self, "_wakeup_event", None)
+        if wakeup is not None:
+            wakeup.set()
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -156,7 +158,7 @@ class ResumeWorker:
                 elif not cleanup_processed:
                     await wait_for_any_event(
                         self._stop_event,
-                        self._wakeup_event,
+                        getattr(self, "_wakeup_event", None),
                         timeout=self._poll_interval,
                     )
         finally:
