@@ -377,10 +377,6 @@ services:
       ARTIFEX_KAFKA_AUDIT_EVENTS_TOPIC: artifex.events.audit
       ARTIFEX_KAFKA_DLQ_TOPIC: artifex.events.DLQ
       ARTIFEX_KAFKA_CONSUMER_GROUP: artifex-java-event-consumer
-      ARTIFEX_CDC_ENABLED: "true"
-      # Primary delivery is Canal Outbox Event Router (MySQL binlog -> Canal Adapter -> Kafka);
-      # Java polling relay stays disabled unless explicitly enabled as fallback.
-      ARTIFEX_OUTBOX_RELAY_ENABLED: ${ARTIFEX_OUTBOX_RELAY_ENABLED:-false}
       ARTIFEX_NEO4J_ENABLED: "true"
       ARTIFEX_NEO4J_URI: bolt://neo4j:7687
       ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}

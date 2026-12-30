@@ -1,11 +1,12 @@
 package com.artifex.outbox;
 
 import com.artifex.auth.WorkspacePermissions;
-import com.artifex.cdc.CdcRecoveryService;
 import com.artifex.common.api.ApiEnvelope;
 import com.artifex.common.api.ApiException;
+import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.config.ArtifexProperties;
+import com.artifex.domain.graphs.Neo4jGraphRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
@@ -30,7 +31,9 @@ public class OutboxAdminController {
     private final OutboxRepository outboxRepository;
     private final OutboxRelayScheduler relayScheduler;
     private final OutboxDomainEventConsumer domainConsumer;
-    private final CdcRecoveryService recoveryService;
+    private final WorkspaceProjectionRepository projectionRepository;
+    private final Neo4jGraphRepository neo4jGraphRepository;
+    private final ArtifexCacheService cacheService;
     private final ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider;
     private final ArtifexProperties properties;
     private final ObjectMapper objectMapper;
@@ -39,7 +42,9 @@ public class OutboxAdminController {
             OutboxRepository outboxRepository,
             OutboxRelayScheduler relayScheduler,
             OutboxDomainEventConsumer domainConsumer,
-            CdcRecoveryService recoveryService,
+            WorkspaceProjectionRepository projectionRepository,
+            Neo4jGraphRepository neo4jGraphRepository,
+            ArtifexCacheService cacheService,
             ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider,
             ArtifexProperties properties,
             ObjectMapper objectMapper
@@ -47,7 +52,9 @@ public class OutboxAdminController {
         this.outboxRepository = outboxRepository;
         this.relayScheduler = relayScheduler;
         this.domainConsumer = domainConsumer;
-        this.recoveryService = recoveryService;
+        this.projectionRepository = projectionRepository;
+        this.neo4jGraphRepository = neo4jGraphRepository;
+        this.cacheService = cacheService;
         this.kafkaTemplateProvider = kafkaTemplateProvider;
         this.properties = properties;
         this.objectMapper = objectMapper;
@@ -62,7 +69,6 @@ public class OutboxAdminController {
         WorkspacePermissions.require(WorkspacePermissions.AUDIT_READ);
         Map<String, Object> out = new LinkedHashMap<>(outboxRepository.statusSummary());
         out.put("routing_mode", "canal_outbox_router");
-        out.put("relay_fallback_enabled", properties.outbox().relayEnabled());
         out.put("kafka_enabled", properties.kafka().enabled());
         out.put("consumer_group", properties.kafka().consumerGroup());
         out.put("topics", configuredTopics());
@@ -89,7 +95,9 @@ public class OutboxAdminController {
                 ? request.workspaceId()
                 : WorkspaceContext.requireWorkspaceId();
         boolean syncNeo4j = request != null && Boolean.TRUE.equals(request.syncNeo4j());
-        return ApiEnvelope.ok(recoveryService.reconcileWorkspace(workspaceId, syncNeo4j));
+        return ApiEnvelope.ok(projectionRepository.reconcileWorkspaceFull(
+                workspaceId, syncNeo4j, neo4jGraphRepository, cacheService
+        ));
     }
 
     @GetMapping({"", "/dlq"})

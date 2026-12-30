@@ -8,7 +8,6 @@ public record ArtifexProperties(
         RedisProperties redis,
         Neo4jProperties neo4j,
         KafkaProperties kafka,
-        CdcProperties cdc,
         OutboxProperties outbox,
         EvaluationProperties evaluation,
         PythonBackendProperties pythonBackend
@@ -55,20 +54,11 @@ public record ArtifexProperties(
             String matchingEventsTopic,
             String auditEventsTopic,
             String dlqTopic,
-            String consumerGroup
-    ) {}
-
-    public record CdcProperties(
-            boolean enabled,
-            String targetDatabase,
-            int batchSize,
-            int maxRetries,
-            boolean reconcileOnStartup
+            String consumerGroup,
+            int maxRetries
     ) {}
 
     public record OutboxProperties(
-            boolean relayEnabled,
-            long pollIntervalMs,
             int batchSize,
             int leaseSeconds,
             int maxRetries

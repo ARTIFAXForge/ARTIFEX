@@ -109,7 +109,7 @@ jobs:
               WHERE table_schema = 'artifex_test';
               SELECT COUNT(*) FROM information_schema.tables
               WHERE table_schema = 'artifex_test'
-                AND table_name IN ('agg_job_cdc_mirror');
+                AND table_name IN ('agg_job_cdc_mirror', 'cdc_consumed_events', 'cdc_consumer_checkpoints', 'cdc_dlq_events');
               SELECT COUNT(*) FROM information_schema.tables
               WHERE table_schema = 'artifex_test'
                 AND table_name IN ('outbox_events', 'outbox_dlq_events', 'consumed_events');

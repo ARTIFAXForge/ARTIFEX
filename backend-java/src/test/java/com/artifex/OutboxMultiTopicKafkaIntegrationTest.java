@@ -58,8 +58,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "artifex.redis.enabled=false",
                 "artifex.kafka.enabled=false",
-                "artifex.outbox.relay-enabled=false",
-                "artifex.cdc.target-database=artifex",
                 "artifex.neo4j.enabled=false"
         }
 )

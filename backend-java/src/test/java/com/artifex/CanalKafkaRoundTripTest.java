@@ -25,8 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "artifex.redis.enabled=false",
                 "artifex.neo4j.enabled=false",
                 "artifex.kafka.enabled=true",
-                "artifex.outbox.relay-enabled=false",
-                "artifex.cdc.target-database=artifex",
                 "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
                 "spring.kafka.consumer.group-id=artifex-outbox-router-it",
                 "artifex.kafka.consumer-group=artifex-outbox-router-it"

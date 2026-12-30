@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
@@ -18,11 +17,11 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Multi-Topic Transactional Outbox Relay:
- * - Claims pending outbox_events via MySQL 8.4 FOR UPDATE SKIP LOCKED.
- * - Publishes synchronously to each event's target Kafka topic with Key = aggregateId.
- * - Marks outbox_events.status = 'processed' ONLY after Kafka Broker ACK.
- * - Exhausted events are recorded into outbox_dlq_events (and sent to artifex.outbox.DLQ when available).
+ * On-demand Outbox compensation relay.
+ *
+ * Primary delivery is pushed directly from MySQL 8.4 binlog by Canal Outbox Event Router
+ * (zero polling overhead). This component is invoked explicitly via
+ * {@code POST /api/v1/admin/outbox/relay-now} for manual recovery or in integration tests.
  */
 @Component
 public class OutboxRelayScheduler {
@@ -53,14 +52,6 @@ public class OutboxRelayScheduler {
         this.relayedCounter = Counter.builder("artifex.outbox.relayed").register(meterRegistry);
         this.failedCounter = Counter.builder("artifex.outbox.relay_failed").register(meterRegistry);
         this.relayLatencyTimer = Timer.builder("artifex.outbox.relay.latency").register(meterRegistry);
-    }
-
-    @Scheduled(fixedDelayString = "${artifex.outbox.poll-interval-ms:500}")
-    public void scheduledPoll() {
-        if (!properties.outbox().relayEnabled() || !properties.kafka().enabled()) {
-            return;
-        }
-        relayBatchOnce();
     }
 
     public int relayBatchOnce() {

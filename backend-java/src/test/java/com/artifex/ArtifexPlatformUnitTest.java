@@ -1,20 +1,21 @@
 package com.artifex;
 
-import com.artifex.cdc.CanalBinlogMessage;
-import com.artifex.cdc.CdcCheckpointRepository;
-import com.artifex.cdc.IncrementalAggregationRepository;
-import com.artifex.cdc.IncrementalAggregationService;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.config.ArtifexProperties;
 import com.artifex.domain.evaluation.EvaluationConcurrencyGuard;
 import com.artifex.domain.graphs.Neo4jGraphRepository;
 import com.artifex.domain.imports.ImportStateMachine;
+import com.artifex.outbox.OutboxDomainEventConsumer;
+import com.artifex.outbox.OutboxEventRecord;
+import com.artifex.outbox.OutboxRepository;
+import com.artifex.outbox.WorkspaceProjectionRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
-import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +27,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -49,10 +47,10 @@ class ArtifexPlatformUnitTest {
                         "artifex.events.matching",
                         "artifex.events.audit",
                         "artifex.events.DLQ",
-                        "artifex-java-event-consumer"
+                        "artifex-java-event-consumer",
+                        3
                 ),
-                new ArtifexProperties.CdcProperties(true, "artifex", 200, 3, false),
-                new ArtifexProperties.OutboxProperties(false, 500, 100, 30, 5),
+                new ArtifexProperties.OutboxProperties(100, 30, 5),
                 new ArtifexProperties.EvaluationProperties(globalMax, wsMax, 600),
                 new ArtifexProperties.PythonBackendProperties("http://127.0.0.1:8000", 2000, 10000)
         );
@@ -153,120 +151,75 @@ class ArtifexPlatformUnitTest {
     }
 
     @Test
-    void canalIncrementalAggregationEnforcesStrictIdempotencyOnRedelivery() {
-        CdcCheckpointRepository checkpointRepo = mock(CdcCheckpointRepository.class);
-        IncrementalAggregationRepository aggRepo = mock(IncrementalAggregationRepository.class);
+    void outboxConsumerEnforcesStrictIdempotencyAndProjectionsOnRedelivery() {
+        OutboxRepository outboxRepo = mock(OutboxRepository.class);
+        WorkspaceProjectionRepository projectionRepo = mock(WorkspaceProjectionRepository.class);
         Neo4jGraphRepository neo4jRepo = mock(Neo4jGraphRepository.class);
         ArtifexCacheService cache = mock(ArtifexCacheService.class);
         ArtifexProperties props = defaultProps(12, 4);
 
         when(neo4jRepo.isAvailable()).thenReturn(true);
-        when(checkpointRepo.tryMarkConsumed(
+        when(outboxRepo.tryMarkConsumed(
                 eq("artifex-java-event-consumer"),
-                anyString(),
-                eq("jobs"),
-                eq("INSERT"),
-                eq("mysql-bin.000001"),
-                eq(4096L),
-                any()
+                eq("evt_job_123"),
+                eq("artifex.events.catalog"),
+                eq("job.created")
         )).thenReturn(true, false, false);
-        when(checkpointRepo.loadPublishedJobProjectionByJobId("ws_default", "job_123"))
+        when(projectionRepo.loadPublishedJobProjectionByJobId("ws_default", "job_123"))
                 .thenReturn(Optional.of(Map.of("job_id", "job_123")));
 
-        IncrementalAggregationService service = new IncrementalAggregationService(
-                checkpointRepo, aggRepo, neo4jRepo, cache, props, new SimpleMeterRegistry()
+        OutboxDomainEventConsumer consumer = new OutboxDomainEventConsumer(
+                outboxRepo, projectionRepo, neo4jRepo, cache, props, new ObjectMapper(), new SimpleMeterRegistry()
         );
 
-        CanalBinlogMessage msg = new CanalBinlogMessage(
-                101L,
-                "artifex",
-                "jobs",
-                "INSERT",
-                1735290000000L,
-                1735290000050L,
-                false,
-                List.of("job_id"),
-                List.of(Map.of(
-                        "job_id", "job_123",
-                        "workspace_id", "ws_default",
-                        "field", "backend_engineering",
-                        "level", "senior",
-                        "status", "published"
-                )),
-                null,
-                "mysql-bin.000001",
-                4096L,
-                "uuid:101"
+        OutboxEventRecord event = new OutboxEventRecord(
+                "evt_job_123",
+                "ws_default",
+                "artifex.events.catalog",
+                "job.created",
+                "job",
+                "job_123",
+                Map.of("job_id", "job_123"),
+                0,
+                Instant.now()
         );
 
-        // Redeliver the exact same Canal binlog message 3 times
-        var r1 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
-        var r2 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
-        var r3 = service.processMessage(msg, "artifex.canal.binlog", 0, 10L);
+        assertThat(consumer.processEvent(event, "artifex.events.catalog")).isTrue();
+        assertThat(consumer.processEvent(event, "artifex.events.catalog")).isFalse();
+        assertThat(consumer.processEvent(event, "artifex.events.catalog")).isFalse();
 
-        assertThat(r1.appliedRows()).isEqualTo(1);
-        assertThat(r2.appliedRows()).isEqualTo(0);
-        assertThat(r2.skippedDuplicates()).isEqualTo(1);
-        assertThat(r3.skippedDuplicates()).isEqualTo(1);
-
-        // Delta applied and Neo4j projection synced strictly ONCE
-        verify(aggRepo, times(1)).applyWorkspaceSummaryDelta(
-                "ws_default", 1, 1, 0, 0, 0, "mysql-bin.000001", 4096L
-        );
-        verify(aggRepo, times(1)).applyFieldJobStatsDelta(
-                "ws_default", "backend_engineering", "senior", 1, 1
-        );
+        verify(outboxRepo, times(1)).markProcessed("evt_job_123");
+        verify(projectionRepo, times(1)).reconcileWorkspace("ws_default");
         verify(neo4jRepo, times(1)).replaceJobProjectionsBatch(any());
         verify(cache, times(1)).evictJobCaches("ws_default", "job_123");
     }
 
     @Test
-    void canalJobUpdateAndSkillWeightDeltaComputedAccurately() {
-        CdcCheckpointRepository checkpointRepo = mock(CdcCheckpointRepository.class);
-        IncrementalAggregationRepository aggRepo = mock(IncrementalAggregationRepository.class);
+    void outboxConsumerDeletesNeo4jProjectionOnJobDeletionAndEvictsMatchCache() {
+        OutboxRepository outboxRepo = mock(OutboxRepository.class);
+        WorkspaceProjectionRepository projectionRepo = mock(WorkspaceProjectionRepository.class);
         Neo4jGraphRepository neo4jRepo = mock(Neo4jGraphRepository.class);
         ArtifexCacheService cache = mock(ArtifexCacheService.class);
         ArtifexProperties props = defaultProps(12, 4);
 
-        when(checkpointRepo.tryMarkConsumed(anyString(), anyString(), anyString(), anyString(), any(), any(), any()))
-                .thenReturn(true);
-        when(aggRepo.loadSkillMeta("ws_default", "skill_java"))
-                .thenReturn(Optional.of(Map.of("name", "Java 21", "category", "software_development")));
+        when(neo4jRepo.isAvailable()).thenReturn(true);
+        when(outboxRepo.tryMarkConsumed(any(), any(), any(), any())).thenReturn(true);
 
-        IncrementalAggregationService service = new IncrementalAggregationService(
-                checkpointRepo, aggRepo, neo4jRepo, cache, props, new SimpleMeterRegistry()
+        OutboxDomainEventConsumer consumer = new OutboxDomainEventConsumer(
+                outboxRepo, projectionRepo, neo4jRepo, cache, props, new ObjectMapper(), new SimpleMeterRegistry()
         );
 
-        // Job status transition draft -> published and field change
-        CanalBinlogMessage jobUpdate = new CanalBinlogMessage(
-                102L, "artifex", "jobs", "UPDATE", 1735290001000L, 1735290001010L, false,
-                List.of("job_id"),
-                List.of(Map.of("job_id", "job_200", "workspace_id", "ws_default", "field", "ai_ml_engineering", "level", "senior", "status", "published")),
-                List.of(Map.of("field", "backend_engineering", "status", "draft")),
-                "mysql-bin.000001", 8192L, "uuid:102"
+        OutboxEventRecord jobDeleted = new OutboxEventRecord(
+                "evt_del_1", "ws_default", "artifex.events.catalog", "job.deleted", "job", "job_9", Map.of(), 0, Instant.now()
         );
-        service.processMessage(jobUpdate, "artifex.canal.binlog", 0, 11L);
+        assertThat(consumer.processEvent(jobDeleted, "artifex.events.catalog")).isTrue();
+        verify(neo4jRepo, times(1)).deleteJobProjection("ws_default", "job_9", null);
+        verify(cache, times(1)).evictJobCaches("ws_default", "job_9");
 
-        verify(aggRepo).applyWorkspaceSummaryDelta("ws_default", 1, 0, 0, 0, 0, "mysql-bin.000001", 8192L);
-        verify(aggRepo).applyFieldJobStatsDelta("ws_default", "backend_engineering", "senior", 0, -1);
-        verify(aggRepo).applyFieldJobStatsDelta("ws_default", "ai_ml_engineering", "senior", 1, 1);
-
-        // Skill edge weight update 0.6000 -> 0.8500 => delta +0.2500
-        CanalBinlogMessage skillUpdate = new CanalBinlogMessage(
-                103L, "artifex", "job_version_skills", "UPDATE", 1735290002000L, 1735290002010L, false,
-                List.of("job_version_skill_id"),
-                List.of(Map.of("job_version_skill_id", "jvs_1", "workspace_id", "ws_default", "job_version_id", "jobv_200", "skill_id", "skill_java", "weight", "0.8500")),
-                List.of(Map.of("weight", "0.6000")),
-                "mysql-bin.000001", 9000L, "uuid:103"
+        OutboxEventRecord matchCreated = new OutboxEventRecord(
+                "evt_match_1", "ws_default", "artifex.events.matching", "match.created", "match", "m_1", Map.of(), 0, Instant.now()
         );
-        service.processMessage(skillUpdate, "artifex.canal.binlog", 0, 12L);
-
-        verify(aggRepo).applySkillDemandDelta(
-                eq("ws_default"), eq("skill_java"), eq("Java 21"), eq("software_development"),
-                eq(0L), eq(new BigDecimal("0.2500")), eq(0L)
-        );
-        verify(checkpointRepo, times(2)).upsertCheckpoint(
-                anyString(), anyString(), anyInt(), anyLong(), any(), any(), any(), any(), eq(1)
-        );
+        assertThat(consumer.processEvent(matchCreated, "artifex.events.matching")).isTrue();
+        verify(cache, times(1)).evictByPrefix("artifex:ws_default:match:");
     }
 }

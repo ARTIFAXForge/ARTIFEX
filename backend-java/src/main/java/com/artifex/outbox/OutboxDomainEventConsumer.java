@@ -1,7 +1,5 @@
 package com.artifex.outbox;
 
-import com.artifex.cdc.CdcCheckpointRepository;
-import com.artifex.cdc.IncrementalAggregationRepository;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.config.ArtifexProperties;
 import com.artifex.domain.graphs.Neo4jGraphRepository;
@@ -26,10 +24,6 @@ import java.util.Map;
  * - artifex.events.tasks    -> Task/dashboard cache invalidation & metrics
  * - artifex.events.matching -> Match cache invalidation & metrics
  * - artifex.events.audit    -> Audit metrics & workspace/snapshot cache invalidation
- *
- * Guarantees strict idempotency via consumed_events (INSERT IGNORE) and
- * MANUAL_IMMEDIATE Kafka offset acknowledgment. Exhausted failures route to
- * the single unified DLQ (artifex.events.DLQ + outbox_dlq_events).
  */
 @Component
 public class OutboxDomainEventConsumer {
@@ -37,8 +31,7 @@ public class OutboxDomainEventConsumer {
     private static final Logger log = LoggerFactory.getLogger(OutboxDomainEventConsumer.class);
 
     private final OutboxRepository outboxRepository;
-    private final IncrementalAggregationRepository aggregationRepository;
-    private final CdcCheckpointRepository checkpointRepository;
+    private final WorkspaceProjectionRepository projectionRepository;
     private final Neo4jGraphRepository neo4jGraphRepository;
     private final ArtifexCacheService cacheService;
     private final ArtifexProperties properties;
@@ -48,8 +41,7 @@ public class OutboxDomainEventConsumer {
 
     public OutboxDomainEventConsumer(
             OutboxRepository outboxRepository,
-            IncrementalAggregationRepository aggregationRepository,
-            CdcCheckpointRepository checkpointRepository,
+            WorkspaceProjectionRepository projectionRepository,
             Neo4jGraphRepository neo4jGraphRepository,
             ArtifexCacheService cacheService,
             ArtifexProperties properties,
@@ -57,8 +49,7 @@ public class OutboxDomainEventConsumer {
             MeterRegistry meterRegistry
     ) {
         this.outboxRepository = outboxRepository;
-        this.aggregationRepository = aggregationRepository;
-        this.checkpointRepository = checkpointRepository;
+        this.projectionRepository = projectionRepository;
         this.neo4jGraphRepository = neo4jGraphRepository;
         this.cacheService = cacheService;
         this.properties = properties;
@@ -98,7 +89,7 @@ public class OutboxDomainEventConsumer {
             return false;
         }
 
-        // Mark outbox row processed (safe: Canal Outbox Router ignores UPDATE DMLs)
+        // Safe: Canal Outbox Event Router ignores UPDATE DMLs on outbox_events
         outboxRepository.markProcessed(event.eventId());
 
         String workspaceId = (event.workspaceId() == null || event.workspaceId().isBlank())
@@ -112,7 +103,7 @@ public class OutboxDomainEventConsumer {
         } else if (effectiveTopic.equals(properties.kafka().taskEventsTopic())) {
             cacheService.evictWorkspaceGraphCaches(workspaceId);
             if ("import_task".equals(aggType)) {
-                aggregationRepository.reconcileWorkspace(workspaceId);
+                projectionRepository.reconcileWorkspace(workspaceId);
             }
         } else if (effectiveTopic.equals(properties.kafka().matchingEventsTopic())) {
             cacheService.evictByPrefix("artifex:" + workspaceId + ":match:");
@@ -150,15 +141,15 @@ public class OutboxDomainEventConsumer {
                 cacheService.evictJobCaches(workspaceId, aggregateId);
             }
             cacheService.evictWorkspaceGraphCaches(workspaceId);
-            aggregationRepository.reconcileWorkspace(workspaceId);
+            projectionRepository.reconcileWorkspace(workspaceId);
             syncJobToNeo4j(workspaceId, aggregateId, eventType);
         } else if ("skill".equals(aggregateType)) {
             cacheService.evictWorkspaceGraphCaches(workspaceId);
-            aggregationRepository.reconcileWorkspace(workspaceId);
+            projectionRepository.reconcileWorkspace(workspaceId);
             syncSkillJobsToNeo4j(workspaceId, aggregateId);
         } else if ("occupation_field".equals(aggregateType)) {
             cacheService.evictWorkspaceGraphCaches(workspaceId);
-            aggregationRepository.reconcileWorkspace(workspaceId);
+            projectionRepository.reconcileWorkspace(workspaceId);
         } else {
             cacheService.evictWorkspaceGraphCaches(workspaceId);
         }
@@ -172,7 +163,7 @@ public class OutboxDomainEventConsumer {
             neo4jGraphRepository.deleteJobProjection(workspaceId, jobId, null);
             return;
         }
-        checkpointRepository.loadPublishedJobProjectionByJobId(workspaceId, jobId)
+        projectionRepository.loadPublishedJobProjectionByJobId(workspaceId, jobId)
                 .ifPresentOrElse(
                         proj -> neo4jGraphRepository.replaceJobProjectionsBatch(List.of(proj)),
                         () -> neo4jGraphRepository.deleteJobProjection(workspaceId, jobId, null)
@@ -184,8 +175,8 @@ public class OutboxDomainEventConsumer {
             return;
         }
         List<Map<String, Object>> batch = new ArrayList<>();
-        for (String jvId : checkpointRepository.listPublishedJobVersionIdsForSkill(workspaceId, skillId)) {
-            checkpointRepository.loadPublishedJobProjectionByVersionId(workspaceId, jvId).ifPresent(batch::add);
+        for (String jvId : projectionRepository.listPublishedJobVersionIdsForSkill(workspaceId, skillId)) {
+            projectionRepository.loadPublishedJobProjectionByVersionId(workspaceId, jvId).ifPresent(batch::add);
         }
         if (!batch.isEmpty()) {
             neo4jGraphRepository.replaceJobProjectionsBatch(batch);

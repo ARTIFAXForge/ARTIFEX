@@ -54,7 +54,7 @@ public class KafkaConfig {
                 }
         );
 
-        int maxRetries = Math.max(1, properties.cdc().maxRetries());
+        int maxRetries = Math.max(1, properties.kafka().maxRetries());
         ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(maxRetries);
         backOff.setInitialInterval(1_000L);
         backOff.setMultiplier(2.0);

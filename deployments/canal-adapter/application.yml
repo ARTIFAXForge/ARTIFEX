@@ -38,7 +38,6 @@ canal.conf:
               key: artifex_kafka_outbox_router
               properties:
                 bootstrap.servers: kafka:9092
-                mode: outbox_router
                 outboxTable: outbox_events
                 topic: artifex.events.catalog
                 acks: all
