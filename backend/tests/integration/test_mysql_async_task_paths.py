@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, select, text
+from sqlalchemy import select, text
 
 from artifex.agent.contracts import SupervisionMode
 from artifex.agent.control import (
@@ -218,15 +218,18 @@ def test_qdrant_replay_after_process_crash_does_not_skip_projection(written):
         ws = _ws("replay")
         records = [
             SimpleNamespace(
-                topic="test",
+                topic="artifex.events.catalog",
                 partition=0,
                 offset=i,
                 value=json.dumps(
                     {
-                        "table": "jobs",
-                        "type": "UPDATE",
-                        "id": i,
-                        "data": [{"workspace_id": ws, "job_id": "job_1"}],
+                        "event_id": f"evt_replay_{group}_{i}",
+                        "workspace_id": ws,
+                        "topic": "artifex.events.catalog",
+                        "event_type": "job.updated",
+                        "aggregate_type": "job",
+                        "aggregate_id": "job_1",
+                        "payload": {"job_id": "job_1"},
                     }
                 ),
             )
@@ -236,11 +239,7 @@ def test_qdrant_replay_after_process_crash_does_not_skip_projection(written):
         async def cleanup() -> None:
             async with factory() as session, session.begin():
                 await session.execute(
-                    text("DELETE FROM cdc_consumed_events WHERE consumer_group=:g"),
-                    {"g": group},
-                )
-                await session.execute(
-                    text("DELETE FROM cdc_consumer_checkpoints WHERE consumer_group=:g"),
+                    text("DELETE FROM consumed_events WHERE consumer_group=:g"),
                     {"g": group},
                 )
 
@@ -260,18 +259,14 @@ def test_qdrant_replay_after_process_crash_does_not_skip_projection(written):
             assert replay.skipped_duplicates == 2
             assert replay.jobs_projected == 0
             async with factory() as session:
-                row = (
-                    await session.execute(
-                        text(
-                            "SELECT kafka_offset, processed_events FROM cdc_consumer_checkpoints "
-                            "WHERE consumer_group=:g AND topic='test' AND partition_id=0"
-                        ),
-                        {"g": group},
-                    )
-                ).first()
-                assert row is not None
-                assert int(row[0]) == 1
-                assert int(row[1]) == 2
+                count = await session.scalar(
+                    text(
+                        "SELECT COUNT(*) FROM consumed_events "
+                        "WHERE consumer_group=:g AND topic='artifex.events.catalog'"
+                    ),
+                    {"g": group},
+                )
+                assert int(count or 0) == 2
         finally:
             await cleanup()
             await engine.dispose()
@@ -1523,7 +1518,7 @@ def test_qdrant_dlq_fallback_persists_replayable_row_and_checkpoint_when_kafka_d
         settings = _settings().model_copy(
             update={
                 "kafka_qdrant_consumer_group": group,
-                "kafka_qdrant_dlq_topic": dlq_topic,
+                "kafka_dlq_topic": dlq_topic,
                 "evidence_projection_max_retries": 1,
                 "evidence_projection_retry_base_seconds": 0.001,
                 "evidence_projection_retry_max_seconds": 0.002,
@@ -1549,23 +1544,18 @@ def test_qdrant_dlq_fallback_persists_replayable_row_and_checkpoint_when_kafka_d
         )
         records = [
             SimpleNamespace(
-                topic="artifex.canal.binlog",
+                topic="artifex.events.catalog",
                 partition=1,
                 offset=40 + i,
                 value=json.dumps(
                     {
-                        "id": 900 + i,
-                        "es": 1700000000000,
-                        "database": "artifex",
-                        "table": "jobs",
-                        "type": "UPDATE",
-                        "pkNames": ["job_id"],
-                        "data": [
-                            {
-                                "workspace_id": ws,
-                                "job_id": f"job_dlq_{i}",
-                            }
-                        ],
+                        "event_id": f"evt_dlq_{group}_{i}",
+                        "workspace_id": ws,
+                        "topic": "artifex.events.catalog",
+                        "event_type": "job.updated",
+                        "aggregate_type": "job",
+                        "aggregate_id": f"job_dlq_{i}",
+                        "payload": {"job_id": f"job_dlq_{i}"},
                     }
                 ),
             )
@@ -1583,7 +1573,7 @@ def test_qdrant_dlq_fallback_persists_replayable_row_and_checkpoint_when_kafka_d
                 dlq_rows = (
                     await session.execute(
                         text(
-                            "SELECT dlq_id, event_id, status, payload FROM cdc_dlq_events "
+                            "SELECT dlq_id, event_id, status, payload FROM outbox_dlq_events "
                             "WHERE dlq_topic=:topic AND workspace_id=:ws"
                         ),
                         {"topic": dlq_topic, "ws": ws},
@@ -1592,32 +1582,14 @@ def test_qdrant_dlq_fallback_persists_replayable_row_and_checkpoint_when_kafka_d
                 assert len(dlq_rows) == 2
                 assert {row[2] for row in dlq_rows} == {"pending_replay"}
                 assert all(row[3] for row in dlq_rows)
-                checkpoint = (
-                    await session.execute(
-                        text(
-                            "SELECT kafka_offset, processed_events, last_event_id "
-                            "FROM cdc_consumer_checkpoints WHERE consumer_group=:g "
-                            "AND topic='artifex.canal.binlog' AND partition_id=1"
-                        ),
-                        {"g": group},
-                    )
-                ).first()
-                assert checkpoint is not None
-                assert int(checkpoint[0]) == 41
-                assert int(checkpoint[1]) == 0
-                assert checkpoint[2]
         finally:
             async with factory() as session, session.begin():
                 await session.execute(
-                    delete(__import__("artifex.models.base", fromlist=["Base"])) if False else text("DELETE FROM cdc_dlq_events WHERE dlq_topic=:t AND workspace_id=:w"),
+                    text("DELETE FROM outbox_dlq_events WHERE dlq_topic=:t AND workspace_id=:w"),
                     {"t": dlq_topic, "w": ws},
                 )
                 await session.execute(
-                    text("DELETE FROM cdc_consumer_checkpoints WHERE consumer_group=:g"),
-                    {"g": group},
-                )
-                await session.execute(
-                    text("DELETE FROM cdc_consumed_events WHERE consumer_group=:g"),
+                    text("DELETE FROM consumed_events WHERE consumer_group=:g"),
                     {"g": group},
                 )
             await engine.dispose()

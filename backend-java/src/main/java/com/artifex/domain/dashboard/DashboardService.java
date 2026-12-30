@@ -130,11 +130,11 @@ public class DashboardService {
     }
 
     private Map<String, Object> querySummary(String workspaceId) {
-        // Fast O(1) read path: prefer Canal CDC incrementally aggregated summary table
+        // Fast O(1) read path: prefer materialized agg_workspace_summary updated via Outbox events
         List<Map<String, Object>> aggRows = jdbcTemplate.queryForList(
                 """
                 SELECT published_jobs, total_jobs, published_skills, published_fields,
-                       active_import_tasks, last_binlog_file, last_binlog_offset, agg_version, updated_at
+                       active_import_tasks, agg_version, updated_at
                 FROM agg_workspace_summary
                 WHERE workspace_id = ?
                 LIMIT 1
@@ -142,7 +142,7 @@ public class DashboardService {
                 workspaceId
         );
         Long pendingDlq = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM cdc_dlq_events WHERE workspace_id = ? AND status = 'pending_replay'",
+                "SELECT COUNT(*) FROM outbox_dlq_events WHERE workspace_id = ? AND status = 'pending_replay'",
                 Long.class, workspaceId
         );
 
@@ -154,8 +154,8 @@ public class DashboardService {
             summary.put("published_skills", ((Number) agg.get("published_skills")).longValue());
             summary.put("published_fields", ((Number) agg.get("published_fields")).longValue());
             summary.put("active_import_tasks", ((Number) agg.get("active_import_tasks")).longValue());
-            summary.put("cdc_pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
-            summary.put("aggregation_source", "canal_incremental_agg");
+            summary.put("pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
+            summary.put("aggregation_source", "outbox_projection");
             summary.put("agg_version", ((Number) agg.get("agg_version")).longValue());
             summary.put("as_of", Instant.now());
             return summary;
@@ -187,7 +187,7 @@ public class DashboardService {
         summary.put("published_skills", publishedSkills == null ? 0L : publishedSkills);
         summary.put("published_fields", publishedFields == null ? 0L : publishedFields);
         summary.put("active_import_tasks", activeImports == null ? 0L : activeImports);
-        summary.put("cdc_pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
+        summary.put("pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
         summary.put("aggregation_source", "mysql_live_fallback");
         summary.put("as_of", Instant.now());
         return summary;

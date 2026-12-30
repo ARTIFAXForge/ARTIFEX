@@ -65,7 +65,7 @@ public class DependencyHealthService {
             allHealthy = false;
         }
 
-        deps.put("cdc", checkCdcState());
+        deps.put("outbox", checkOutboxState());
 
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("status", allHealthy ? "ok" : "degraded");
@@ -98,20 +98,25 @@ public class DependencyHealthService {
         }
     }
 
-    private Map<String, Object> checkCdcState() {
+    private Map<String, Object> checkOutboxState() {
         try {
-            Long pendingDlq = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM cdc_dlq_events WHERE status = 'pending_replay'",
+            Long pendingEvents = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_events WHERE status = 'pending'",
                     Long.class
             );
-            Long checkpoints = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM cdc_consumer_checkpoints",
+            Long pendingDlq = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM outbox_dlq_events WHERE status = 'pending_replay'",
+                    Long.class
+            );
+            Long consumedTotal = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM consumed_events",
                     Long.class
             );
             Map<String, Object> res = new LinkedHashMap<>();
             res.put("status", (pendingDlq != null && pendingDlq > 0) ? "degraded" : "ok");
-            res.put("mode", "canal_kafka_incremental_agg");
-            res.put("active_checkpoints", checkpoints == null ? 0L : checkpoints);
+            res.put("mode", "canal_outbox_router");
+            res.put("pending_outbox_events", pendingEvents == null ? 0L : pendingEvents);
+            res.put("consumed_events_total", consumedTotal == null ? 0L : consumedTotal);
             res.put("pending_dlq_events", pendingDlq == null ? 0L : pendingDlq);
             return res;
         } catch (Exception ex) {

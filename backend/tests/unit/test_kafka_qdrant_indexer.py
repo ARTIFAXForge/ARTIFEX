@@ -27,13 +27,13 @@ MYSQL_DB = os.environ.get("ARTIFEX_TEST_MYSQL_DB", "artifex")
 KAFKA_BOOTSTRAP = os.environ.get("ARTIFEX_TEST_KAFKA_BOOTSTRAP", "127.0.0.1:9092")
 
 
-def _make_settings(group_id: str) -> SimpleNamespace:
+def _make_settings(group_id: str, topic: str) -> SimpleNamespace:
     return SimpleNamespace(
         kafka_enabled=True,
         kafka_bootstrap_servers=KAFKA_BOOTSTRAP,
-        kafka_binlog_topic="artifex.canal.binlog",
+        kafka_catalog_events_topic=topic,
         kafka_qdrant_consumer_group=group_id,
-        kafka_qdrant_dlq_topic="artifex.qdrant.indexer.DLQ",
+        kafka_dlq_topic="artifex.events.DLQ",
         kafka_qdrant_batch_size=64,
         evidence_projection_poll_interval_seconds=0.2,
         evidence_projection_max_retries=2,
@@ -42,21 +42,20 @@ def _make_settings(group_id: str) -> SimpleNamespace:
     )
 
 
-def test_qdrant_indexer_consumes_real_kafka_canal_events_coalesces_and_checkpoints() -> None:
-    """End-to-end test against real local Apache Kafka 4.4.0 + MySQL 8.4:
-    1. Publishes Canal FlatMessages (jobs, skills, entity_evidences DELETE) into Kafka.
+def test_qdrant_indexer_consumes_real_kafka_outbox_events_coalesces_and_deduplicates() -> None:
+    """End-to-end test against real local Apache Kafka + MySQL 8.4:
+    1. Publishes Canal Outbox Router domain events (jobs, skills, evidence.deleted) into Kafka.
     2. Consumes via EvidenceProjectionWorker (artifex-qdrant-indexer group).
     3. Verifies micro-batch coalescing (duplicate job updates -> 1 Qdrant upsert),
-       strict idempotency via cdc_consumed_events, MySQL checkpoint persistence,
-       and DLQ routing on downstream error.
+       strict idempotency via consumed_events, and unified DLQ routing on downstream error.
     """
     asyncio.run(_run_e2e())
 
 
 async def _run_e2e() -> None:
     group_id = f"artifex-qdrant-it-{uuid4().hex[:8]}"
-    topic = f"artifex.qdrant.it.{uuid4().hex[:8]}"
-    dlq_topic = "artifex.qdrant.indexer.DLQ"
+    topic = f"artifex.events.catalog.it.{uuid4().hex[:8]}"
+    dlq_topic = "artifex.events.DLQ"
 
     engine = create_async_engine(
         f"mysql+aiomysql://{MYSQL_USER}:{MYSQL_PASSWORD}@127.0.0.1:{MYSQL_PORT}/{MYSQL_DB}?charset=utf8mb4"
@@ -69,11 +68,10 @@ async def _run_e2e() -> None:
     )
     catalog_projector = SimpleNamespace(
         project_job=AsyncMock(return_value=True),
-        project_skills=AsyncMock(return_value=2),
+        project_skills=AsyncMock(return_value=1),
     )
 
-    settings = _make_settings(group_id)
-    settings.kafka_binlog_topic = topic
+    settings = _make_settings(group_id, topic)
     worker = EvidenceProjectionWorker(
         session_factory,
         evidence_projector,
@@ -84,58 +82,42 @@ async def _run_e2e() -> None:
     producer = AIOKafkaProducer(bootstrap_servers=KAFKA_BOOTSTRAP)
     await producer.start()
     try:
-        # 2 updates to the SAME job_bench_0001 + 2 skills + 1 evidence DELETE
         messages = [
             {
-                "id": 1,
-                "database": "artifex",
-                "table": "jobs",
-                "type": "INSERT",
-                "isDdl": False,
-                "pkNames": ["job_id"],
-                "data": [{"job_id": "job_bench_0001", "workspace_id": "ws_bench", "status": "published"}],
-                "logfileName": "mysql-bin.000001",
-                "logfileOffset": 1001,
-                "gtid": f"gtid-{group_id}:1",
+                "event_id": f"evt_j1_{group_id}",
+                "workspace_id": "ws_bench",
+                "topic": topic,
+                "event_type": "job.created",
+                "aggregate_type": "job",
+                "aggregate_id": "job_bench_0001",
+                "payload": {"status": "published"},
             },
             {
-                "id": 2,
-                "database": "artifex",
-                "table": "jobs",
-                "type": "UPDATE",
-                "isDdl": False,
-                "pkNames": ["job_id"],
-                "data": [{"job_id": "job_bench_0001", "workspace_id": "ws_bench", "status": "published"}],
-                "logfileName": "mysql-bin.000001",
-                "logfileOffset": 2002,
-                "gtid": f"gtid-{group_id}:2",
+                "event_id": f"evt_j2_{group_id}",
+                "workspace_id": "ws_bench",
+                "topic": topic,
+                "event_type": "job.updated",
+                "aggregate_type": "job",
+                "aggregate_id": "job_bench_0001",
+                "payload": {"status": "published"},
             },
             {
-                "id": 3,
-                "database": "artifex",
-                "table": "skills",
-                "type": "INSERT",
-                "isDdl": False,
-                "pkNames": ["skill_id"],
-                "data": [
-                    {"skill_id": "skill_bench_0001", "workspace_id": "ws_bench"},
-                    {"skill_id": "skill_bench_0002", "workspace_id": "ws_bench"},
-                ],
-                "logfileName": "mysql-bin.000001",
-                "logfileOffset": 3003,
-                "gtid": f"gtid-{group_id}:3",
+                "event_id": f"evt_s1_{group_id}",
+                "workspace_id": "ws_bench",
+                "topic": topic,
+                "event_type": "skill.created",
+                "aggregate_type": "skill",
+                "aggregate_id": "skill_bench_0001",
+                "payload": {},
             },
             {
-                "id": 4,
-                "database": "artifex",
-                "table": "entity_evidences",
-                "type": "DELETE",
-                "isDdl": False,
-                "pkNames": ["evidence_id"],
-                "data": [{"evidence_id": "ev_del_01", "workspace_id": "ws_bench"}],
-                "logfileName": "mysql-bin.000001",
-                "logfileOffset": 4004,
-                "gtid": f"gtid-{group_id}:4",
+                "event_id": f"evt_e1_{group_id}",
+                "workspace_id": "ws_bench",
+                "topic": topic,
+                "event_type": "evidence.deleted",
+                "aggregate_type": "evidence",
+                "aggregate_id": "ev_del_01",
+                "payload": {},
             },
         ]
         for msg in messages:
@@ -160,11 +142,10 @@ async def _run_e2e() -> None:
 
             assert len(collected) == 4
             report1 = await worker.process_kafka_records(collected, dlq_producer=producer)
-            assert report1.applied_events == 5
+            assert report1.applied_events == 4
             assert report1.skipped_duplicates == 0
-            # Micro-batch coalesced 2 events for job_bench_0001 into strictly 1 Qdrant upsert!
             assert report1.jobs_projected == 1
-            assert report1.skills_projected == 2
+            assert report1.skills_projected == 1
             assert report1.evidences_deleted == 1
             assert report1.dlq_routed == 0
             catalog_projector.project_job.assert_awaited_once_with(
@@ -174,28 +155,10 @@ async def _run_e2e() -> None:
                 workspace_id="ws_bench", evidence_ids=["ev_del_01"]
             )
 
-            # Re-process exact same Kafka records -> 100% deduplicated by MySQL cdc_consumed_events
             report2 = await worker.process_kafka_records(collected, dlq_producer=producer)
             assert report2.applied_events == 0
-            assert report2.skipped_duplicates == 5
+            assert report2.skipped_duplicates == 4
 
-            # Verify durable per-partition checkpoints persisted under the group
-            async with session_factory() as session:
-                rows = (
-                    await session.execute(
-                        text(
-                            "SELECT partition_id, binlog_offset, processed_events "
-                            "FROM cdc_consumer_checkpoints "
-                            "WHERE consumer_group = :g AND topic = :t"
-                        ),
-                        {"g": group_id, "t": topic},
-                    )
-                ).all()
-                assert rows
-                assert sum(int(row[2]) for row in rows) == 5
-                assert max(int(row[1]) for row in rows) == 4004
-
-            # Verify DLQ routing when Qdrant projection raises an error
             catalog_projector.project_job = AsyncMock(side_effect=RuntimeError("Simulated Qdrant timeout"))
             bad_record = SimpleNamespace(
                 topic=topic,
@@ -203,15 +166,13 @@ async def _run_e2e() -> None:
                 offset=99,
                 value=json.dumps(
                     {
-                        "id": 5,
-                        "database": "artifex",
-                        "table": "jobs",
-                        "type": "UPDATE",
-                        "isDdl": False,
-                        "pkNames": ["job_id"],
-                        "data": [{"job_id": "job_dlq_test", "workspace_id": "ws_bench"}],
-                        "logfileName": "mysql-bin.000001",
-                        "logfileOffset": 5005,
+                        "event_id": f"evt_dlq_{group_id}",
+                        "workspace_id": "ws_bench",
+                        "topic": topic,
+                        "event_type": "job.updated",
+                        "aggregate_type": "job",
+                        "aggregate_id": "job_dlq_test",
+                        "payload": {},
                     }
                 ).encode("utf-8"),
             )
@@ -221,18 +182,13 @@ async def _run_e2e() -> None:
             await consumer.stop()
     finally:
         await producer.stop()
-        # Clean up test rows in MySQL
         async with session_factory() as session:
             await session.execute(
-                text("DELETE FROM cdc_consumed_events WHERE consumer_group = :g"),
+                text("DELETE FROM consumed_events WHERE consumer_group = :g"),
                 {"g": group_id},
             )
             await session.execute(
-                text("DELETE FROM cdc_consumer_checkpoints WHERE consumer_group = :g"),
-                {"g": group_id},
-            )
-            await session.execute(
-                text("DELETE FROM cdc_dlq_events WHERE dlq_topic = :d AND aggregate_id = 'job_dlq_test'"),
+                text("DELETE FROM outbox_dlq_events WHERE dlq_topic = :d AND aggregate_id = 'job_dlq_test'"),
                 {"d": dlq_topic},
             )
             await session.commit()

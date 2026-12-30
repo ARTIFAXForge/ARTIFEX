@@ -698,63 +698,7 @@ CREATE TABLE IF NOT EXISTS entity_evidences (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- =============================================================================
--- 6. Canal + Kafka CDC Checkpoints, Idempotency & Fault Recovery (Replaces Outbox)
--- =============================================================================
-
-CREATE TABLE IF NOT EXISTS cdc_consumed_events (
-    consumer_group VARCHAR(64) NOT NULL,
-    event_id VARCHAR(160) NOT NULL,
-    table_name VARCHAR(64) NOT NULL,
-    event_type VARCHAR(32) NOT NULL,
-    binlog_file VARCHAR(128) NULL,
-    binlog_offset BIGINT NULL,
-    gtid VARCHAR(128) NULL,
-    consumed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (consumer_group, event_id),
-    KEY ix_cdc_consumed_at (consumed_at),
-    KEY ix_cdc_consumed_binlog (binlog_file, binlog_offset)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS cdc_consumer_checkpoints (
-    consumer_group VARCHAR(64) NOT NULL,
-    topic VARCHAR(128) NOT NULL,
-    partition_id INT NOT NULL,
-    kafka_offset BIGINT NOT NULL,
-    binlog_file VARCHAR(128) NULL,
-    binlog_offset BIGINT NULL,
-    gtid VARCHAR(128) NULL,
-    last_event_id VARCHAR(160) NULL,
-    processed_events BIGINT NOT NULL DEFAULT 0,
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (consumer_group, topic, partition_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS cdc_dlq_events (
-    dlq_id VARCHAR(64) NOT NULL,
-    event_id VARCHAR(160) NOT NULL,
-    source_topic VARCHAR(128) NOT NULL,
-    dlq_topic VARCHAR(128) NOT NULL,
-    table_name VARCHAR(64) NOT NULL,
-    event_type VARCHAR(32) NOT NULL,
-    workspace_id VARCHAR(128) NOT NULL DEFAULT 'ws_default',
-    aggregate_id VARCHAR(128) NOT NULL,
-    binlog_file VARCHAR(128) NULL,
-    binlog_offset BIGINT NULL,
-    payload JSON NOT NULL,
-    error_message TEXT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending_replay',
-    replay_count INT NOT NULL DEFAULT 0,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    replayed_at DATETIME(6) NULL,
-    PRIMARY KEY (dlq_id),
-    KEY ix_cdc_dlq_status_created (status, created_at DESC),
-    KEY ix_cdc_dlq_event_id (event_id),
-    CONSTRAINT ck_cdc_dlq_status CHECK (status IN ('pending_replay', 'replayed', 'discarded')),
-    CONSTRAINT ck_cdc_dlq_replay_count CHECK (replay_count >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
--- =============================================================================
--- 7. Incremental Aggregation Read-Model Tables (Updated atomically by Canal CDC)
+-- 6. Materialized Summary Read-Model Tables (Updated via Outbox Event Bus)
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS agg_workspace_summary (
@@ -795,6 +739,62 @@ CREATE TABLE IF NOT EXISTS agg_skill_demand_stats (
     PRIMARY KEY (workspace_id, skill_id),
     KEY ix_agg_skill_ws_demand (workspace_id, demand_job_count DESC, avg_weight DESC, skill_id),
     KEY ix_agg_skill_ws_cat_demand (workspace_id, category, demand_job_count DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- =============================================================================
+-- 7b. Transactional Outbox & Multi-Topic Kafka Domain Event Bus
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS outbox_events (
+    event_id VARCHAR(128) NOT NULL,
+    workspace_id VARCHAR(128) NOT NULL,
+    topic VARCHAR(128) NOT NULL,
+    event_type VARCHAR(128) NOT NULL,
+    aggregate_type VARCHAR(64) NOT NULL,
+    aggregate_id VARCHAR(128) NOT NULL,
+    payload JSON NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_at DATETIME(6) NULL,
+    locked_by VARCHAR(128) NULL,
+    locked_until DATETIME(6) NULL,
+    last_error TEXT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    processed_at DATETIME(6) NULL,
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (event_id),
+    KEY ix_outbox_pending_poll (status, next_retry_at, locked_until, created_at),
+    KEY ix_outbox_ws_topic_created (workspace_id, topic, created_at DESC),
+    KEY ix_outbox_aggregate (workspace_id, aggregate_type, aggregate_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS outbox_dlq_events (
+    dlq_id VARCHAR(128) NOT NULL,
+    event_id VARCHAR(128) NOT NULL,
+    workspace_id VARCHAR(128) NOT NULL,
+    source_topic VARCHAR(128) NOT NULL,
+    dlq_topic VARCHAR(128) NOT NULL,
+    event_type VARCHAR(128) NOT NULL,
+    aggregate_id VARCHAR(128) NOT NULL,
+    payload JSON NOT NULL,
+    error_message TEXT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'pending_replay',
+    replayed_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (dlq_id),
+    KEY ix_outbox_dlq_status_created (status, created_at DESC),
+    KEY ix_outbox_dlq_event_id (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS consumed_events (
+    consumer_group VARCHAR(128) NOT NULL,
+    event_id VARCHAR(128) NOT NULL,
+    topic VARCHAR(128) NOT NULL,
+    event_type VARCHAR(128) NOT NULL,
+    consumed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (consumer_group, event_id),
+    KEY ix_consumed_events_topic_time (topic, consumed_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- =============================================================================

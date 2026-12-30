@@ -57,4 +57,9 @@ public class MatchingController {
     public ApiEnvelope<Map<String, Object>> archiveMatch(@PathVariable String matchId) {
         return ApiEnvelope.ok(matchingService.archiveMatch(matchId));
     }
+
+    @PostMapping("/{matchId}/unarchive")
+    public ApiEnvelope<Map<String, Object>> unarchiveMatch(@PathVariable String matchId) {
+        return ApiEnvelope.ok(matchingService.unarchiveMatch(matchId));
+    }
 }

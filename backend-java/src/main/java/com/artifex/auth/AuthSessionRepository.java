@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Queries auth_sessions, users, and workspace_memberships directly to stay
- * 100% compatible with the existing Python session cookies.
+ * Queries auth_sessions, users, workspace_memberships, and workspace_api_keys
+ * to stay 100% compatible with existing ARTIFEX sessions and API keys.
  */
 @Repository
 public class AuthSessionRepository {
@@ -29,6 +29,14 @@ public class AuthSessionRepository {
             Instant expiresAt,
             Instant revokedAt,
             String userStatus
+    ) {}
+
+    public record ApiKeyRecord(
+            String apiKeyId,
+            String workspaceId,
+            String role,
+            Instant expiresAt,
+            Instant revokedAt
     ) {}
 
     public Optional<SessionRecord> findByTokenHash(String tokenHash) {
@@ -59,6 +67,34 @@ public class AuthSessionRepository {
             );
         }, tokenHash);
         return rows.stream().findFirst();
+    }
+
+    public Optional<ApiKeyRecord> findApiKeyByTokenHash(String tokenHash) {
+        String sql = """
+                SELECT api_key_id, workspace_id, role, expires_at, revoked_at
+                FROM workspace_api_keys
+                WHERE token_hash = ?
+                LIMIT 1
+                """;
+        List<ApiKeyRecord> rows = jdbcTemplate.query(sql, (rs, i) -> {
+            Timestamp exp = rs.getTimestamp("expires_at");
+            Timestamp rev = rs.getTimestamp("revoked_at");
+            return new ApiKeyRecord(
+                    rs.getString("api_key_id"),
+                    rs.getString("workspace_id"),
+                    rs.getString("role"),
+                    exp != null ? exp.toInstant() : null,
+                    rev != null ? rev.toInstant() : null
+            );
+        }, tokenHash);
+        return rows.stream().findFirst();
+    }
+
+    public void touchApiKeyLastUsed(String apiKeyId) {
+        jdbcTemplate.update(
+                "UPDATE workspace_api_keys SET last_used_at = NOW() WHERE api_key_id = ?",
+                apiKeyId
+        );
     }
 
     public Optional<String> findWorkspaceRole(String userId, String workspaceId) {

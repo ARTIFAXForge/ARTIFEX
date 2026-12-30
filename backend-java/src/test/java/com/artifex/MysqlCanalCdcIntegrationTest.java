@@ -1,9 +1,8 @@
 package com.artifex;
 
-import com.artifex.cdc.CanalBinlogMessage;
-import com.artifex.cdc.CdcCheckpointRepository;
-import com.artifex.cdc.CdcDlqHandler;
-import com.artifex.cdc.IncrementalAggregationService;
+import com.artifex.outbox.OutboxDomainEventConsumer;
+import com.artifex.outbox.OutboxEventRecord;
+import com.artifex.outbox.OutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,18 +25,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * End-to-end integration test against real MySQL 8.4 (InnoDB + ROW Binlog):
- * - Verifies MySQL health + binlog_format=ROW
+ * - Verifies MySQL health + binlog_format=ROW + Outbox health status
  * - Verifies MyBatis-Plus multi-tenant isolation on MySQL
- * - Verifies all migrated API endpoints (zero Outbox dependency)
- * - Verifies Canal FlatMessage CDC -> Incremental Aggregation -> Checkpoint ->
- *   Strict Idempotency -> DLQ Replay -> Drift Injection & Reconcile Fault Recovery
+ * - Verifies all migrated API endpoints and unified /api/v1/admin/outbox/* endpoints
+ * - Verifies Outbox consumer idempotency, DLQ replay, projection drift detection & self-healing
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "artifex.redis.enabled=false",
                 "artifex.kafka.enabled=false",
-                "artifex.cdc.target-database=artifex",
                 "artifex.neo4j.enabled=false"
         }
 )
@@ -46,19 +44,16 @@ class MysqlCanalCdcIntegrationTest {
     private TestRestTemplate restTemplate;
 
     @Autowired
-    private CdcCheckpointRepository checkpointRepository;
+    private OutboxRepository outboxRepository;
 
     @Autowired
-    private IncrementalAggregationService aggregationService;
-
-    @Autowired
-    private CdcDlqHandler dlqHandler;
+    private OutboxDomainEventConsumer domainEventConsumer;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void healthJavaEndpointReportsMysqlRowBinlogAndVirtualThreads() {
+    void healthJavaEndpointReportsMysqlRowBinlogOutboxAndVirtualThreads() {
         ResponseEntity<Map<String, Object>> resp = restTemplate.exchange(
                 "/api/v1/health/java",
                 HttpMethod.GET,
@@ -78,15 +73,18 @@ class MysqlCanalCdcIntegrationTest {
 
         @SuppressWarnings("unchecked")
         Map<String, Object> deps = (Map<String, Object>) data.get("dependencies");
-        assertThat(deps).containsKey("mysql").containsKey("cdc").doesNotContainKey("postgres");
+        assertThat(deps).containsKey("mysql").containsKey("outbox").doesNotContainKey("postgres");
         @SuppressWarnings("unchecked")
         Map<String, Object> mysql = (Map<String, Object>) deps.get("mysql");
         assertThat(mysql.get("status")).isEqualTo("ok");
         assertThat(mysql.get("binlog_format")).isEqualTo("ROW");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> outbox = (Map<String, Object>) deps.get("outbox");
+        assertThat(outbox.get("mode")).isEqualTo("canal_outbox_router");
     }
 
     @Test
-    void migratedReadEndpointsEnforceMysqlTenantIsolationWithoutOutbox() {
+    void migratedReadEndpointsEnforceMysqlTenantIsolation() {
         ResponseEntity<Map<String, Object>> defaultFields = get("/api/v1/fields?page=1&page_size=20", "ws_default");
         assertThat(defaultFields.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(defaultFields.getBody()).isNotNull();
@@ -115,8 +113,9 @@ class MysqlCanalCdcIntegrationTest {
                 "/api/v1/evaluation/datasets?page=1&page_size=10",
                 "/api/v1/evaluation/concurrency",
                 "/api/v1/matches?page=1&page_size=10",
-                "/api/v1/admin/cdc/status",
-                "/api/v1/admin/cdc/dlq"
+                "/api/v1/admin/outbox/status",
+                "/api/v1/admin/outbox/topics",
+                "/api/v1/admin/outbox/dlq"
         )) {
             ResponseEntity<Map<String, Object>> resp = get(path, "ws_default");
             assertThat(resp.getStatusCode()).as("GET " + path).isEqualTo(HttpStatus.OK);
@@ -127,7 +126,7 @@ class MysqlCanalCdcIntegrationTest {
     }
 
     @Test
-    void canalCdcIncrementalAggregationIdempotencyDlqReplayAndFaultRecoveryEndToEnd() {
+    void outboxProjectionIdempotencyDlqReplayAndFaultRecoveryEndToEnd() {
         // 1. Seeded ws_bench read check
         ResponseEntity<Map<String, Object>> jobDetail = get("/api/v1/jobs/job_bench_0001", "ws_bench");
         assertThat(jobDetail.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -137,77 +136,61 @@ class MysqlCanalCdcIntegrationTest {
         assertThat((List<?>) jobData.get("required_skills")).hasSize(5);
         assertThat((List<?>) jobData.get("preferred_skills")).hasSize(3);
 
-        // 2. Reconcile ws_bench baseline into incremental aggregation tables
+        // 2. Reconcile ws_bench baseline into materialized projection tables
         ResponseEntity<Map<String, Object>> reconcileInit = post(
-                "/api/v1/admin/cdc/reconcile",
+                "/api/v1/admin/outbox/reconcile",
                 "ws_bench",
                 Map.of("workspace_id", "ws_bench", "sync_neo4j", false),
                 null
         );
         assertThat(reconcileInit.getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        // Dashboard summary must now read directly from canal_incremental_agg!
+        // Dashboard summary reads directly from outbox_projection!
         ResponseEntity<Map<String, Object>> dashResp = get("/api/v1/dashboard/summary", "ws_bench");
         assertThat(dashResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         @SuppressWarnings("unchecked")
         Map<String, Object> dashData = (Map<String, Object>) dashResp.getBody().get("data");
-        assertThat(dashData.get("aggregation_source")).isEqualTo("canal_incremental_agg");
+        assertThat(dashData.get("aggregation_source")).isEqualTo("outbox_projection");
         assertThat(((Number) dashData.get("published_jobs")).longValue()).isEqualTo(500L);
 
-        // 3. Apply a Canal FlatMessage INSERT incrementally + verify strict 3x redelivery idempotency
-        long binlogPos = 900000L + (System.nanoTime() % 100000L);
-        String testJobId = "job_cdc_it_" + UUID.randomUUID().toString().substring(0, 8);
-        CanalBinlogMessage canalInsert = new CanalBinlogMessage(
-                9001L,
-                "artifex",
-                "jobs",
-                "INSERT",
-                System.currentTimeMillis(),
-                System.currentTimeMillis(),
-                false,
-                List.of("job_id"),
-                List.of(Map.of(
-                        "job_id", testJobId,
-                        "workspace_id", "ws_bench",
-                        "field", "bench_field_01",
-                        "level", "senior",
-                        "status", "published"
-                )),
-                null,
-                "mysql-bin.000001",
-                binlogPos,
-                "gtid:it:" + binlogPos
+        // 3. Process an Outbox catalog event 3x -> strictly idempotent via consumed_events
+        String tag = UUID.randomUUID().toString().substring(0, 8);
+        String eventId = "evt_it_" + tag;
+        OutboxEventRecord catalogEvent = new OutboxEventRecord(
+                eventId,
+                "ws_bench",
+                "artifex.events.catalog",
+                "job.updated",
+                "job",
+                "job_bench_0001",
+                Map.of("job_id", "job_bench_0001"),
+                0,
+                Instant.now()
         );
+        assertThat(domainEventConsumer.processEvent(catalogEvent, "artifex.events.catalog")).isTrue();
+        assertThat(domainEventConsumer.processEvent(catalogEvent, "artifex.events.catalog")).isFalse();
+        assertThat(domainEventConsumer.processEvent(catalogEvent, "artifex.events.catalog")).isFalse();
 
-        var r1 = aggregationService.processMessage(canalInsert, "artifex.canal.binlog", 0, 500L);
-        var r2 = aggregationService.processMessage(canalInsert, "artifex.canal.binlog", 0, 500L);
-        var r3 = aggregationService.processMessage(canalInsert, "artifex.canal.binlog", 0, 500L);
-        assertThat(r1.appliedRows()).isEqualTo(1);
-        assertThat(r2.appliedRows()).isEqualTo(0);
-        assertThat(r2.skippedDuplicates()).isEqualTo(1);
-        assertThat(r3.skippedDuplicates()).isEqualTo(1);
-
-        // Verify incremental counter incremented strictly once (500 -> 501)
-        Long pubAfterInsert = jdbcTemplate.queryForObject(
-                "SELECT published_jobs FROM agg_workspace_summary WHERE workspace_id = 'ws_bench'",
-                Long.class
+        // 4. Simulate DLQ capture + replay via /api/v1/admin/outbox/dlq/replay
+        String dlqEventId = "evt_dlq_it_" + tag;
+        OutboxEventRecord dlqEvent = new OutboxEventRecord(
+                dlqEventId,
+                "ws_bench",
+                "artifex.events.catalog",
+                "skill.updated",
+                "skill",
+                "skill_bench_0001",
+                Map.of("skill_id", "skill_bench_0001"),
+                3,
+                Instant.now()
         );
-        assertThat(pubAfterInsert).isEqualTo(501L);
-
-        // 4. Simulate DLQ capture on downstream outage + replay via /api/v1/admin/cdc/dlq/replay
-        long dlqPos = binlogPos + 128L;
-        String dlqPayload = """
-                {"id":9002,"database":"artifex","table":"jobs","type":"DELETE","es":1735290000000,"ts":1735290000010,"isDdl":false,"pkNames":["job_id"],"data":[{"job_id":"%s","workspace_id":"ws_bench","field":"bench_field_01","level":"senior","status":"published"}],"logfileName":"mysql-bin.000001","logfileOffset":%d}
-                """.formatted(testJobId, dlqPos);
-        String dlqId = dlqHandler.recordDeadLetter(
-                "artifex.canal.binlog",
-                "artifex.canal.binlog.DLQ",
-                testJobId,
-                dlqPayload,
-                new RuntimeException("Simulated Neo4j transient disconnect")
+        String dlqId = outboxRepository.recordDlq(
+                dlqEvent,
+                "artifex.events.DLQ",
+                "Simulated transient disconnect"
         );
         ResponseEntity<Map<String, Object>> replayResp = post(
-                "/api/v1/admin/cdc/dlq/replay",
+                "/api/v1/admin/outbox/dlq/replay",
                 "ws_bench",
                 Map.of("dlq_ids", List.of(dlqId), "direct_execute", true),
                 null
@@ -217,18 +200,10 @@ class MysqlCanalCdcIntegrationTest {
         Map<String, Object> replayData = (Map<String, Object>) replayResp.getBody().get("data");
         assertThat(((Number) replayData.get("replayed")).intValue()).isEqualTo(1);
 
-        // After replaying DELETE, counter returns cleanly to 500
-        Long pubAfterDelete = jdbcTemplate.queryForObject(
-                "SELECT published_jobs FROM agg_workspace_summary WHERE workspace_id = 'ws_bench'",
-                Long.class
-        );
-        assertThat(pubAfterDelete).isEqualTo(500L);
-
-        // 5. Fault Recovery Test: intentionally corrupt agg_workspace_summary to simulate missed crash delta,
-        //    then call /api/v1/admin/cdc/reconcile to prove drift detection & exact self-healing!
+        // 5. Fault Recovery Test: intentionally corrupt agg_workspace_summary, then reconcile
         jdbcTemplate.update("UPDATE agg_workspace_summary SET published_jobs = 123 WHERE workspace_id = 'ws_bench'");
         ResponseEntity<Map<String, Object>> healResp = post(
-                "/api/v1/admin/cdc/reconcile",
+                "/api/v1/admin/outbox/reconcile",
                 "ws_bench",
                 Map.of("workspace_id", "ws_bench", "sync_neo4j", false),
                 null
@@ -284,9 +259,9 @@ class MysqlCanalCdcIntegrationTest {
         // Clean up test rows
         jdbcTemplate.update("DELETE FROM match_results WHERE match_id = ?", matchId);
         jdbcTemplate.update("DELETE FROM evaluation_runs WHERE run_id = ?", runId1);
-        jdbcTemplate.update("DELETE FROM cdc_dlq_events WHERE dlq_id = ?", dlqId);
-        jdbcTemplate.update("DELETE FROM cdc_consumed_events WHERE event_id IN (?, ?)",
-                r1.lastEventId(), "cdc:artifex|jobs|DELETE|mysql-bin.000001:" + dlqPos + "|" + testJobId + "|0");
+        jdbcTemplate.update("DELETE FROM outbox_dlq_events WHERE dlq_id = ?", dlqId);
+        jdbcTemplate.update("DELETE FROM consumed_events WHERE event_id IN (?, ?)", eventId, dlqEventId);
+        jdbcTemplate.update("DELETE FROM outbox_events WHERE aggregate_id IN (?, ?)", runId1, matchId);
     }
 
     private ResponseEntity<Map<String, Object>> get(String uri, String workspaceId) {

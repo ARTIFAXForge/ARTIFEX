@@ -7,6 +7,7 @@ import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.cache.CacheKeys;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.config.ArtifexProperties;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,7 @@ public class MatchingService {
     private final JdbcTemplate jdbcTemplate;
     private final ArtifexCacheService cacheService;
     private final PythonMatchingClient pythonClient;
+    private final OutboxPublisher outboxPublisher;
     private final ArtifexProperties properties;
     private final ObjectMapper objectMapper;
 
@@ -40,12 +42,14 @@ public class MatchingService {
             JdbcTemplate jdbcTemplate,
             ArtifexCacheService cacheService,
             PythonMatchingClient pythonClient,
+            OutboxPublisher outboxPublisher,
             ArtifexProperties properties,
             ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.cacheService = cacheService;
         this.pythonClient = pythonClient;
+        this.outboxPublisher = outboxPublisher;
         this.properties = properties;
         this.objectMapper = objectMapper;
     }
@@ -216,6 +220,15 @@ public class MatchingService {
         }
 
         Map<String, Object> computed = computeAndPersistDeterministicMatch(workspaceId, request, jobVersionId);
+        Object matchIdObj = computed.get("match_id");
+        if (matchIdObj != null) {
+            outboxPublisher.publishMatching(
+                    workspaceId,
+                    "match.created",
+                    String.valueOf(matchIdObj),
+                    Map.of("match_id", matchIdObj, "target_job_id", request.targetJobId())
+            );
+        }
         cacheService.put(cacheKey, computed, ttl);
         computed.put("cache_hit", false);
         computed.put("engine", "java_platform_orchestrator");
@@ -236,10 +249,39 @@ public class MatchingService {
         if (updated == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "MATCH_NOT_FOUND", "匹配记录不存在或已归档");
         }
+        outboxPublisher.publishMatching(workspaceId, "match.archived", matchId, Map.of("match_id", matchId));
         return Map.of(
                 "resource_type", "match",
                 "resource_id", matchId,
                 "status", "archived"
+        );
+    }
+
+    public Map<String, Object> unarchiveMatch(String matchId) {
+        String workspaceId = WorkspaceContext.requireWorkspaceId();
+        Integer exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM match_results WHERE workspace_id = ? AND match_id = ?",
+                Integer.class,
+                workspaceId,
+                matchId
+        );
+        if (exists == null || exists == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "MATCH_NOT_FOUND", "匹配记录不存在");
+        }
+        jdbcTemplate.update(
+                """
+                UPDATE match_results
+                SET archived_at = NULL, updated_at = NOW()
+                WHERE workspace_id = ? AND match_id = ?
+                """,
+                workspaceId,
+                matchId
+        );
+        outboxPublisher.publishMatching(workspaceId, "match.unarchived", matchId, Map.of("match_id", matchId));
+        return Map.of(
+                "resource_type", "match",
+                "resource_id", matchId,
+                "status", "active"
         );
     }
 

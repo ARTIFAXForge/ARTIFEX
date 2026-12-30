@@ -8,7 +8,7 @@ public record ArtifexProperties(
         RedisProperties redis,
         Neo4jProperties neo4j,
         KafkaProperties kafka,
-        CdcProperties cdc,
+        OutboxProperties outbox,
         EvaluationProperties evaluation,
         PythonBackendProperties pythonBackend
 ) {
@@ -39,19 +39,29 @@ public record ArtifexProperties(
             String cypherDir
     ) {}
 
+    /**
+     * Unified 5-topic Kafka Event Bus fed by Canal Outbox Event Router:
+     * - artifex.events.catalog
+     * - artifex.events.tasks
+     * - artifex.events.matching
+     * - artifex.events.audit
+     * - artifex.events.DLQ
+     */
     public record KafkaProperties(
             boolean enabled,
-            String binlogTopic,
+            String catalogEventsTopic,
+            String taskEventsTopic,
+            String matchingEventsTopic,
+            String auditEventsTopic,
             String dlqTopic,
-            String consumerGroup
+            String consumerGroup,
+            int maxRetries
     ) {}
 
-    public record CdcProperties(
-            boolean enabled,
-            String targetDatabase,
+    public record OutboxProperties(
             int batchSize,
-            int maxRetries,
-            boolean reconcileOnStartup
+            int leaseSeconds,
+            int maxRetries
     ) {}
 
     public record EvaluationProperties(

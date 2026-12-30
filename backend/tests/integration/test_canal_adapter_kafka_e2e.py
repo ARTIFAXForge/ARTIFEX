@@ -1,4 +1,4 @@
-"""Real MySQL 8.4 -> Canal Server (TCP) -> Canal Adapter (Kafka plugin) -> Kafka.
+"""Real MySQL 8.4 -> Canal Server (TCP) -> Canal Adapter (Outbox Event Router) -> Kafka.
 
 Requires a running isolated stack (see deployments/canal and
 deployments/canal-adapter) and ARTIFEX_TEST_CANAL_E2E=1 plus the isolated
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
     reason="requires running Canal Server + Canal Adapter + Kafka stack",
 )
 
-TOPIC = os.environ.get("ARTIFEX_TEST_CANAL_TOPIC", "artifex.canal.binlog")
+TOPIC = os.environ.get("ARTIFEX_TEST_CANAL_TOPIC", "artifex.events.catalog")
 KAFKA_BOOTSTRAP = os.environ.get("ARTIFEX_TEST_KAFKA_BOOTSTRAP", "127.0.0.1:9092")
 
 
@@ -36,10 +36,11 @@ def _mysql():
     )
 
 
-def test_real_mysql_canal_adapter_kafka_insert_update_delete_and_no_loopback() -> None:
+def test_real_mysql_canal_outbox_router_emits_insert_only_and_no_loopback() -> None:
     suffix = uuid4().hex[:10]
+    event_id = f"evt_canal_it_{suffix}"
     job_id = f"job_canal_it_{suffix}"
-    lock_key = f"canal_it_lock_{suffix}"
+    ws_id = f"ws_canal_{suffix}"
     consumer_group = f"canal-adapter-it-{suffix}"
 
     async def exercise() -> None:
@@ -54,125 +55,78 @@ def test_real_mysql_canal_adapter_kafka_insert_update_delete_and_no_loopback() -
         await consumer.start()
         try:
             with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM jobs WHERE job_id=%s", (job_id,))
-                cursor.execute("DELETE FROM import_tasks WHERE task_id=%s", (lock_key,))
+                cursor.execute("DELETE FROM outbox_events WHERE event_id=%s", (event_id,))
                 cursor.execute(
-                    "INSERT INTO jobs (job_id, workspace_id, job_number, "
-                    "normalized_name, field, level) VALUES (%s,%s,%s,%s,%s,%s)",
+                    """
+                    INSERT INTO outbox_events (
+                        event_id, workspace_id, topic, event_type, aggregate_type, aggregate_id,
+                        payload, status, retry_count, created_at
+                    ) VALUES (%s, %s, %s, 'job.created', 'job', %s, CAST(%s AS JSON), 'pending', 0, NOW(6))
+                    """,
                     (
+                        event_id,
+                        ws_id,
+                        TOPIC,
                         job_id,
-                        f"ws_canal_{suffix}",
-                        f"JOB-CANAL-{suffix}",
-                        "canal probe",
-                        "backend_engineering",
-                        "intermediate",
+                        json.dumps({"job_id": job_id, "probe": "canal_outbox_router"}),
                     ),
                 )
+                # Status UPDATE on outbox_events and INSERT on consumed_events must NOT re-emit
                 cursor.execute(
-                    "UPDATE jobs SET normalized_name=%s WHERE job_id=%s",
-                    ("canal probe updated", job_id),
-                )
-                cursor.execute("DELETE FROM jobs WHERE job_id=%s", (job_id,))
-                # Writes to consumer-owned / non-subscribed tables must never
-                # feed back into the Canal -> Kafka pipeline.
-                cursor.execute(
-                    "INSERT INTO mysql_advisory_locks (lock_key) VALUES (%s) "
-                    "ON DUPLICATE KEY UPDATE lock_key=VALUES(lock_key)",
-                    (lock_key,),
+                    "UPDATE outbox_events SET status='processed' WHERE event_id=%s",
+                    (event_id,),
                 )
                 cursor.execute(
-                    "INSERT INTO cdc_consumed_events "
-                    "(consumer_group,event_id,table_name,event_type) "
-                    "VALUES (%s,%s,'jobs','INSERT') "
-                    "ON DUPLICATE KEY UPDATE event_id=VALUES(event_id)",
-                    (consumer_group, f"it_{suffix}"),
+                    "INSERT IGNORE INTO consumed_events "
+                    "(consumer_group, event_id, topic, event_type, consumed_at) "
+                    "VALUES (%s, %s, %s, 'job.created', NOW(6))",
+                    (consumer_group, event_id, TOPIC),
                 )
 
-            expected_types = ["INSERT", "UPDATE", "DELETE"]
             seen: list[dict] = []
-            loopback: list[dict] = []
             deadline = asyncio.get_running_loop().time() + 20
             while asyncio.get_running_loop().time() < deadline:
                 batches = await consumer.getmany(timeout_ms=500)
                 for records in batches.values():
                     for record in records:
                         msg = json.loads(record.value)
-                        table = msg.get("table")
-                        rows = msg.get("data") or []
-                        if table in {"mysql_advisory_locks", "cdc_consumed_events"}:
-                            loopback.append(msg)
-                            continue
-                        if table != "jobs":
-                            continue
-                        if rows and any(
-                            row.get("job_id") == job_id for row in rows
-                        ):
+                        if msg.get("event_id") == event_id:
                             seen.append(
                                 {
                                     "key": record.key.decode()
                                     if isinstance(record.key, bytes)
                                     else record.key,
-                                    "partition": record.partition,
                                     "topic": record.topic,
                                     "msg": msg,
                                 }
                             )
-                if len(seen) >= 3:
+                if seen:
                     break
-            # Give the adapter extra time to emit any unwanted loopback event.
-            if len(seen) >= 3:
-                for _ in range(4):
-                    batches = await consumer.getmany(timeout_ms=500)
-                    for records in batches.values():
-                        for record in records:
-                            msg = json.loads(record.value)
-                            table = msg.get("table")
-                            rows = msg.get("data") or []
-                            if table in {"mysql_advisory_locks", "cdc_consumed_events"}:
-                                loopback.append(msg)
-                            elif table == "jobs" and any(
-                                row.get("job_id") == job_id for row in rows
-                            ) and len(seen) < 4:
-                                seen.append(
-                                    {
-                                        "key": record.key.decode()
-                                        if isinstance(record.key, bytes)
-                                        else record.key,
-                                        "partition": record.partition,
-                                        "topic": record.topic,
-                                        "msg": msg,
-                                    }
-                                )
 
-            assert loopback == []
-            assert [item["msg"]["type"] for item in seen] == expected_types
-            assert all(item["topic"] == TOPIC for item in seen)
-            assert all(item["key"] == job_id for item in seen)
-            assert len({item["partition"] for item in seen}) == 1
-            for item in seen:
-                msg = item["msg"]
-                assert msg["database"] == os.environ.get(
-                    "ARTIFEX_TEST_CANAL_DB", "artifex"
-                )
-                assert msg["table"] == "jobs"
-                assert msg["pkNames"] == ["job_id"]
-                assert msg["isDdl"] is False
-                assert isinstance(msg["id"], int)
-                assert msg["es"] is not None
-                assert isinstance(msg["data"], list) and msg["data"]
-            updated = seen[1]["msg"]["data"][0]
-            assert updated["normalized_name"] == "canal probe updated"
-            assert updated["job_id"] == job_id
+            # Extra quiet window to verify UPDATE/consumed_events caused zero duplicate emissions
+            for _ in range(4):
+                batches = await consumer.getmany(timeout_ms=500)
+                for records in batches.values():
+                    for record in records:
+                        msg = json.loads(record.value)
+                        if msg.get("event_id") == event_id:
+                            seen.append({"key": record.key, "topic": record.topic, "msg": msg})
+
+            assert len(seen) == 1
+            emitted = seen[0]
+            assert emitted["topic"] == TOPIC
+            assert emitted["key"] == job_id
+            assert emitted["msg"]["workspace_id"] == ws_id
+            assert emitted["msg"]["aggregate_type"] == "job"
+            assert emitted["msg"]["aggregate_id"] == job_id
+            assert emitted["msg"]["event_type"] == "job.created"
+            assert emitted["msg"]["payload"]["job_id"] == job_id
         finally:
             await consumer.stop()
             with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM jobs WHERE job_id=%s", (job_id,))
+                cursor.execute("DELETE FROM outbox_events WHERE event_id=%s", (event_id,))
                 cursor.execute(
-                    "DELETE FROM mysql_advisory_locks WHERE lock_key=%s",
-                    (lock_key,),
-                )
-                cursor.execute(
-                    "DELETE FROM cdc_consumed_events WHERE consumer_group=%s",
+                    "DELETE FROM consumed_events WHERE consumer_group=%s",
                     (consumer_group,),
                 )
             connection.close()

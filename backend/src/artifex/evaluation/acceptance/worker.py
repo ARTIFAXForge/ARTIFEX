@@ -24,7 +24,7 @@ from uuid import uuid4
 
 from loguru import logger
 
-from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_any_event
 from artifex.core.settings import Settings
 from artifex.evaluation.acceptance.runner import (
     AcceptancePhaseProgress,
@@ -86,6 +86,12 @@ class EvaluationAcceptanceWorker:
             f"{uuid4().hex[:8]}"
         )
         self._stop_event = asyncio.Event()
+        self._wakeup_event = asyncio.Event()
+
+    def notify_work_available(self) -> None:
+        wakeup = getattr(self, "_wakeup_event", None)
+        if wakeup is not None:
+            wakeup.set()
 
     async def run(self) -> None:
         logger.info(
@@ -101,7 +107,11 @@ class EvaluationAcceptanceWorker:
                     logger.exception("Evaluation acceptance worker iteration failed")
                     processed = False
                 if not processed:
-                    await wait_for_event(self._stop_event, timeout=self._poll_interval)
+                    await wait_for_any_event(
+                        self._stop_event,
+                        getattr(self, "_wakeup_event", None),
+                        timeout=self._poll_interval,
+                    )
         finally:
             logger.info("Evaluation acceptance worker stopped")
 

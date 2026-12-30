@@ -542,12 +542,14 @@ class Settings(BaseSettings):
     qdrant_bm25_vector_name: str = "bm25"
     qdrant_dense_vector_name: str = "dense"
 
-    # Apache Kafka (KRaft) CDC & Async Task Event Bus
+    # Apache Kafka (KRaft) Unified Outbox Event Bus (fed by Canal Outbox Event Router)
     kafka_enabled: bool = True
     kafka_bootstrap_servers: str = "localhost:9092"
-    kafka_binlog_topic: str = "artifex.canal.binlog"
+    kafka_catalog_events_topic: str = "artifex.events.catalog"
+    kafka_task_events_topic: str = "artifex.events.tasks"
+    kafka_dlq_topic: str = "artifex.events.DLQ"
     kafka_qdrant_consumer_group: str = "artifex-qdrant-indexer"
-    kafka_qdrant_dlq_topic: str = "artifex.qdrant.indexer.DLQ"
+    kafka_task_consumer_group: str = "artifex-python-task-dispatcher"
     kafka_qdrant_batch_size: int = Field(default=64, ge=1, le=512)
 
     # Embedding provider: OpenAI-compatible HTTP or local SentenceTransformer.

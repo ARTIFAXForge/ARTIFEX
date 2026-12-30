@@ -83,6 +83,13 @@
             <version>${neo4j-driver.version}</version>
         </dependency>
 
+        <!-- BouncyCastle Argon2id (PHC-compatible with Python cryptography Argon2id) -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>1.79</version>
+        </dependency>
+
         <!-- Resilience4j for Python AI Worker calls -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>

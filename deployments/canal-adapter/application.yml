@@ -8,8 +8,10 @@ spring:
     default-property-inclusion: non_null
 
 canal.conf:
-  # Upstream: Canal Server over TCP (:11111). Canal Adapter consumes the binlog
-  # stream and publishes FlatMessage JSON to Kafka through the bundled plugin.
+  # Upstream: Canal Server over TCP (:11111) streaming artifex.outbox_events INSERTs.
+  # Canal Adapter runs in `outbox_router` mode: each inserted outbox row is transformed
+  # into a clean domain event JSON envelope and published synchronously to its target
+  # Kafka topic (artifex.events.{catalog,tasks,matching,audit}) keyed by aggregate_id.
   mode: tcp
   flatMessage: true
   zookeeperHosts:
@@ -30,27 +32,16 @@ canal.conf:
   canalAdapters:
     - instance: artifex
       groups:
-        - groupId: g_artifex_kafka_sink
+        - groupId: g_artifex_outbox_router
           outerAdapters:
             - name: kafka
-              key: artifex_kafka_bus
+              key: artifex_kafka_outbox_router
               properties:
                 bootstrap.servers: kafka:9092
-                topic: artifex.canal.binlog
+                outboxTable: outbox_events
+                topic: artifex.events.catalog
                 acks: all
                 enable.idempotence: true
                 retries: 2147483647
                 linger.ms: 5
                 send.timeout.ms: 120000
-                partitionHash: >-
-                  artifex\.jobs:job_id,
-                  artifex\.job_versions:job_id,
-                  artifex\.job_version_skills:job_version_id,
-                  artifex\.skills:skill_id,
-                  artifex\.occupation_fields:code,
-                  artifex\.import_tasks:task_id,
-                  artifex\.evidences:evidence_id,
-                  artifex\.entity_evidences:evidence_id,
-                  artifex\.knowledge_documents:document_id,
-                  artifex\.knowledge_versions:document_id,
-                  artifex\.evaluation_runs:run_id

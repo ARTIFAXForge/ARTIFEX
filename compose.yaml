@@ -49,12 +49,14 @@ x-backend-environment: &backend-environment
   ARTIFEX_QDRANT_HTTPS: "false"
   ARTIFEX_QDRANT_SPARSE_BM25_ENABLED: "true"
   ARTIFEX_QDRANT_BM25_MODEL: "Qdrant/bm25"
-  # Apache Kafka (KRaft) CDC & Async Task Event Bus (Qdrant Indexer Consumer Group)
+  # Apache Kafka (KRaft) Unified Outbox Event Bus (fed by Canal Outbox Event Router)
   ARTIFEX_KAFKA_ENABLED: ${ARTIFEX_KAFKA_ENABLED:-true}
   ARTIFEX_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-  ARTIFEX_KAFKA_BINLOG_TOPIC: artifex.canal.binlog
+  ARTIFEX_KAFKA_CATALOG_EVENTS_TOPIC: artifex.events.catalog
+  ARTIFEX_KAFKA_TASK_EVENTS_TOPIC: artifex.events.tasks
+  ARTIFEX_KAFKA_DLQ_TOPIC: artifex.events.DLQ
   ARTIFEX_KAFKA_QDRANT_CONSUMER_GROUP: artifex-qdrant-indexer
-  ARTIFEX_KAFKA_QDRANT_DLQ_TOPIC: artifex.qdrant.indexer.DLQ
+  ARTIFEX_KAFKA_TASK_CONSUMER_GROUP: artifex-python-task-dispatcher
   ARTIFEX_EMBEDDING_ENABLED: ${ARTIFEX_EMBEDDING_ENABLED:-true}
   ARTIFEX_EMBEDDING_BACKEND: openai
   ARTIFEX_EMBEDDING_BASE_URL: http://embedding:80/v1
@@ -369,10 +371,12 @@ services:
       ARTIFEX_REDIS_PORT: "6379"
       ARTIFEX_KAFKA_ENABLED: "true"
       ARTIFEX_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      ARTIFEX_KAFKA_BINLOG_TOPIC: artifex.canal.binlog
-          ARTIFEX_KAFKA_DLQ_TOPIC: artifex.canal.binlog.DLQ
-      ARTIFEX_KAFKA_CONSUMER_GROUP: artifex-cdc-aggregator
-      ARTIFEX_CDC_ENABLED: "true"
+      ARTIFEX_KAFKA_CATALOG_EVENTS_TOPIC: artifex.events.catalog
+      ARTIFEX_KAFKA_TASK_EVENTS_TOPIC: artifex.events.tasks
+      ARTIFEX_KAFKA_MATCHING_EVENTS_TOPIC: artifex.events.matching
+      ARTIFEX_KAFKA_AUDIT_EVENTS_TOPIC: artifex.events.audit
+      ARTIFEX_KAFKA_DLQ_TOPIC: artifex.events.DLQ
+      ARTIFEX_KAFKA_CONSUMER_GROUP: artifex-java-event-consumer
       ARTIFEX_NEO4J_ENABLED: "true"
       ARTIFEX_NEO4J_URI: bolt://neo4j:7687
       ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
