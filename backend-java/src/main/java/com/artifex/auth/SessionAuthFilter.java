@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -29,8 +30,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Lightweight session authentication filter compatible with ARTIFEX Python auth_sessions,
- * X-Workspace-ID header, short-TTL Redis session caching, and ARTIFEX_AUTH_MODE=dev_auto_login.
+ * Session, Workspace API Key, and dev_auto_login authentication filter compatible
+ * with ARTIFEX auth_sessions, workspace_api_keys, X-Workspace-ID, and CSRF checks.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -60,7 +61,13 @@ public class SessionAuthFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return path.startsWith("/actuator")
                 || path.equals("/api/v1/health")
-                || path.equals("/api/v1/health/java");
+                || path.equals("/api/v1/health/java")
+                || path.equals("/api/v1/auth/methods")
+                || path.equals("/api/v1/auth/login")
+                || path.equals("/api/v1/auth/invitations/accept")
+                || path.equals("/api/v1/auth/invite-links/preview")
+                || path.equals("/api/v1/auth/invite-links/join")
+                || (path.startsWith("/api/v1/auth/sso/") && (path.endsWith("/authorize") || path.endsWith("/callback")));
     }
 
     @Override
@@ -70,9 +77,31 @@ public class SessionAuthFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         try {
-            String rawCookie = extractSessionCookie(request);
+            String path = request.getRequestURI();
+            boolean userLevelEndpoint = isUserLevelEndpoint(path);
             String requestedWorkspace = request.getHeader("X-Workspace-ID");
 
+            // 1. Bearer Workspace API Key authentication
+            String bearer = extractBearerToken(request);
+            if (bearer != null) {
+                Optional<SessionPrincipal> apiKeyPrincipal = authenticateApiKey(bearer, requestedWorkspace);
+                if (apiKeyPrincipal.isEmpty()) {
+                    writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED", "API Key 无效或已失效");
+                    return;
+                }
+                SessionPrincipal resolved = apiKeyPrincipal.get();
+                if (resolved.workspaceId() == null || resolved.workspaceId().isBlank()) {
+                    writeError(response, HttpServletResponse.SC_FORBIDDEN, "WORKSPACE_FORBIDDEN", "当前 API Key 无权访问指定 Workspace");
+                    return;
+                }
+                WorkspaceContext.setPrincipal(resolved);
+                WorkspaceContext.setWorkspaceId(resolved.workspaceId());
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            // 2. Session cookie authentication
+            String rawCookie = extractSessionCookie(request);
             if (rawCookie != null && !rawCookie.isBlank()) {
                 Optional<SessionPrincipal> principal = authenticateSessionCookie(
                         request, rawCookie, requestedWorkspace
@@ -82,16 +111,19 @@ public class SessionAuthFilter extends OncePerRequestFilter {
                     return;
                 }
                 SessionPrincipal resolved = principal.get();
-                if (resolved.workspaceId() == null || resolved.workspaceId().isBlank()) {
+                if (!userLevelEndpoint && (resolved.workspaceId() == null || resolved.workspaceId().isBlank())) {
                     writeError(response, HttpServletResponse.SC_FORBIDDEN, "WORKSPACE_FORBIDDEN", "当前账号无权访问指定 Workspace");
                     return;
                 }
                 WorkspaceContext.setPrincipal(resolved);
-                WorkspaceContext.setWorkspaceId(resolved.workspaceId());
+                if (resolved.workspaceId() != null && !resolved.workspaceId().isBlank()) {
+                    WorkspaceContext.setWorkspaceId(resolved.workspaceId());
+                }
                 filterChain.doFilter(request, response);
                 return;
             }
 
+            // 3. Development auto-login mode
             if ("dev_auto_login".equalsIgnoreCase(properties.auth().mode())) {
                 String workspaceId = (requestedWorkspace != null && !requestedWorkspace.isBlank())
                         ? requestedWorkspace.trim()
@@ -116,6 +148,53 @@ public class SessionAuthFilter extends OncePerRequestFilter {
         } finally {
             WorkspaceContext.clear();
         }
+    }
+
+    private static boolean isUserLevelEndpoint(String path) {
+        return path.startsWith("/api/v1/auth/")
+                || path.startsWith("/api/v1/users/me")
+                || path.startsWith("/api/v1/organizations")
+                || path.startsWith("/api/v1/workspaces");
+    }
+
+    private Optional<SessionPrincipal> authenticateApiKey(String rawToken, String requestedWorkspace) {
+        String tokenHash = sha256Hex(rawToken);
+        Optional<AuthSessionRepository.ApiKeyRecord> opt = sessionRepository.findApiKeyByTokenHash(tokenHash);
+        if (opt.isEmpty()) {
+            return Optional.empty();
+        }
+        AuthSessionRepository.ApiKeyRecord rec = opt.get();
+        if (rec.revokedAt() != null || (rec.expiresAt() != null && !rec.expiresAt().isAfter(Instant.now()))) {
+            return Optional.empty();
+        }
+        if (requestedWorkspace != null && !requestedWorkspace.isBlank()
+                && !requestedWorkspace.trim().equals(rec.workspaceId())) {
+            return Optional.of(new SessionPrincipal(
+                    "api_key",
+                    null,
+                    "api_key:" + rec.apiKeyId(),
+                    null,
+                    null,
+                    rec.role(),
+                    false,
+                    rec.expiresAt()
+            ));
+        }
+        try {
+            sessionRepository.touchApiKeyLastUsed(rec.apiKeyId());
+        } catch (Exception ignored) {
+            // best effort
+        }
+        return Optional.of(new SessionPrincipal(
+                "api_key",
+                null,
+                "api_key:" + rec.apiKeyId(),
+                null,
+                rec.workspaceId(),
+                rec.role(),
+                false,
+                rec.expiresAt()
+        ));
     }
 
     private Optional<SessionPrincipal> authenticateSessionCookie(
@@ -157,7 +236,20 @@ public class SessionAuthFilter extends OncePerRequestFilter {
         String workspaceId = (requestedWorkspace != null && !requestedWorkspace.isBlank())
                 ? requestedWorkspace.trim()
                 : sessionRepository.findDefaultWorkspaceForUser(record.userId())
-                .orElse(properties.auth().devWorkspaceId());
+                .orElse(null);
+
+        if (workspaceId == null) {
+            return Optional.of(new SessionPrincipal(
+                    "session",
+                    record.userId(),
+                    "user:" + record.userId(),
+                    record.sessionId(),
+                    null,
+                    null,
+                    record.bootstrapRestricted(),
+                    record.expiresAt()
+            ));
+        }
 
         Optional<String> role = sessionRepository.findWorkspaceRole(record.userId(), workspaceId);
         if (role.isEmpty()) {
@@ -183,6 +275,15 @@ public class SessionAuthFilter extends OncePerRequestFilter {
                 record.bootstrapRestricted(),
                 record.expiresAt()
         ));
+    }
+
+    private String extractBearerToken(HttpServletRequest request) {
+        String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            String token = auth.substring(7).trim();
+            return token.isEmpty() ? null : token;
+        }
+        return null;
     }
 
     private String extractSessionCookie(HttpServletRequest request) {

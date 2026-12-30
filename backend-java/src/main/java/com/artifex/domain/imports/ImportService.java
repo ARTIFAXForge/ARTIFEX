@@ -2,9 +2,11 @@ package com.artifex.domain.imports;
 
 import com.artifex.auth.SessionAuthFilter;
 import com.artifex.auth.SessionPrincipal;
+import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.context.WorkspaceContext;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -308,6 +311,189 @@ public class ImportService {
                 pageParams.toArray()
         );
         return PageResult.of(rows, page, pageSize, safeTotal);
+    }
+
+    public Map<String, Object> getTask(String taskId) {
+        WorkspacePermissions.require(WorkspacePermissions.DATA_READ);
+        String workspaceId = WorkspaceContext.requireWorkspaceId();
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                """
+                SELECT task_id, source_id, status, accepted_count, rejected_count,
+                       processed_count, failed_count, progress, message, origin,
+                       review_status, discovery_run_id, discovery_run_count,
+                       reviewed_by_actor_id, reviewed_at, created_at, updated_at
+                FROM import_tasks
+                WHERE workspace_id = ? AND task_id = ? AND deleted_at IS NULL
+                LIMIT 1
+                """,
+                workspaceId,
+                taskId
+        );
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "IMPORT_TASK_NOT_FOUND", "导入任务不存在");
+        }
+        Map<String, Object> row = rows.getFirst();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("accepted_count", row.get("accepted_count"));
+        result.put("rejected_count", row.get("rejected_count"));
+        result.put("processed_count", row.get("processed_count"));
+        result.put("failed_count", row.get("failed_count"));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("task_id", row.get("task_id"));
+        out.put("task_type", "import_job_postings");
+        out.put("status", row.get("status"));
+        out.put("progress", row.get("progress") instanceof BigDecimal bd ? bd.doubleValue() : row.get("progress"));
+        if (row.get("message") != null) {
+            out.put("message", row.get("message"));
+        }
+        out.put("result", result);
+        out.put("created_at", row.get("created_at"));
+        out.put("updated_at", row.get("updated_at"));
+        out.put("origin", row.get("origin") == null ? "manual" : row.get("origin"));
+        out.put("review_status", row.get("review_status") == null ? "not_required" : row.get("review_status"));
+        if (row.get("discovery_run_id") != null) {
+            out.put("discovery_run_id", row.get("discovery_run_id"));
+        }
+        out.put("discovery_run_count", row.get("discovery_run_count") == null ? 0 : row.get("discovery_run_count"));
+        if (row.get("reviewed_by_actor_id") != null) {
+            out.put("reviewed_by_actor_id", row.get("reviewed_by_actor_id"));
+        }
+        if (row.get("reviewed_at") != null) {
+            out.put("reviewed_at", row.get("reviewed_at"));
+        }
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> clearTaskHistory() {
+        WorkspacePermissions.require(WorkspacePermissions.DATA_MANAGE);
+        String workspaceId = WorkspaceContext.requireWorkspaceId();
+        Instant deletedAt = Instant.now();
+        int deletedCount = jdbcTemplate.update(
+                """
+                UPDATE import_tasks
+                SET deleted_at = ?, updated_at = NOW()
+                WHERE workspace_id = ? AND deleted_at IS NULL
+                """,
+                Timestamp.from(deletedAt),
+                workspaceId
+        );
+        return Map.of(
+                "deleted_count", deletedCount,
+                "deleted_at", deletedAt
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> rerunTask(String taskId) {
+        return createReplayTask(taskId, false);
+    }
+
+    @Transactional
+    public Map<String, Object> retryFailedTask(String taskId) {
+        return createReplayTask(taskId, true);
+    }
+
+    private Map<String, Object> createReplayTask(String taskId, boolean failedOnly) {
+        WorkspacePermissions.require(WorkspacePermissions.DATA_MANAGE);
+        String workspaceId = WorkspaceContext.requireWorkspaceId();
+        List<Map<String, Object>> tasks = jdbcTemplate.queryForList(
+                """
+                SELECT task_id, source_id, status
+                FROM import_tasks
+                WHERE workspace_id = ? AND task_id = ? AND deleted_at IS NULL
+                LIMIT 1
+                """,
+                workspaceId,
+                taskId
+        );
+        if (tasks.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "IMPORT_TASK_NOT_FOUND", "导入任务不存在");
+        }
+        Map<String, Object> sourceTask = tasks.getFirst();
+        String sourceStatus = String.valueOf(sourceTask.get("status"));
+        if (!Set.of("succeeded", "failed", "cancelled").contains(sourceStatus)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "IMPORT_TASK_NOT_RERUNNABLE",
+                    failedOnly ? "导入任务尚未结束，不能重试失败条目" : "导入任务尚未结束，不能重新运行"
+            );
+        }
+
+        StringBuilder itemSql = new StringBuilder("""
+                SELECT i.raw_posting_id, i.external_id
+                FROM import_task_items i
+                JOIN raw_job_postings r
+                  ON r.workspace_id = i.workspace_id
+                 AND r.raw_posting_id = i.raw_posting_id
+                WHERE i.workspace_id = ?
+                  AND i.task_id = ?
+                """);
+        List<Object> params = new ArrayList<>(List.of(workspaceId, taskId));
+        if (failedOnly) {
+            itemSql.append(" AND i.status = 'failed' ");
+        }
+        itemSql.append(" ORDER BY i.item_id ASC ");
+
+        List<Map<String, Object>> sourceItems = jdbcTemplate.queryForList(itemSql.toString(), params.toArray());
+        if (sourceItems.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "IMPORT_TASK_NOT_RERUNNABLE",
+                    failedOnly ? "导入任务没有可重试的失败岗位数据" : "导入任务没有可重新运行的岗位数据"
+            );
+        }
+
+        String newTaskId = "task_import_" + UUID.randomUUID().toString().replace("-", "");
+        String message = failedOnly
+                ? "由历史运行仅重试失败条目，等待 LLM 岗位结构化抽取"
+                : "由历史运行重新执行，等待 LLM 岗位结构化抽取";
+
+        try {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO import_tasks (
+                        task_id, workspace_id, source_id, status,
+                        accepted_count, rejected_count, processed_count, failed_count,
+                        progress, message, origin, review_status, discovery_run_count, attempt_count,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, 'pending', ?, 0, 0, 0, 0, ?, 'manual', 'not_required', 0, 0, NOW(), NOW())
+                    """,
+                    newTaskId,
+                    workspaceId,
+                    sourceTask.get("source_id"),
+                    sourceItems.size(),
+                    message
+            );
+            for (Map<String, Object> item : sourceItems) {
+                jdbcTemplate.update(
+                        """
+                        INSERT INTO import_task_items (
+                            task_id, workspace_id, raw_posting_id, external_id, status, attempt_count,
+                            created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, 'accepted', 0, NOW(), NOW())
+                        """,
+                        newTaskId,
+                        workspaceId,
+                        item.get("raw_posting_id"),
+                        item.get("external_id")
+                );
+            }
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "IMPORT_CONFLICT",
+                    failedOnly ? "失败条目重试任务创建失败，请重试" : "重新运行任务创建失败，请重试"
+            );
+        }
+
+        return Map.of(
+                "task_id", newTaskId,
+                "status", ImportStateMachine.PENDING,
+                "accepted_count", sourceItems.size(),
+                "rejected_count", 0
+        );
     }
 
     private static String deriveTitle(String rawText) {

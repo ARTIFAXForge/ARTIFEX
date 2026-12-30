@@ -243,6 +243,33 @@ public class MatchingService {
         );
     }
 
+    public Map<String, Object> unarchiveMatch(String matchId) {
+        String workspaceId = WorkspaceContext.requireWorkspaceId();
+        Integer exists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM match_results WHERE workspace_id = ? AND match_id = ?",
+                Integer.class,
+                workspaceId,
+                matchId
+        );
+        if (exists == null || exists == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "MATCH_NOT_FOUND", "匹配记录不存在");
+        }
+        jdbcTemplate.update(
+                """
+                UPDATE match_results
+                SET archived_at = NULL, updated_at = NOW()
+                WHERE workspace_id = ? AND match_id = ?
+                """,
+                workspaceId,
+                matchId
+        );
+        return Map.of(
+                "resource_type", "match",
+                "resource_id", matchId,
+                "status", "active"
+        );
+    }
+
     private Map<String, Object> computeAndPersistDeterministicMatch(
             String workspaceId,
             CreateMatchRequest request,
