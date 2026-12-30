@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from artifex.core.outbox import emit_outbox_event
 from artifex.llm import LLMUsageAccumulator, StructuredLLMRuntime
 from artifex.llm.prompts import (
     DYNAMIC_KNOWLEDGE_EXTRACTION_INSTRUCTIONS,
@@ -356,6 +357,21 @@ class PostgresVersionedKnowledgeStore:
         for item in evidence_rows:
             self._repository.add_evidence(item)
         await self._repository.flush()
+        session = getattr(self._repository, "_session", None)
+        if session is not None and hasattr(session, "execute"):
+            await emit_outbox_event(
+                session,
+                workspace_id=workspace_id,
+                topic="artifex.events.catalog",
+                event_type="knowledge_document.upserted",
+                aggregate_type="knowledge_document",
+                aggregate_id=knowledge_document.document_id,
+                payload={
+                    "document_id": knowledge_document.document_id,
+                    "version_id": version.version_id,
+                    "evidence_count": len(evidence_rows),
+                },
+            )
         return PersistedDynamicKnowledge(
             version=version,
             entities=entities,

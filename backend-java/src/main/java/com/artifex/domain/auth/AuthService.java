@@ -8,6 +8,7 @@ import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.cache.CacheKeys;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.config.ArtifexProperties;
+import com.artifex.outbox.OutboxPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,17 +56,20 @@ public class AuthService {
     private final JdbcTemplate jdbcTemplate;
     private final Argon2idPasswordHasher passwordHasher;
     private final ArtifexCacheService cacheService;
+    private final OutboxPublisher outboxPublisher;
     private final ArtifexProperties properties;
 
     public AuthService(
             JdbcTemplate jdbcTemplate,
             Argon2idPasswordHasher passwordHasher,
             ArtifexCacheService cacheService,
+            OutboxPublisher outboxPublisher,
             ArtifexProperties properties
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.passwordHasher = passwordHasher;
         this.cacheService = cacheService;
+        this.outboxPublisher = outboxPublisher;
         this.properties = properties;
     }
 
@@ -192,6 +196,13 @@ public class AuthService {
                 bootstrapRestricted
         );
         writeAuthAudit(userId, "login", "succeeded", "password", "local", requestId, clientIp, userAgent, null);
+        outboxPublisher.publishAudit(
+                properties.auth().devWorkspaceId(),
+                "auth.login_succeeded",
+                "user",
+                userId,
+                Map.of("user_id", userId, "auth_method", "password")
+        );
         return issued;
     }
 

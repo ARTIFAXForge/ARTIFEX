@@ -7,6 +7,7 @@ import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -33,15 +34,18 @@ public class ExtractionService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ArtifexCacheService cacheService;
+    private final OutboxPublisher outboxPublisher;
     private final ObjectMapper objectMapper;
 
     public ExtractionService(
             JdbcTemplate jdbcTemplate,
             ArtifexCacheService cacheService,
+            OutboxPublisher outboxPublisher,
             ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.cacheService = cacheService;
+        this.outboxPublisher = outboxPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -453,6 +457,18 @@ public class ExtractionService {
         respMap.put("current", revData);
         respMap.put("revision", revData);
         saveIdempotency(workspaceId, jobId, idempotencyKey.trim(), requestDigest, newRevisionId, true, respMap);
+        outboxPublisher.publishTask(
+                workspaceId,
+                restoredFromRevisionId != null ? "extraction.revision_restored" : "extraction.revision_created",
+                "job",
+                jobId,
+                Map.of(
+                        "job_id", jobId,
+                        "revision_id", newRevisionId,
+                        "revision_no", nextNo,
+                        "quality_status", "pending"
+                )
+        );
         cacheService.evictJobCaches(workspaceId, jobId);
 
         return new RevisionMutationOutcome(true, revData, revData, nextNo);

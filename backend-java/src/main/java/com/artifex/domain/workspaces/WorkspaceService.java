@@ -6,6 +6,7 @@ import com.artifex.auth.SessionPrincipal;
 import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -39,15 +40,18 @@ public class WorkspaceService {
 
     private final JdbcTemplate jdbcTemplate;
     private final Argon2idPasswordHasher hasher;
+    private final OutboxPublisher outboxPublisher;
     private final ObjectMapper objectMapper;
 
     public WorkspaceService(
             JdbcTemplate jdbcTemplate,
             Argon2idPasswordHasher hasher,
+            OutboxPublisher outboxPublisher,
             ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.hasher = hasher;
+        this.outboxPublisher = outboxPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -170,6 +174,13 @@ public class WorkspaceService {
         }
 
         writeOrgAudit(orgId, principal.actorId(), "organization.create", null, Map.of("name", cleanOrgName), requestId);
+        outboxPublisher.publishAudit(
+                wsId,
+                "organization.created",
+                "organization",
+                orgId,
+                Map.of("organization_id", orgId, "default_workspace_id", wsId, "name", cleanOrgName)
+        );
 
         return Map.of(
                 "organization", getOrganization(orgId),
@@ -677,6 +688,14 @@ public class WorkspaceService {
                 """,
                 apiKeyId, workspaceId, name.trim(), prefix, SessionAuthFilter.sha256Hex(rawToken),
                 cleanRole, principal.userId(), expiresAt == null ? null : Timestamp.from(expiresAt)
+        );
+
+        outboxPublisher.publishAudit(
+                workspaceId,
+                "workspace.api_key_created",
+                "api_key",
+                apiKeyId,
+                Map.of("api_key_id", apiKeyId, "workspace_id", workspaceId, "role", cleanRole)
         );
 
         Map<String, Object> out = new LinkedHashMap<>();

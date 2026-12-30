@@ -38,12 +38,14 @@ from artifex.core.health import (
     HealthCheckService,
     format_health_report,
 )
+from artifex.core.kafka_task_consumer import KafkaTaskEventConsumer
 from artifex.core.logging import configure_logging
 from artifex.core.middleware import (
     RequestIdMiddleware,
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.storage.postgres import AsyncSessionFactory
 from artifex.evaluation.acceptance.worker import EvaluationAcceptanceWorker
 from artifex.rag.reranker import RerankerProvider
 from artifex.graph.projection_worker import GraphProjectionWorker
@@ -74,6 +76,7 @@ async def lifespan(
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
     evidence_projection_worker: EvidenceProjectionWorker | None = None
+    kafka_task_consumer: KafkaTaskEventConsumer | None = None
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
@@ -290,6 +293,21 @@ async def lifespan(
                         name="artifex-evidence-projection-worker",
                     )
                 )
+            if getattr(settings, "kafka_enabled", False):
+                session_factory = await container.get(AsyncSessionFactory)
+                kafka_task_consumer = KafkaTaskEventConsumer(
+                    session_factory,
+                    settings,
+                    on_import_work=import_worker.notify_work_available,
+                    on_resume_work=resume_worker.notify_work_available,
+                    on_evaluation_work=evaluation_acceptance_worker.notify_work_available,
+                )
+                worker_tasks.append(
+                    asyncio.create_task(
+                        kafka_task_consumer.run(),
+                        name="artifex-kafka-task-event-consumer",
+                    )
+                )
             if role_capability_supplement_worker is not None:
                 worker_tasks.append(
                     asyncio.create_task(
@@ -332,6 +350,8 @@ async def lifespan(
                 graph_projection_worker.stop()
             if evidence_projection_worker is not None:
                 evidence_projection_worker.stop()
+            if kafka_task_consumer is not None:
+                kafka_task_consumer.stop()
             if resume_worker is not None:
                 resume_worker.stop()
             if status_refresh_worker is not None:

@@ -6,6 +6,7 @@ import com.artifex.common.api.PageResult;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
 import com.artifex.domain.jobs.JobDtos;
+import com.artifex.outbox.OutboxPublisher;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,15 +33,18 @@ public class SkillService {
     private final SkillMapper skillMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ArtifexCacheService cacheService;
+    private final OutboxPublisher outboxPublisher;
 
     public SkillService(
             SkillMapper skillMapper,
             JdbcTemplate jdbcTemplate,
-            ArtifexCacheService cacheService
+            ArtifexCacheService cacheService,
+            OutboxPublisher outboxPublisher
     ) {
         this.skillMapper = skillMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.cacheService = cacheService;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public record SkillItem(
@@ -212,6 +216,13 @@ public class SkillService {
             throw new ApiException(HttpStatus.CONFLICT, "SKILL_CONFLICT", "规范名称或别名已被其他技能占用");
         }
 
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "skill.created",
+                "skill",
+                skillId,
+                Map.of("skill_id", skillId, "name", name, "category", category)
+        );
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return Map.of("skill_id", skillId, "status", "published");
     }
@@ -233,6 +244,7 @@ public class SkillService {
                 workspaceId,
                 skillId
         );
+        outboxPublisher.publishCatalog(workspaceId, "skill.archived", "skill", skillId, Map.of("skill_id", skillId));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return Map.of(
                 "resource_type", "skill",
@@ -265,6 +277,7 @@ public class SkillService {
                 workspaceId,
                 skillId
         );
+        outboxPublisher.publishCatalog(workspaceId, "skill.unarchived", "skill", skillId, Map.of("skill_id", skillId));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return Map.of(
                 "resource_type", "skill",

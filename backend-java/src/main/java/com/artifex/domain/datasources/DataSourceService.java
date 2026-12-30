@@ -4,6 +4,7 @@ import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,10 +36,16 @@ public class DataSourceService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboxPublisher outboxPublisher;
 
-    public DataSourceService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public DataSourceService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            OutboxPublisher outboxPublisher
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public record EndpointInput(
@@ -143,6 +150,13 @@ public class DataSourceService {
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(HttpStatus.CONFLICT, "DATA_SOURCE_ALREADY_EXISTS", "同名且同类型的数据源已存在");
         }
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "data_source.created",
+                "data_source",
+                sourceId,
+                Map.of("source_id", sourceId, "name", input.name(), "source_type", input.sourceType())
+        );
         return loadById(workspaceId, sourceId);
     }
 
@@ -185,6 +199,13 @@ public class DataSourceService {
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(HttpStatus.CONFLICT, "DATA_SOURCE_ALREADY_EXISTS", "同名且同类型的数据源或入口已存在");
         }
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "data_source.updated",
+                "data_source",
+                sourceId,
+                Map.of("source_id", sourceId, "name", input.name(), "source_type", input.sourceType())
+        );
         return loadById(workspaceId, sourceId);
     }
 
@@ -274,6 +295,7 @@ public class DataSourceService {
                 workspaceId,
                 sourceId
         );
+        outboxPublisher.publishCatalog(workspaceId, "data_source.deleted", "data_source", sourceId, Map.of("source_id", sourceId));
     }
 
     // -------------------------------------------------------------------------

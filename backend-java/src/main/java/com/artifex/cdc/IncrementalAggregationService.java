@@ -166,7 +166,7 @@ public class IncrementalAggregationService {
         if (applied > 0 || kafkaOffset >= 0) {
             checkpointRepository.upsertCheckpoint(
                     consumerGroup,
-                    topic == null ? properties.kafka().binlogTopic() : topic,
+                    topic == null ? properties.kafka().catalogEventsTopic() : topic,
                     partitionId,
                     Math.max(0L, kafkaOffset),
                     message.logfileName(),

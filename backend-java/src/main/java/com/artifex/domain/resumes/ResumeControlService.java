@@ -4,6 +4,7 @@ import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -28,10 +29,16 @@ public class ResumeControlService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboxPublisher outboxPublisher;
 
-    public ResumeControlService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public ResumeControlService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            OutboxPublisher outboxPublisher
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public PageResult<Map<String, Object>> listResumes(
@@ -231,6 +238,13 @@ public class ResumeControlService {
         if (updated == 0) {
             throw new ApiException(HttpStatus.CONFLICT, "RESUME_NOT_CANCELLABLE", "当前没有可取消的解析任务");
         }
+        outboxPublisher.publishTask(
+                workspaceId,
+                "resume.cancelled",
+                "resume",
+                resumeId,
+                Map.of("resume_id", resumeId)
+        );
         return Map.of("resume_id", resumeId, "status", "cancelled", "workflow_disposition", "active");
     }
 
@@ -328,6 +342,13 @@ public class ResumeControlService {
                 "UPDATE resumes SET workflow_disposition = 'active', updated_at = NOW() WHERE workspace_id = ? AND resume_id = ?",
                 workspaceId, resumeId
         );
+        outboxPublisher.publishTask(
+                workspaceId,
+                "resume.retry_requested",
+                "resume",
+                resumeId,
+                Map.of("resume_id", resumeId, "parse_run_id", newRunId, "run_no", nextRunNo)
+        );
         return Map.of(
                 "resume_id", resumeId,
                 "parse_run_id", newRunId,
@@ -405,6 +426,13 @@ public class ResumeControlService {
                 "DELETE FROM resumes WHERE workspace_id = ? AND resume_id = ?",
                 workspaceId,
                 resumeId
+        );
+        outboxPublisher.publishTask(
+                workspaceId,
+                "resume.file_cleanup_requested",
+                "resume",
+                resumeId,
+                Map.of("resume_id", resumeId, "object_key_count", objectKeys.size())
         );
     }
 

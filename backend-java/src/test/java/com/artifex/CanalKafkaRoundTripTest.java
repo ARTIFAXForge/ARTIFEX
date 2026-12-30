@@ -13,9 +13,11 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Verifies real Spring Kafka listener (CanalKafkaCdcConsumer) with MANUAL_IMMEDIATE ACK
- * consuming Canal FlatMessage JSON from artifex.canal.binlog into MySQL 8.4 incremental
- * aggregation tables & cdc_consumer_checkpoints.
+ * Verifies Plan B (Canal Outbox Event Router -> Unified 5-Topic Kafka Bus):
+ * Spring Kafka listener (OutboxDomainEventConsumer) with MANUAL_IMMEDIATE ACK
+ * consumes Canal Outbox Router snake_case domain events from artifex.events.catalog
+ * and artifex.events.tasks, marks outbox_events processed, enforces consumed_events
+ * idempotency, and refreshes MySQL 8.4 workspace aggregation projections.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -23,13 +25,23 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "artifex.redis.enabled=false",
                 "artifex.neo4j.enabled=false",
                 "artifex.kafka.enabled=true",
+                "artifex.outbox.relay-enabled=false",
                 "artifex.cdc.target-database=artifex",
                 "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
-                "spring.kafka.consumer.group-id=artifex-cdc-it-embedded",
-                "artifex.kafka.consumer-group=artifex-cdc-it-embedded"
+                "spring.kafka.consumer.group-id=artifex-outbox-router-it",
+                "artifex.kafka.consumer-group=artifex-outbox-router-it"
         }
 )
-@EmbeddedKafka(partitions = 1, topics = {"artifex.canal.binlog", "artifex.canal.binlog.DLQ"})
+@EmbeddedKafka(
+        partitions = 1,
+        topics = {
+                "artifex.events.catalog",
+                "artifex.events.tasks",
+                "artifex.events.matching",
+                "artifex.events.audit",
+                "artifex.events.DLQ"
+        }
+)
 class CanalKafkaRoundTripTest {
 
     @Autowired
@@ -39,59 +51,87 @@ class CanalKafkaRoundTripTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void canalFlatMessageFlowsThroughKafkaIntoMysqlIncrementalAggregationAndCheckpoint() throws Exception {
-        String ws = "ws_kafka_it_" + UUID.randomUUID().toString().substring(0, 8);
-        long pos = 700000L + (System.nanoTime() % 100000L);
-        String payload = """
-                {
-                  "id": 777,
-                  "database": "artifex",
-                  "table": "jobs",
-                  "type": "INSERT",
-                  "es": 1735291000000,
-                  "ts": 1735291000020,
-                  "isDdl": false,
-                  "pkNames": ["job_id"],
-                  "data": [
-                    {"job_id": "job_k1", "workspace_id": "%s", "field": "ai_ml_engineering", "level": "senior", "status": "published"},
-                    {"job_id": "job_k2", "workspace_id": "%s", "field": "ai_ml_engineering", "level": "senior", "status": "published"}
-                  ],
-                  "logfileName": "mysql-bin.000001",
-                  "logfileOffset": %d,
-                  "gtid": "gtid-kafka-it:%d"
-                }
-                """.formatted(ws, ws, pos, pos);
+    void canalOutboxRouterEventsFlowThroughUnifiedKafkaIntoMysqlConsumedAndAggregations() throws Exception {
+        String tag = UUID.randomUUID().toString().substring(0, 8);
+        String ws = "ws_router_it_" + tag;
+        String eventId = "evt_router_" + tag;
+        String jobId = "job_router_" + tag;
 
-        kafkaTemplate.send("artifex.canal.binlog", ws, payload).get(10, TimeUnit.SECONDS);
-
-        // Poll MySQL agg_workspace_summary until consumer commits
-        long deadline = System.currentTimeMillis() + 10_000L;
-        Long pubCount = 0L;
-        while (System.currentTimeMillis() < deadline) {
-            var rows = jdbcTemplate.queryForList(
-                    "SELECT published_jobs FROM agg_workspace_summary WHERE workspace_id = ?",
-                    Long.class,
-                    ws
-            );
-            if (!rows.isEmpty() && rows.getFirst() >= 2L) {
-                pubCount = rows.getFirst();
-                break;
-            }
-            Thread.sleep(100L);
-        }
-        assertThat(pubCount).isEqualTo(2L);
-
-        // Verify checkpoint persisted with binlog coordinates
-        Long checkpointOffset = jdbcTemplate.queryForObject(
-                "SELECT binlog_offset FROM cdc_consumer_checkpoints WHERE consumer_group = 'artifex-cdc-it-embedded' AND topic = 'artifex.canal.binlog' AND partition_id = 0",
-                Long.class
+        // Seed workspace + published job + pending outbox row (as Java @Transactional service writes)
+        jdbcTemplate.update(
+                "INSERT INTO workspaces (workspace_id, organization_id, name, slug) VALUES (?, 'org_default', ?, ?)",
+                ws, "Router Test " + tag, "slug-" + tag
         );
-        assertThat(checkpointOffset).isEqualTo(pos);
+        jdbcTemplate.update(
+                "INSERT INTO jobs (job_id, workspace_id, job_number, normalized_name, field, level, status) VALUES (?, ?, ?, 'Staff Platform Engineer', 'backend', 'senior', 'published')",
+                jobId, ws, "JOB-" + tag
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO outbox_events (
+                    event_id, workspace_id, topic, event_type, aggregate_type, aggregate_id,
+                    payload, status, retry_count, created_at
+                ) VALUES (?, ?, 'artifex.events.catalog', 'job.created', 'job', ?, CAST('{"job_id":"%s"}' AS JSON), 'pending', 0, NOW(6))
+                """.formatted(jobId),
+                eventId, ws, jobId
+        );
 
-        // Cleanup
-        jdbcTemplate.update("DELETE FROM agg_workspace_summary WHERE workspace_id = ?", ws);
-        jdbcTemplate.update("DELETE FROM agg_field_job_stats WHERE workspace_id = ?", ws);
-        jdbcTemplate.update("DELETE FROM cdc_consumed_events WHERE consumer_group = 'artifex-cdc-it-embedded'");
-        jdbcTemplate.update("DELETE FROM cdc_consumer_checkpoints WHERE consumer_group = 'artifex-cdc-it-embedded'");
+        // Publish the exact snake_case envelope produced by Canal Adapter KafkaOuterAdapter (outbox_router mode)
+        String routerPayload = """
+                {
+                  "event_id": "%s",
+                  "workspace_id": "%s",
+                  "topic": "artifex.events.catalog",
+                  "event_type": "job.created",
+                  "aggregate_type": "job",
+                  "aggregate_id": "%s",
+                  "payload": {"job_id": "%s"},
+                  "retry_count": 0,
+                  "created_at": "2026-12-30T08:00:00Z"
+                }
+                """.formatted(eventId, ws, jobId, jobId);
+
+        try {
+            kafkaTemplate.send("artifex.events.catalog", jobId, routerPayload).get(10, TimeUnit.SECONDS);
+
+            // Poll until OutboxDomainEventConsumer processes event, marks consumed_events, and reconciles agg_workspace_summary
+            long deadline = System.currentTimeMillis() + 10_000L;
+            Long pubCount = 0L;
+            while (System.currentTimeMillis() < deadline) {
+                var rows = jdbcTemplate.queryForList(
+                        "SELECT published_jobs FROM agg_workspace_summary WHERE workspace_id = ?",
+                        Long.class,
+                        ws
+                );
+                if (!rows.isEmpty() && rows.getFirst() >= 1L) {
+                    pubCount = rows.getFirst();
+                    break;
+                }
+                Thread.sleep(100L);
+            }
+            assertThat(pubCount).isEqualTo(1L);
+
+            Integer consumed = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM consumed_events WHERE consumer_group = 'artifex-outbox-router-it' AND event_id = ?",
+                    Integer.class,
+                    eventId
+            );
+            assertThat(consumed).isEqualTo(1);
+
+            String outboxStatus = jdbcTemplate.queryForObject(
+                    "SELECT status FROM outbox_events WHERE event_id = ?",
+                    String.class,
+                    eventId
+            );
+            assertThat(outboxStatus).isEqualTo("processed");
+        } finally {
+            jdbcTemplate.update("DELETE FROM agg_workspace_summary WHERE workspace_id = ?", ws);
+            jdbcTemplate.update("DELETE FROM agg_field_job_stats WHERE workspace_id = ?", ws);
+            jdbcTemplate.update("DELETE FROM agg_skill_demand_stats WHERE workspace_id = ?", ws);
+            jdbcTemplate.update("DELETE FROM consumed_events WHERE consumer_group = 'artifex-outbox-router-it'");
+            jdbcTemplate.update("DELETE FROM outbox_events WHERE workspace_id = ?", ws);
+            jdbcTemplate.update("DELETE FROM jobs WHERE workspace_id = ?", ws);
+            jdbcTemplate.update("DELETE FROM workspaces WHERE workspace_id = ?", ws);
+        }
     }
 }

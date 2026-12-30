@@ -42,8 +42,17 @@ class ArtifexPlatformUnitTest {
                 new ArtifexProperties.AuthProperties("dev_auto_login", "artifex_session", "ws_default", "org_default", 60, true),
                 new ArtifexProperties.RedisProperties(false, "127.0.0.1", 6379, "", 300, 60),
                 new ArtifexProperties.Neo4jProperties(false, "bolt://127.0.0.1:7687", "neo4j", "neo4j", "neo4j", "."),
-                new ArtifexProperties.KafkaProperties(false, "artifex.canal.binlog", "artifex.canal.binlog.DLQ", "artifex-cdc-aggregator"),
+                new ArtifexProperties.KafkaProperties(
+                        false,
+                        "artifex.events.catalog",
+                        "artifex.events.tasks",
+                        "artifex.events.matching",
+                        "artifex.events.audit",
+                        "artifex.events.DLQ",
+                        "artifex-java-event-consumer"
+                ),
                 new ArtifexProperties.CdcProperties(true, "artifex", 200, 3, false),
+                new ArtifexProperties.OutboxProperties(false, 500, 100, 30, 5),
                 new ArtifexProperties.EvaluationProperties(globalMax, wsMax, 600),
                 new ArtifexProperties.PythonBackendProperties("http://127.0.0.1:8000", 2000, 10000)
         );
@@ -153,7 +162,7 @@ class ArtifexPlatformUnitTest {
 
         when(neo4jRepo.isAvailable()).thenReturn(true);
         when(checkpointRepo.tryMarkConsumed(
-                eq("artifex-cdc-aggregator"),
+                eq("artifex-java-event-consumer"),
                 anyString(),
                 eq("jobs"),
                 eq("INSERT"),

@@ -4,6 +4,7 @@ import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -52,17 +53,20 @@ public class JobWriteAndQualityService {
     private final JdbcTemplate jdbcTemplate;
     private final JobService jobService;
     private final ArtifexCacheService cacheService;
+    private final OutboxPublisher outboxPublisher;
     private final ObjectMapper objectMapper;
 
     public JobWriteAndQualityService(
             JdbcTemplate jdbcTemplate,
             JobService jobService,
             ArtifexCacheService cacheService,
+            OutboxPublisher outboxPublisher,
             ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.jobService = jobService;
         this.cacheService = cacheService;
+        this.outboxPublisher = outboxPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -246,6 +250,13 @@ public class JobWriteAndQualityService {
             throw new ApiException(HttpStatus.CONFLICT, "JOB_CONFLICT", "岗位创建发生唯一性冲突");
         }
 
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "job.created",
+                "job",
+                jobId,
+                Map.of("job_id", jobId, "job_number", jobNumber, "field", field, "level", level)
+        );
         cacheService.evictJobCaches(workspaceId, jobId);
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -318,6 +329,13 @@ public class JobWriteAndQualityService {
                 workspaceId,
                 jobId
         );
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "job.archived",
+                "job",
+                jobId,
+                Map.of("job_id", jobId, "status", "archived")
+        );
         cacheService.evictJobCaches(workspaceId, jobId);
         return Map.of(
                 "resource_type", "job",
@@ -365,6 +383,13 @@ public class JobWriteAndQualityService {
                 workspaceId,
                 jobId,
                 currentVersion
+        );
+        outboxPublisher.publishCatalog(
+                workspaceId,
+                "job.unarchived",
+                "job",
+                jobId,
+                Map.of("job_id", jobId, "status", "published")
         );
         cacheService.evictJobCaches(workspaceId, jobId);
         return Map.of(

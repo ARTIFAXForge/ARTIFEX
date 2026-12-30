@@ -58,9 +58,9 @@ public class CdcRecoveryService {
     public Map<String, Object> getStatus() {
         String group = properties.kafka().consumerGroup();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("mode", "canal_kafka_incremental_agg");
+        out.put("mode", "canal_outbox_router");
         out.put("consumer_group", group);
-        out.put("binlog_topic", properties.kafka().binlogTopic());
+        out.put("catalog_topic", properties.kafka().catalogEventsTopic());
         out.put("dlq_topic", properties.kafka().dlqTopic());
         out.put("consumed_events_total", checkpointRepository.countConsumedEvents(group));
         out.put("pending_dlq_events", checkpointRepository.countPendingDlq());

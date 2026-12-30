@@ -6,6 +6,7 @@ import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,13 +28,16 @@ public class ImportService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ImportCancelBroadcaster cancelBroadcaster;
+    private final OutboxPublisher outboxPublisher;
 
     public ImportService(
             JdbcTemplate jdbcTemplate,
-            ImportCancelBroadcaster cancelBroadcaster
+            ImportCancelBroadcaster cancelBroadcaster,
+            OutboxPublisher outboxPublisher
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.cancelBroadcaster = cancelBroadcaster;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public record JobPostingInput(
@@ -173,6 +177,19 @@ public class ImportService {
             );
         }
 
+        outboxPublisher.publishTask(
+                workspaceId,
+                "import.task_created",
+                "import_task",
+                taskId,
+                Map.of(
+                        "task_id", taskId,
+                        "source_id", request.sourceId(),
+                        "accepted_count", accepted,
+                        "rejected_count", rejected
+                )
+        );
+
         return Map.of(
                 "task_id", taskId,
                 "status", ImportStateMachine.PENDING,
@@ -248,6 +265,13 @@ public class ImportService {
                 workspaceId,
                 taskId,
                 actorId
+        );
+        outboxPublisher.publishTask(
+                workspaceId,
+                "import.task_cancelled",
+                "import_task",
+                taskId,
+                Map.of("task_id", taskId, "previous_status", currentStatus, "actor_id", actorId)
         );
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("task_id", taskId);
@@ -487,6 +511,18 @@ public class ImportService {
                     failedOnly ? "失败条目重试任务创建失败，请重试" : "重新运行任务创建失败，请重试"
             );
         }
+
+        outboxPublisher.publishTask(
+                workspaceId,
+                failedOnly ? "import.task_retry_failed" : "import.task_rerun",
+                "import_task",
+                newTaskId,
+                Map.of(
+                        "task_id", newTaskId,
+                        "parent_task_id", taskId,
+                        "accepted_count", sourceItems.size()
+                )
+        );
 
         return Map.of(
                 "task_id", newTaskId,

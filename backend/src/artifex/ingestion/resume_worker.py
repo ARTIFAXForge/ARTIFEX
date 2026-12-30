@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from artifex.cleaning.page_preview import render_page_previews
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
-from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_any_event
 from artifex.core.settings import Settings
 from artifex.extraction.candidate_evidence import (
     CANDIDATE_EVIDENCE_BUILDER_VERSION,
@@ -100,6 +100,10 @@ class ResumeWorker:
             f"{socket.gethostname()}:{os.getpid()}:resume:{uuid4().hex[:8]}"
         )
         self._stop_event = asyncio.Event()
+        self._wakeup_event = asyncio.Event()
+
+    def notify_work_available(self) -> None:
+        self._wakeup_event.set()
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -150,8 +154,9 @@ class ResumeWorker:
                         timeout=timeout,
                     )
                 elif not cleanup_processed:
-                    await wait_for_event(
+                    await wait_for_any_event(
                         self._stop_event,
+                        self._wakeup_event,
                         timeout=self._poll_interval,
                     )
         finally:

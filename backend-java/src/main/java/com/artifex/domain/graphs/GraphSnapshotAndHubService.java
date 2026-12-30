@@ -5,6 +5,7 @@ import com.artifex.auth.SessionPrincipal;
 import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
@@ -50,10 +51,16 @@ public class GraphSnapshotAndHubService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final OutboxPublisher outboxPublisher;
 
-    public GraphSnapshotAndHubService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public GraphSnapshotAndHubService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            OutboxPublisher outboxPublisher
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public record SnapshotCreateRequest(Boolean rebuild, String label) {}
@@ -877,6 +884,13 @@ public class GraphSnapshotAndHubService {
                 snapshotId,
                 toJson(rows.getFirst()),
                 requestId
+        );
+        outboxPublisher.publishAudit(
+                workspaceId,
+                "graph_snapshot.deleted",
+                "graph_snapshot",
+                snapshotId,
+                Map.of("snapshot_id", snapshotId)
         );
     }
 

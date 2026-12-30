@@ -6,6 +6,7 @@ import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.cache.ArtifexCacheService;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.constraints.Max;
@@ -40,15 +41,18 @@ public class OccupationFieldController {
     private final OccupationFieldMapper fieldMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ArtifexCacheService cacheService;
+    private final OutboxPublisher outboxPublisher;
 
     public OccupationFieldController(
             OccupationFieldMapper fieldMapper,
             JdbcTemplate jdbcTemplate,
-            ArtifexCacheService cacheService
+            ArtifexCacheService cacheService,
+            OutboxPublisher outboxPublisher
     ) {
         this.fieldMapper = fieldMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.cacheService = cacheService;
+        this.outboxPublisher = outboxPublisher;
     }
 
     public record OccupationFieldDto(
@@ -129,6 +133,7 @@ public class OccupationFieldController {
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(HttpStatus.CONFLICT, "FIELD_CODE_CONFLICT", "领域代码已存在");
         }
+        outboxPublisher.publishCatalog(workspaceId, "field.created", "occupation_field", code, Map.of("code", code, "display_name", displayName));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiEnvelope.ok(OccupationFieldDto.from(requireField(code))));
@@ -176,6 +181,7 @@ public class OccupationFieldController {
                 workspaceId,
                 code
         );
+        outboxPublisher.publishCatalog(workspaceId, "field.updated", "occupation_field", code, Map.of("code", code, "display_name", displayName));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return ApiEnvelope.ok(OccupationFieldDto.from(requireField(code)));
     }
@@ -191,6 +197,7 @@ public class OccupationFieldController {
                 workspaceId,
                 code
         );
+        outboxPublisher.publishCatalog(workspaceId, "field.archived", "occupation_field", code, Map.of("code", code));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return ApiEnvelope.ok(Map.of(
                 "resource_type", "occupation_field",
@@ -213,6 +220,7 @@ public class OccupationFieldController {
                 workspaceId,
                 code
         );
+        outboxPublisher.publishCatalog(workspaceId, "field.unarchived", "occupation_field", code, Map.of("code", code));
         cacheService.evictWorkspaceGraphCaches(workspaceId);
         return ApiEnvelope.ok(Map.of(
                 "resource_type", "occupation_field",

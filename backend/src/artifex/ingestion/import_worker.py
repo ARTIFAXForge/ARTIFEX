@@ -19,7 +19,7 @@ from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import JobCleaningResult
-from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_any_event
 from artifex.core.settings import Settings
 from artifex.extraction import (
     JobExtractionError,
@@ -220,6 +220,7 @@ class ImportWorker:
         self._llm_semaphore = self._llm_capacity_limiter.semaphore
         self._db_semaphore = asyncio.Semaphore(self._db_operation_concurrency)
         self._stop_event = asyncio.Event()
+        self._wakeup_event = asyncio.Event()
         self._workspace_id: ContextVar[str | None] = ContextVar(
             "import_worker_workspace_id",
             default=None,
@@ -257,12 +258,16 @@ class ImportWorker:
                     processed_task = False
 
                 if not processed_task:
-                    await wait_for_event(
+                    await wait_for_any_event(
                         self._stop_event,
+                        self._wakeup_event,
                         timeout=self._poll_interval,
                     )
         finally:
             logger.info("Import worker stopped")
+
+    def notify_work_available(self) -> None:
+        self._wakeup_event.set()
 
     def stop(self) -> None:
         self._stop_event.set()

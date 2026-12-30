@@ -47,7 +47,7 @@ spring:
       properties:
         enable.idempotence: true
     consumer:
-      group-id: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-cdc-aggregator}
+      group-id: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-java-event-consumer}
       auto-offset-reset: earliest
       enable-auto-commit: false
       max-poll-records: ${ARTIFEX_CDC_BATCH_SIZE:200}
@@ -99,15 +99,26 @@ artifex:
     cypher-dir: ${ARTIFEX_NEO4J_CYPHER_DIR:../database/neo4j/queries}
   kafka:
     enabled: ${ARTIFEX_KAFKA_ENABLED:false}
-    binlog-topic: ${ARTIFEX_KAFKA_BINLOG_TOPIC:artifex.canal.binlog}
-    dlq-topic: ${ARTIFEX_KAFKA_DLQ_TOPIC:artifex.canal.binlog.DLQ}
-    consumer-group: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-cdc-aggregator}
+    catalog-events-topic: ${ARTIFEX_KAFKA_CATALOG_EVENTS_TOPIC:artifex.events.catalog}
+    task-events-topic: ${ARTIFEX_KAFKA_TASK_EVENTS_TOPIC:artifex.events.tasks}
+    matching-events-topic: ${ARTIFEX_KAFKA_MATCHING_EVENTS_TOPIC:artifex.events.matching}
+    audit-events-topic: ${ARTIFEX_KAFKA_AUDIT_EVENTS_TOPIC:artifex.events.audit}
+    dlq-topic: ${ARTIFEX_KAFKA_DLQ_TOPIC:artifex.events.DLQ}
+    consumer-group: ${ARTIFEX_KAFKA_CONSUMER_GROUP:artifex-java-event-consumer}
   cdc:
     enabled: ${ARTIFEX_CDC_ENABLED:true}
     target-database: ${ARTIFEX_MYSQL_DB:artifex}
     batch-size: ${ARTIFEX_CDC_BATCH_SIZE:200}
     max-retries: ${ARTIFEX_CDC_MAX_RETRIES:3}
     reconcile-on-startup: ${ARTIFEX_CDC_RECONCILE_ON_STARTUP:false}
+  outbox:
+    # Disabled by default: Canal Outbox Event Router pushes outbox_events INSERTs
+    # from MySQL binlog straight to Kafka with zero polling. Enable only as fallback.
+    relay-enabled: ${ARTIFEX_OUTBOX_RELAY_ENABLED:false}
+    poll-interval-ms: ${ARTIFEX_OUTBOX_POLL_INTERVAL_MS:500}
+    batch-size: ${ARTIFEX_OUTBOX_BATCH_SIZE:100}
+    lease-seconds: ${ARTIFEX_OUTBOX_LEASE_SECONDS:30}
+    max-retries: ${ARTIFEX_OUTBOX_MAX_RETRIES:5}
   evaluation:
     global-max-concurrency: ${ARTIFEX_EVAL_GLOBAL_MAX_CONCURRENCY:12}
     workspace-max-concurrency: ${ARTIFEX_EVAL_WORKSPACE_MAX_CONCURRENCY:4}

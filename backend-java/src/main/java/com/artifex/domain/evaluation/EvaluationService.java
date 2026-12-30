@@ -5,6 +5,7 @@ import com.artifex.auth.WorkspacePermissions;
 import com.artifex.common.api.ApiException;
 import com.artifex.common.api.PageResult;
 import com.artifex.common.context.WorkspaceContext;
+import com.artifex.outbox.OutboxPublisher;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -27,15 +28,18 @@ public class EvaluationService {
 
     private final JdbcTemplate jdbcTemplate;
     private final EvaluationConcurrencyGuard concurrencyGuard;
+    private final OutboxPublisher outboxPublisher;
     private final ObjectMapper objectMapper;
 
     public EvaluationService(
             JdbcTemplate jdbcTemplate,
             EvaluationConcurrencyGuard concurrencyGuard,
+            OutboxPublisher outboxPublisher,
             ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.concurrencyGuard = concurrencyGuard;
+        this.outboxPublisher = outboxPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -270,6 +274,18 @@ public class EvaluationService {
                     }
 
                     createdRunIdRef.set(runId);
+                    outboxPublisher.publishTask(
+                            workspaceId,
+                            "evaluation.run_created",
+                            "evaluation_run",
+                            runId,
+                            Map.of(
+                                    "run_id", runId,
+                                    "dataset_id", request.datasetId(),
+                                    "evaluation_type", evalType,
+                                    "sample_count", sampleCount
+                            )
+                    );
                     Map<String, Object> resp = new LinkedHashMap<>();
                     resp.put("run_id", runId);
                     resp.put("dataset_id", request.datasetId());
@@ -339,6 +355,13 @@ public class EvaluationService {
             throw new ApiException(HttpStatus.CONFLICT, "EVALUATION_RUN_NOT_CANCELLABLE", "评测任务已结束，无法取消");
         }
         concurrencyGuard.release(runId);
+        outboxPublisher.publishTask(
+                workspaceId,
+                "evaluation.run_cancelled",
+                "evaluation_run",
+                runId,
+                Map.of("run_id", runId)
+        );
         return Map.of(
                 "run_id", runId,
                 "status", "failed",
