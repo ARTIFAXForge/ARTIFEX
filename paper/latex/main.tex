@@ -25,7 +25,6 @@
 \newtheorem{proposition}{Proposition}
 \usepackage{pifont}
 \usepackage{enumitem}
-\usepackage{CJKutf8}
 
 \graphicspath{{../figures/}}
 \DeclareCaptionType{algorithm}[Algorithm][List of Algorithms]
@@ -38,7 +37,7 @@
 
 \title{LLM Annotator Switches Shift the Decision Criterion:\\Diagnosing and Bridging Spurious Change}
 
-\author{\begin{CJK}{UTF8}{gbsn}保留\end{CJK}}
+\author{Anonymous}
 
 \begin{document}
 \maketitle
@@ -61,7 +60,7 @@ Large language models (LLMs) are now used as annotators, both to label training 
 
 Annotators do not stay constant. The model that labeled our corpus in July 2026, \texttt{deepseek-v4-flash}, has been retired, but its name still works: the change log of the provider records three changes of the model behind it by mid-October \citep{deepseek2026}, and no reply signals anything. Pipelines gain taxonomies and repair steps, and teams quantize weights or switch to distilled or open models. Unlike a pool of human raters, an LLM pipeline is a single annotator for every text, so a switch replaces it everywhere at once. Work on LLM annotation asks whether an LLM can replace human raters \citep{calderon2025,bavaresco2025}; we ask whether one LLM annotator can replace another within a series: \textbf{when the annotator changes between two windows, can we still tell whether the measured quantity changed?}
 
-We formalize the annotator switch as measurement error that differs between windows (\S\ref{sec:problem}) and propose a gold-free method to audit, diagnose and bridge it (\S\ref{sec:method}). We evaluate it in pre-registered experiments on 16,935 Chinese job postings, three English posting datasets, GoEmotions \citep{demszky2020} and Measuring Hate Speech \citep{kennedy2020}, covering seven kinds of switch (Figure~\ref{fig:ladder}): a change of vendor, distillation into a small local model, a same-vendor upgrade, a silent update behind an unchanged model name, a pipeline upgrade with the model fixed, open-weight upgrades and quantization, plus prompt paraphrases. Every analysis plan was hashed before the new annotator read the data, each confirmatory analysis was run once, and every registered test is reported, including those that failed (Appendix Table~\ref{tab:tests}). Our contributions are four:
+We formalize the annotator switch as measurement error that differs between windows (\S\ref{sec:problem}) and propose a gold-free method to audit, diagnose and bridge it (\S\ref{sec:method}). We evaluate it in pre-registered experiments on 16,935 Chinese job postings, three English posting datasets, GoEmotions \citep{demszky2020} and Measuring Hate Speech \citep{kennedy2020}, covering seven kinds of switch (Figure~\ref{fig:ladder}): a change of vendor, distillation into a small local model, a same-vendor upgrade, a silent update behind an unchanged model name, a pipeline upgrade with the model fixed, open-weight upgrades and quantization, plus prompt paraphrases. Every analysis plan was hashed before the new annotator read the data, each confirmatory analysis was run once, and every registered test is reported, including those that failed (Table~\ref{tab:tests} in Appendix~\ref{app:registration}). Our contributions are four:
 
 \begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=3pt]
 \item \textbf{Problem.} We formalize annotator switches in longitudinal annotation and show that per-text agreement, accuracy and AUC cannot detect the bias a switch introduces into comparisons of prevalence (\S\ref{sec:problem}).
@@ -77,7 +76,7 @@ We formalize the annotator switch as measurement error that differs between wind
 
 \paragraph{Annotator switch.} The old annotator $A$ read $W_1$, and its labels are archived; $A$ itself may no longer be available. The new annotator $B$ reads $W_2$. No gold labels exist (\S\ref{sec:nogold}). For one label (we drop $\ell$), annotator $m$ marks a text where the label applies with probability $H_m$, the hit rate, and one where it does not with probability $F_m$, the false-alarm rate, so its expected reading of window $w$ is $q_{m,w} = F_m + (H_m-F_m)\,p_w$.
 
-\paragraph{Spurious change.} The naive estimate $\hat\Delta = \bar B_{W_2}-\bar A_{W_1}$ compares the mean readings of the two annotators. Under no true change ($p_1=p_2=p$) its expectation is $(F_B-F_A)+(H_B-H_A-F_B+F_A)\,p$, which vanishes only if the annotators coincide: the error is differential misclassification. It does not shrink with the sample size, while the test statistic grows with $\sqrt{N}$, so the larger the windows, the more surely a switch is reported as change.
+\paragraph{Spurious change.} The naive estimate $\hat\Delta = \bar B_{W_2}-\bar A_{W_1}$ compares the mean readings of the two annotators. Under no true change ($p_1=p_2=p$) its expectation is $(F_B-F_A)+(H_B-H_A-F_B+F_A)\,p$, which vanishes only if the annotators coincide: the error is differential misclassification. It does not shrink with the sample size, while the test statistic grows with the square root of the window sizes $N_1$ and $N_2$, so the larger the windows, the more surely a switch is reported as change.
 
 \paragraph{Agreement cannot detect a switch.} For a label, let $a$ be the share of texts that $A$ marks and $B$ does not, and $b$ the share that only $B$ marks. Per-text agreement is $1-(a+b)$, whereas the prevalence shift is $b-a$. Agreement, Cohen's $\kappa$ and accuracy measure the sum of the disagreements, whereas a trend depends on their difference; agreement bounds the shift only from above, $|b-a|\le a+b$. Table~\ref{tab:flip} shows the dissociation in both directions.
 
@@ -106,6 +105,8 @@ Qwen2.5-7B \ra{} Qwen3-8B (GoEmotions) & macro-F1 0.293 vs.\ 0.298 against rater
 Algorithm~\ref{alg:method} summarizes the method: audit the switch, diagnose it, and bridge it.
 
 \begin{algorithm}[t]
+\caption{Auditing, diagnosing and bridging an annotator switch.}
+\label{alg:method}
 \footnotesize
 \hrule\vspace{3pt}
 \noindent\textit{Input:} labels of $A$ on $W_1$ (and its scores, if archived); the new annotator $B$ and its labels on $W_2$; a bridge fraction $f$.
@@ -117,8 +118,6 @@ Algorithm~\ref{alg:method} summarizes the method: audit the switch, diagnose it,
 \end{enumerate}
 \noindent\textit{Output:} per-label switch effects, their cause, and bridged estimates of change.\vspace{3pt}
 \hrule
-\caption{Auditing, diagnosing and bridging an annotator switch.}
-\label{alg:method}
 \end{algorithm}
 
 \paragraph{Switch audit.} The audit compares the two annotators on shared texts, where the true prevalence is identical by construction, so every significant difference between their readings is an effect of the annotator. $B$ reads a random sample $S$ of $W_1$, whose labels by $A$ are archived. For each label, the paired exact McNemar test compares the two readings, and the Benjamini--Hochberg (BH) procedure controls the false discovery rate across labels at 5\% \citep{benjamini1995}. A rerun baseline, $B$ reading part of $S$ twice, gives the noise floor; a one-sided Fisher exact test compares the share of shifted labels with it. Placebo splits show what a production test would report: $W_1$ is split at random into two pseudo-windows, one is read with $A$ and the other with $B$, and every change reported is false.
@@ -139,15 +138,15 @@ It is the estimator of power-tuned prediction-powered inference (PPI++; \citealp
 \label{sec:setup}
 \label{sec:data}
 
-\paragraph{Chinese job postings.} We collected 30,045 Chinese job postings, deduplicated them and balanced them across 17 industries, leaving 16,935; in July 2026, 16,149 were annotated by \texttt{deepseek-v4-flash}, and we use only these. The archived annotations form the old window, and a pool of 4,774 postings is held out for confirmatory tests. A blind test set of 300 postings, stratified by industry and unseen by the distilled model, was annotated by the authors following a written protocol, 67 of them each by two authors independently. Pool analyses use the 200 most frequent archived skills, in categories following \citet{deming2018}.
+\paragraph{Chinese job postings.} The corpus holds 30,045 Chinese job postings; deduplication and balancing across 17 industries leave 16,935, of which we use the 16,149 that \texttt{deepseek-v4-flash} annotated in July 2026. The archived annotations form the old window, and a pool of 4,774 postings is held out for confirmatory tests. A blind test set of 300 postings, stratified by industry and unseen by the distilled model, is annotated by the authors following a written protocol, 67 of them each by two authors independently. Pool analyses use the 200 most frequent archived skills, in categories following \citet{deming2018}.
 
-\paragraph{English postings and emotions.} SkillSpan (263 postings with expert span annotations; \citealp{zhang2022skillspan}), NYC Jobs (1,315 New York City government postings, mostly from September and October 2026) and USAJOBS (500 federal postings each from March 2025 and March 2026). From the raw GoEmotions release \citep{demszky2020} we drew 10,000 Reddit comments with at least two valid ratings, in the order of a salted hash; annotation is multi-label over 28 categories (27 emotions and neutral). Labels given by at least two raters serve as gold; the labels of each rater give human agreement. For the diagnosis we drew a second, disjoint sample of 10,000 GoEmotions comments and 10,000 comments from Measuring Hate Speech \citep{kennedy2020,sachdeva2022}, labeled for the 28 groups they target most often.
+\paragraph{English postings and emotions.} SkillSpan (263 postings with expert span annotations; \citealp{zhang2022skillspan}), NYC Jobs (1,315 New York City government postings, mostly from September and October 2026) and USAJOBS (500 federal postings each from March 2025 and March 2026). From the raw GoEmotions release \citep{demszky2020} we draw 10,000 Reddit comments with at least two valid ratings, in the order of a salted hash; annotation is multi-label over 28 categories (27 emotions and neutral). Labels given by at least two raters serve as gold; the labels of each rater give human agreement. For the diagnosis we draw a second, disjoint sample of 10,000 GoEmotions comments and 10,000 comments from Measuring Hate Speech \citep{kennedy2020,sachdeva2022}, labeled for the 28 groups they target most often.
 
 \paragraph{Annotators.} \emph{DeepSeek}: \texttt{deepseek-v4-flash}, July 2026, the archived annotations; the model cannot be rerun, since the name now serves another model. \emph{Distilled 4B}: Qwen3.5-4B with a low-rank adaptation (LoRA) adapter trained on the annotations of DeepSeek for 11,642 corpus postings, run locally in 4-bit with greedy decoding; two runs are byte-identical. \emph{GLM-4.7-Flash, GLM-5.3-Flash}: hosted, run through the exact July annotation code (prompt, schema, validation, retries and normalization), greedy, lowest reasoning effort. GLM-5.3 usually needs the validation-guided second reply, so the model \emph{with} its pipeline is the annotator. \emph{Current pipeline}: GLM-5.3-Flash through our September 2026 pipeline (a skill taxonomy and naming rule in the prompt, length limits and a repair step in the schema, JSON output instead of a tool call). \emph{Open weights}: Qwen2.5-7B-Instruct, Qwen3-8B, its 4-bit release by activation-aware weight quantization (AWQ) and Qwen3.5-9B \citep{qwen2024,qwen2025}, served by vLLM \citep{kwon2023}, greedy, thinking off. \emph{Prompt variants} (GoEmotions): boundary rules for the nine categories with the lowest rater agreement, or an instruction to quote, for every emotion chosen, the words that express it, checked verbatim. \emph{Diagnosis}: eleven small open-weight models in four families (Appendix~\ref{app:t66}).
 
 \paragraph{Evaluation.} Four designs evaluate the method. \emph{Identical texts}: two annotators read the same texts, so every significant shift is an annotator effect. \emph{Placebo splits}: texts that differ in nothing are split at random into two windows, 200 times per window size, each window is read with one annotator, and we count the splits in which a test reports any change, against a pre-set bar of 8.1\%. \emph{Planted change}: known changes are planted in one window. \emph{Real months}: two real months are compared with a reference that reads both with the new annotator.
 
-\paragraph{Pre-registration.} Plans, scripts and launch files were hashed (SHA-256, timestamped) into an append-only log before the new annotator read the data, and amendments before the analyses they govern. Each text gets at most two attempts; each confirmatory analysis was run once, and nothing was tuned after a result had been seen. Tests added after related results had been seen are marked post hoc. Table~\ref{tab:tests} lists every registered test of the primary claims, including those that failed; Appendix~\ref{app:registration} logs the plan of each test (T33--T69).
+\paragraph{Pre-registration.} Plans, scripts and launch files are hashed (SHA-256, timestamped) into an append-only log before the new annotator reads the data, and amendments before the analyses they govern. Each text gets at most two attempts; each confirmatory analysis is run once, and nothing is tuned after a result has been seen. Tests added after related results have been seen are marked post hoc. Table~\ref{tab:tests} lists every registered test of the primary claims, including those that fail; Appendix~\ref{app:registration} logs the plan of each test (T33--T69).
 
 \section{Results}
 \label{sec:results}
@@ -249,7 +248,7 @@ Phi-3.5-mini & 24/28 & 1.56 & .96 & .04 & .004 \\
 \section{Conclusion}
 \label{sec:discussion}
 
-We formalized annotator switches in longitudinal LLM annotation and proposed a gold-free method to audit, diagnose and bridge them. In pre-registered experiments, reruns never shifted a label while switches shifted many, mostly by moving the decision criterion rather than discrimination, which is why agreement, accuracy and AUC pass switches that bias trends. A bridge of about 30\% of the old window stops false change; detecting real change needs about half. Not every registered test held: the distilled successor fails only at larger windows, quantization shifts no single skill, one switch also changes discrimination, the panel test on the second task had too few swaps, and detection of planted change holds only in part; several secondary predictions failed (Table~\ref{tab:secondary}). Because the direction of a criterion shift depends on corpus, prompt and annotator, a bridge, not a fixed correction, is needed. In practice, hold the annotator fixed, record all of it and prefer local weights \citep{palmer2024}; when it must change, audit and bridge the switch, and archive the per-label scores of the old annotator so that thresholds can be matched (Appendix~\ref{app:checklist}).
+We formalize annotator switches in longitudinal LLM annotation and propose a gold-free method to audit, diagnose and bridge them. In pre-registered experiments, reruns never shift a label while switches shift many, mostly by moving the decision criterion rather than discrimination, which is why agreement, accuracy and AUC pass switches that bias trends. A bridge of about 30\% of the old window stops false change; detecting real change needs about half. Not every registered test held: the distilled successor fails only at larger windows, quantization shifts no single skill, one switch also changes discrimination, the panel test on the second task has too few swaps, and detection of planted change holds only in part; several secondary predictions fail. Because the direction of a criterion shift depends on corpus, prompt and annotator, a bridge, not a fixed correction, is needed. In practice, hold the annotator fixed, record all of it and prefer local weights \citep{palmer2024}; when it must change, audit and bridge the switch, and archive the per-label scores of the old annotator so that thresholds can be matched.
 
 \section*{Limitations}
 
@@ -559,10 +558,10 @@ Disagreements between annotators should concentrate on texts the old annotator i
 
 Every plan, script and launch file was hashed into an append-only log (\texttt{data/t33/plan\_sha256.txt}) before the annotator it governs read any input. The log also records a pre-look note before each one-look analysis and the hashes of every result file afterwards. The Chinese validation pool of 4,774 postings is in a fixed random order and reserved for the registered tests, and the analysis scripts refuse incomplete data. Table~\ref{tab:timeline} lists each plan with the time it was logged, the window in which the annotators read the texts, and the time of its single analysis; in every row the plan precedes the first reading. Analysis code crashed three times before computing anything (E3 on NYC Jobs and twice the data step of Figure~\ref{fig:categories}); each fix was logged and the analysis run once. The registered T69 analysis ran to the end but returned no verdict, because its degeneracy rule excluded any run with a failed comment; a logged amendment corrected the rule and the analysis was run once more (Appendix~\ref{app:t69}). Mistyped times are corrected in appended lines, never edited. Table~\ref{tab:tests} lists the registered tests of the primary claims and Table~\ref{tab:secondary} every secondary prediction and manipulation check.
 
-\begin{table}[!ht]
+\begin{table*}[t]
 \centering\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\columnwidth}{@{}LP{0.40\columnwidth}c@{}}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}LP{0.50\textwidth}c@{}}
 \toprule
 Registered test & Result & Holds \\
 \midrule
@@ -593,12 +592,12 @@ Upgrades exceed noise / criterion (K1 / K2) & 5 of 5 / 5 of 5, median 0.96 & \ye
 Threshold matching (K3a / K3b) & $\le$ 4.4\% / 5 of 5 & \yes{} / \yes \\
 Voting panels (K4) & 3 swaps computable (needs 4) & \no \\
 \midrule
-\multicolumn{3}{@{}p{\columnwidth}@{}}{Secondary predictions and manipulation checks (Table~\ref{tab:secondary}): 17 of 30 verdicts hold, 12 fail, 1 holds in part.} \\
+\multicolumn{3}{@{}p{\textwidth}@{}}{Secondary predictions and manipulation checks (Table~\ref{tab:secondary}): 17 of 30 verdicts hold, 12 fail, 1 holds in part.} \\
 \bottomrule
 \end{tabularx}
 \caption{The registered tests of the primary claims, each analyzed once. Test codes are those of the registration log, where Table~\ref{tab:timeline} gives the plan of each (Appendix~\ref{app:registration}). Post hoc: registered after related results had been seen, before the new runs; T67 reuses the T66 runs and was registered before any computation. \yes{} holds; \no{} fails; \partly{} partly.}
 \label{tab:tests}
-\end{table}
+\end{table*}
 
 \begin{table*}[t]
 \centering\footnotesize

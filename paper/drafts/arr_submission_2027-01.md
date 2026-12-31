@@ -10,12 +10,12 @@
 - **Keywords**：LLM annotation; annotator drift; measurement error; signal detection theory; prediction-powered inference; pre-registration
 - **TL;DR**：When the LLM annotator changes between time windows, it moves the decision criterion and manufactures spurious change; a gold-free audit, diagnosis and bridge detect and remove it.
 - **Preprint status**：选有约束力的"评审结束前不发署名预印本"（吕老师已同意）
-- **Service contributor**：吕帅（填他的 OpenReview profile ID）
+- **Service contributor**：Shuai Lü（`~Shuai_Lü1`）
 - **Authors**（截稿后不能再改；顺序待吕老师确认）：
   1. Hanwen Tao\*（`~Hanwen_Tao3`）
   2. Zhiyi Wang\*（`~Zhiyi_Wang15`）
   3. 和 4. Bolai Yang（`~BolaiYang1`）、Taicheng Liao（`~Taicheng_Liao1`），先后待定
-  5. 吕帅（通讯作者；ID 待补）
+  5. Shuai Lü（`~Shuai_Lü1`，通讯作者）
   \* 同等贡献。注意：`~BolaiYang1` 的名字中间没有空格，投稿前请他在 OpenReview 资料里加上 "Bolai Yang" 并设为首选名
 - **Abstract**（直接粘贴）：
 
@@ -48,7 +48,7 @@ Large language models (LLMs) are used as annotators whose labels are compared ac
 
 ## 三、还需要你提供的信息
 
-1. 吕老师的 OpenReview profile ID 和他对作者顺序的确认（四位学生的 ID 已收齐）
+1. ~~OpenReview ID~~（五位作者已收齐）；吕老师对通讯作者和作者顺序的确认
 2. ~~中文测试集标注者~~（已答：作者本人标注）
 3. ~~个人信息筛查~~（已答：不公开中文招聘帖，联系方式不使用不发表）
 4. ~~AI 用在哪些环节~~（已答：想法是作者的，AI 负责执行；请确认 Ethics Statement 里的那段话）
