@@ -11,7 +11,12 @@
 - **TL;DR**：When the LLM annotator changes between time windows, it moves the decision criterion and manufactures spurious change; a gold-free audit, diagnosis and bridge detect and remove it.
 - **Preprint status**：选有约束力的"评审结束前不发署名预印本"（吕老师已同意）
 - **Service contributor**：吕帅（填他的 OpenReview profile ID）
-- **Authors**（截稿后不能再改）：你\*、wzy\*、第三位、第四位、吕帅（通讯作者）。每人都填 OpenReview profile ID。顺序待吕老师确认
+- **Authors**（截稿后不能再改；顺序待吕老师确认）：
+  1. Hanwen Tao\*（`~Hanwen_Tao3`）
+  2. Zhiyi Wang\*（`~Zhiyi_Wang15`）
+  3. 和 4. Bolai Yang（`~BolaiYang1`）、Taicheng Liao（`~Taicheng_Liao1`），先后待定
+  5. 吕帅（通讯作者；ID 待补）
+  \* 同等贡献。注意：`~BolaiYang1` 的名字中间没有空格，投稿前请他在 OpenReview 资料里加上 "Bolai Yang" 并设为首选名
 - **Abstract**（直接粘贴）：
 
 Large language models (LLMs) are used as annotators whose labels are compared across time windows, yet the annotator often changes between windows. We formalize such annotator switches and show that they bias prevalence comparisons in ways that per-text agreement, accuracy and the area under the receiver operating characteristic curve (AUC) cannot reveal. We propose a three-step gold-free method: a switch audit tests per-label shifts on shared texts against rerun noise; a signal-detection decomposition attributes each shift to the decision criterion or to discrimination; and a bridge re-annotates a random sample of the old window with the new annotator, to compare windows by a regression estimator or to match its per-label thresholds to the old annotator. In pre-registered experiments, each analyzed once, on Chinese and English job postings, GoEmotions and a hate-speech corpus, reruns of one model never shift a label, whereas switches shift many: 173 of 200 skills for a vendor change and 82–100% of emotion categories for each of six open-weight upgrades. Moving only the criterion reproduces a median 96% of the squared shifts. Naive comparisons report false change in nearly every placebo split once windows reach a few thousand texts; both bridges keep it at or below 7%.
@@ -43,7 +48,7 @@ Large language models (LLMs) are used as annotators whose labels are compared ac
 
 ## 三、还需要你提供的信息
 
-1. 吕老师和三位合作者的 OpenReview profile ID，以及吕老师对作者顺序的确认
+1. 吕老师的 OpenReview profile ID 和他对作者顺序的确认（四位学生的 ID 已收齐）
 2. ~~中文测试集标注者~~（已答：作者本人标注）
 3. ~~个人信息筛查~~（已答：不公开中文招聘帖，联系方式不使用不发表）
 4. ~~AI 用在哪些环节~~（已答：想法是作者的，AI 负责执行；请确认 Ethics Statement 里的那段话）
